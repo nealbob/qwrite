@@ -1,0 +1,22 @@
+{
+  "name": "qwrite",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-first, Word-like editor for Quarto documents, built for co-writing with AI agents.",
+  "license": "MIT",
+  "type": "module",
+  "workspaces": [
+    "packages/core",
+    "packages/server",
+    "packages/web"
+  ],
+  "scripts": {
+    "build": "npm run build -w @qwrite/core && npm run build -w @qwrite/web && npm run build -w @qwrite/server",
+    "test": "npm run test --workspaces --if-present",
+    "dev": "npm run dev -w @qwrite/server",
+    "start": "node packages/server/dist/cli.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

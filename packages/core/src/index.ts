@@ -1,0 +1,24 @@
+/**
+ * @qwrite/core: pure, dependency-light text algorithms. No I/O, no Node APIs:
+ * this package must run in both Node and the browser.
+ *
+ * The exported signatures below are the contract the server and web packages
+ * are built against. Implementations live in the sibling modules.
+ */
+export * from './types.js';
+
+export { splitBlocks, hashText } from './blocks.js';
+export {
+  parseComments,
+  commentsToSpans,
+  spansToComments,
+  addComment,
+  replyComment,
+  resolveComment,
+  stripComments,
+  formatThread,
+  newCommentId,
+} from './comments.js';
+export { tokenize, diffTokens } from './tokens.js';
+export { computeChanges, acceptChange, rejectChange, acceptAll, rejectAll } from './changes.js';
+export { reconcile, merge3 } from './reconcile.js';
