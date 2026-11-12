@@ -1,0 +1,396 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { z } from 'zod';
+import { parseComments, splitBlocks, type SelectionInfo } from '@qwrite/core';
+import type { DocService } from './doc.js';
+import type { ReviewService } from './review.js';
+import type { BibService } from './bib.js';
+import type { ExportService } from './export.js';
+import { HttpError } from './util.js';
+
+export interface AppContext {
+  doc: DocService;
+  review: ReviewService;
+  bib: BibService;
+  exporter: ExportService;
+  selection: { current: SelectionInfo | null };
+}
+
+type ToolResult = { content: Array<{ type: 'text'; text: string }>; isError?: boolean };
+
+const text = (t: string): ToolResult => ({ content: [{ type: 'text', text: t }] });
+const json = (v: unknown): ToolResult => text(JSON.stringify(v, null, 2));
+
+async function guarded(fn: () => Promise<ToolResult>): Promise<ToolResult> {
+  try {
+    return await fn();
+  } catch (e) {
+    const msg = e instanceof HttpError ? e.message : e instanceof Error ? e.message : String(e);
+    return { content: [{ type: 'text', text: `Error: ${msg}` }], isError: true };
+  }
+}
+
+// ---------------------------------------------------------------------------- helpers
+
+function slugHeading(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}_.\- ]+/gu, '')
+    .trim()
+    .replace(/\s+/g, '-');
+}
+
+/** Extract one section (heading to the next heading of the same or higher level). */
+export function extractSection(md: string, which: string): string | null {
+  const lines = md.split('\n');
+  const want = which.trim().replace(/^#/, '').toLowerCase();
+  let inFence: string | null = null;
+  let start = -1;
+  let level = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    const f = /^\s{0,3}(`{3,}|~{3,})/.exec(l);
+    if (f) {
+      if (!inFence) inFence = f[1][0];
+      else if (f[1][0] === inFence) inFence = null;
+      continue;
+    }
+    if (inFence) continue;
+    const h = /^(#{1,6})\s+(.*?)\s*$/.exec(l);
+    if (!h) continue;
+    const lv = h[1].length;
+    if (start >= 0) {
+      if (lv <= level) return lines.slice(start, i).join('\n').replace(/\s+$/, '') + '\n';
+      continue;
+    }
+    const idm = /\{[^}]*#([\w:.-]+)[^}]*\}\s*$/.exec(h[2]);
+    const title = h[2].replace(/\s*\{[^}]*\}\s*$/, '').replace(/\s+#+$/, '').trim();
+    if (title.toLowerCase() === want || idm?.[1].toLowerCase() === want || slugHeading(title) === want) {
+      start = i;
+      level = lv;
+    }
+  }
+  return start >= 0 ? lines.slice(start).join('\n').replace(/\s+$/, '') + '\n' : null;
+}
+
+function words(s: string): Set<string> {
+  return new Set(s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+}
+
+function nearMatches(text: string, find: string, max = 3): string[] {
+  const out: string[] = [];
+  const flat = find
+    .trim()
+    .split(/\s+/)
+    .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('\\s+');
+  if (flat) {
+    const m = new RegExp(flat).exec(text);
+    if (m) out.push(`same words, different whitespace or line wrapping: ${JSON.stringify(m[0].slice(0, 200))}`);
+  }
+  const lines = text.split('\n');
+  const k = Math.max(1, find.split('\n').length);
+  const fw = words(find);
+  if (fw.size === 0) return out;
+  const scored: Array<{ s: number; t: string }> = [];
+  for (let i = 0; i + k <= lines.length; i++) {
+    const t = lines.slice(i, i + k).join('\n');
+    if (!t.trim()) continue;
+    const tw = words(t);
+    let inter = 0;
+    for (const w of fw) if (tw.has(w)) inter++;
+    const s = inter / (fw.size + tw.size - inter);
+    if (s > 0.2) scored.push({ s, t });
+  }
+  scored.sort((a, b) => b.s - a.s);
+  for (const x of scored) {
+    if (out.length >= max) break;
+    out.push(`similar text: ${JSON.stringify(x.t.slice(0, 200))}`);
+  }
+  return out;
+}
+
+function contexts(text: string, find: string): Array<{ index: number; context: string }> {
+  const res: Array<{ index: number; context: string }> = [];
+  let from = 0;
+  let n = 1;
+  while (true) {
+    const i = text.indexOf(find, from);
+    if (i < 0) break;
+    const ctx = text.slice(Math.max(0, i - 40), i) + '[[' + find.slice(0, 60) + ']]' + text.slice(i + find.length, i + find.length + 40);
+    res.push({ index: n++, context: ctx.replace(/\n/g, '⏎') });
+    from = i + Math.max(1, find.length);
+  }
+  return res;
+}
+
+async function pendingSummary(ctx: AppContext): Promise<string> {
+  const c = await ctx.review.compute();
+  const lines: string[] = [];
+  const ch = c.set.changes;
+  lines.push(`Pending tracked changes: ${ch.length}`);
+  const by = new Map<string, number>();
+  for (const x of ch) by.set(x.author, (by.get(x.author) ?? 0) + 1);
+  if (by.size) lines.push(`  by author: ${[...by].map(([a, n]) => `${a} ${n}`).join(', ')}`);
+  for (const x of ch.slice(0, 20)) {
+    const body =
+      x.kind === 'insert' ? `+ ${JSON.stringify(x.inserted.slice(0, 80))}` : x.kind === 'delete' ? `- ${JSON.stringify(x.deleted.slice(0, 80))}` : `${JSON.stringify(x.deleted.slice(0, 40))} -> ${JSON.stringify(x.inserted.slice(0, 40))}`;
+    lines.push(`  [${x.id}] ${x.kind} by ${x.author}: ${body}${x.message ? ` (${x.message.split('\n')[0]})` : ''}`);
+  }
+  if (ch.length > 20) lines.push(`  ... and ${ch.length - 20} more (use get_pending_changes)`);
+  return lines.join('\n');
+}
+
+function commentsSummary(t: string): string {
+  const threads = parseComments(t);
+  const lines = [`Open comments: ${threads.length}`];
+  for (const th of threads) {
+    const first = th.entries[0];
+    lines.push(
+      `  #${th.id}${th.anchor ? ` on ${JSON.stringify(th.anchor.slice(0, 60))}` : ' (point)'} @${first?.author ?? '?'}${first?.to ? ` to @${first.to}` : ''}: ${first?.body ?? ''}${th.entries.length > 1 ? ` (+${th.entries.length - 1} replies)` : ''}`,
+    );
+  }
+  return lines.join('\n');
+}
+
+// ---------------------------------------------------------------------------- server
+
+export function createMcpServer(ctx: AppContext): McpServer {
+  const server = new McpServer({ name: 'qwrite', version: '0.1.0' });
+  const { doc } = ctx;
+  const author = z.string().optional().describe('AI author name for this action (default "claude").');
+
+  server.registerTool(
+    'get_document',
+    {
+      description:
+        'Read the current document as raw markdown (.qmd), including CriticMarkup comments ({==anchor==}{>>@author: text<<}). ' +
+        'Optionally pass `section` (a heading text or {#id}) to get only that section. Also returns a summary of pending tracked changes and open comments.',
+      inputSchema: { section: z.string().optional().describe('Heading text or id of the section to return.') },
+    },
+    ({ section }) =>
+      guarded(async () => {
+        const t = await doc.currentText();
+        let body = t;
+        if (section) {
+          const s = extractSection(t, section);
+          if (s === null) throw new Error(`section ${JSON.stringify(section)} not found. Headings: ${splitBlocks(t).filter((b) => b.kind === 'heading').map((b) => b.source.trim().split('\n')[0]).join(' | ')}`);
+          body = s;
+        }
+        return {
+          content: [
+            { type: 'text', text: body },
+            { type: 'text', text: `---\n${await pendingSummary(ctx)}\n${commentsSummary(t)}` },
+          ],
+        };
+      }),
+  );
+
+  server.registerTool(
+    'get_selection',
+    { description: 'Return the text the human currently has selected in the editor (last selection posted by the browser), with the containing block.', inputSchema: {} },
+    () => guarded(async () => json(ctx.selection.current ?? { text: '', note: 'no selection has been reported by the editor' })),
+  );
+
+  server.registerTool(
+    'list_comments',
+    {
+      description: 'List open comment threads in the document. Pass `to` (e.g. "ai" or "claude") to list only threads addressed to that name.',
+      inputSchema: { to: z.string().optional().describe('Only threads addressed to this handle, without @.') },
+    },
+    ({ to }) =>
+      guarded(async () => {
+        const t = await doc.currentText();
+        const want = to?.replace(/^@/, '').toLowerCase();
+        const threads = parseComments(t)
+          .filter((th) => !want || th.entries[0]?.to?.toLowerCase() === want)
+          .map((th) => ({ id: th.id, anchor: th.anchor, to: th.entries[0]?.to ?? null, entries: th.entries }));
+        return json(threads);
+      }),
+  );
+
+  server.registerTool(
+    'propose_edit',
+    {
+      description:
+        'Edit the document by exact text replacement. `find` must match the file text exactly once (or pass `occurrence`, 1-based). ' +
+        'The edit is written to the file and committed as the AI author with `rationale` as the commit message; the human then reviews it as a tracked change. ' +
+        'Keep `find` short but unique, and do not touch CriticMarkup comments you are not answering.',
+      inputSchema: {
+        find: z.string().min(1).describe('Exact text to replace, as it appears in the markdown source.'),
+        replace: z.string().describe('Replacement text (may be empty to delete).'),
+        rationale: z.string().min(1).describe('Why: becomes the commit message and is shown with the change.'),
+        occurrence: z.number().int().min(1).optional().describe('1-based occurrence when `find` appears more than once.'),
+        author,
+      },
+    },
+    ({ find, replace, rationale, occurrence, author: who }) =>
+      guarded(async () => {
+        const res = await doc.applyText(
+          (t) => {
+            const f = find.replace(/\r\n/g, '\n');
+            const hits = contexts(t, f);
+            if (hits.length === 0) {
+              const near = nearMatches(t, f);
+              throw new Error(`\`find\` text not found in the document.${near.length ? ' Near matches:\n- ' + near.join('\n- ') : ''}`);
+            }
+            if (hits.length > 1 && occurrence === undefined) {
+              throw new Error(`\`find\` matches ${hits.length} times; pass \`occurrence\` (1-based) or a longer \`find\`:\n` + hits.map((h) => `  ${h.index}: ...${h.context}...`).join('\n'));
+            }
+            const n = occurrence ?? 1;
+            if (n > hits.length) throw new Error(`occurrence ${n} out of range (found ${hits.length})`);
+            let at = -1;
+            for (let i = 0; i < n; i++) at = t.indexOf(f, at + 1);
+            return t.slice(0, at) + replace.replace(/\r\n/g, '\n') + t.slice(at + f.length);
+          },
+          { actor: doc.aiActor(who), message: rationale, source: 'mcp' },
+        );
+        const sha = await doc.git.headSha();
+        return text(`Edit applied and committed as ${doc.aiActor(who).name}${sha ? ` (${sha.slice(0, 8)})` : ''}. New document version ${res.doc.version}.`);
+      }),
+  );
+
+  server.registerTool(
+    'add_comment',
+    {
+      description: 'Add a comment thread anchored to exact text in the document, as the AI author. Use `to` to address someone (e.g. "neal").',
+      inputSchema: {
+        anchorText: z.string().min(1).describe('Exact source text to attach the comment to.'),
+        body: z.string().min(1),
+        to: z.string().optional(),
+        occurrence: z.number().int().min(1).optional().describe('1-based occurrence of anchorText.'),
+        author,
+      },
+    },
+    ({ anchorText, body, to, occurrence, author: who }) =>
+      guarded(async () => {
+        const before = new Set(parseComments(await doc.currentText()).map((t) => t.id));
+        const r = await doc.addComment({ anchorText, body, to, occurrence, actor: doc.aiActor(who) });
+        const id = Object.keys(r.doc.threads).find((k) => !before.has(k));
+        return text(`Comment added${id ? ` (id ${id})` : ''}.`);
+      }),
+  );
+
+  server.registerTool(
+    'reply_comment',
+    { description: 'Reply to a comment thread as the AI author.', inputSchema: { id: z.string(), body: z.string().min(1), author } },
+    ({ id, body, author: who }) =>
+      guarded(async () => {
+        await doc.replyComment(id, body, doc.aiActor(who));
+        return text(`Replied to ${id}.`);
+      }),
+  );
+
+  server.registerTool(
+    'resolve_comment',
+    { description: 'Resolve a comment thread: its markup is removed and the anchored text kept.', inputSchema: { id: z.string(), author } },
+    ({ id, author: who }) =>
+      guarded(async () => {
+        await doc.resolveComment(id, doc.aiActor(who));
+        return text(`Resolved ${id}.`);
+      }),
+  );
+
+  server.registerTool(
+    'get_pending_changes',
+    { description: 'List pending tracked changes (differences between the last reviewed baseline and now), with author and rationale.', inputSchema: {} },
+    () =>
+      guarded(async () => {
+        const c = await ctx.review.compute();
+        return json(
+          c.set.changes.map((x) => ({
+            id: x.id,
+            kind: x.kind,
+            author: x.author,
+            authorKind: x.authorKind,
+            rationale: x.message ?? null,
+            date: x.date ?? null,
+            deleted: x.deleted,
+            inserted: x.inserted,
+            context: c.set.curText.slice(Math.max(0, x.curStart - 40), x.curEnd + 40),
+          })),
+        );
+      }),
+  );
+
+  server.registerTool(
+    'check_render',
+    { description: 'Render the document to HTML with Quarto in a temp folder and report errors and warnings (unresolved cross-references, missing citations, failing code chunks).', inputSchema: {} },
+    () =>
+      guarded(async () => {
+        const r = await ctx.exporter.checkRender();
+        return {
+          ...json({ ok: r.ok, errors: r.errors, warnings: r.warnings, log: r.log.split('\n').slice(-40).join('\n') }),
+          isError: !r.ok,
+        };
+      }),
+  );
+
+  const brief = (e: Record<string, any>) => ({
+    key: e.id,
+    type: e.type,
+    title: e.title,
+    authors: Array.isArray(e.author) ? e.author.map((a: any) => a.family ?? a.literal ?? '').join('; ') : undefined,
+    year: e.issued?.['date-parts']?.[0]?.[0],
+    doi: e.DOI,
+  });
+
+  server.registerTool(
+    'list_references',
+    { description: 'List the bibliography entries (citation keys) available to cite with [@key].', inputSchema: {} },
+    () => guarded(async () => json((await ctx.bib.entries()).map(brief))),
+  );
+
+  server.registerTool(
+    'add_reference',
+    {
+      description: 'Add a reference to the bibliography. Provide `bibtex` (one or more entries) or a `doi` (fetched as BibTeX from doi.org).',
+      inputSchema: { bibtex: z.string().optional(), doi: z.string().optional() },
+    },
+    ({ bibtex, doi }) =>
+      guarded(async () => {
+        if (!bibtex && !doi) throw new Error('provide `bibtex` or `doi`');
+        const src = bibtex ?? (await ctx.bib.bibtexFromDoi(doi!));
+        return json((await ctx.bib.add(src)).map(brief));
+      }),
+  );
+
+  server.registerTool(
+    'update_reference',
+    { description: 'Replace the BibTeX entry with citation key `key`.', inputSchema: { key: z.string(), bibtex: z.string() } },
+    ({ key, bibtex }) => guarded(async () => json((await ctx.bib.update(key, bibtex)).map(brief))),
+  );
+
+  server.registerTool(
+    'remove_reference',
+    { description: 'Delete the bibliography entry with citation key `key`.', inputSchema: { key: z.string() } },
+    ({ key }) => guarded(async () => json((await ctx.bib.remove(key)).map(brief))),
+  );
+
+  server.registerTool(
+    'search_references',
+    { description: 'Search Crossref for works matching a query. Each result includes ready-to-add BibTeX (pass it to add_reference).', inputSchema: { query: z.string().min(1) } },
+    ({ query }) => guarded(async () => json((await ctx.bib.search(query)).results)),
+  );
+
+  return server;
+}
+
+/** `qwrite mcp`: a stdio MCP server that forwards every call to the running app's /mcp endpoint. */
+export async function runStdioForwarder(port: number): Promise<void> {
+  const client = new Client({ name: 'qwrite-stdio-forwarder', version: '0.1.0' });
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)));
+  } catch (e) {
+    console.error(`qwrite mcp: cannot reach the qwrite app on port ${port}. Start it first with \`qwrite <file.qmd>\`.\n${(e as Error).message}`);
+    process.exit(1);
+  }
+  const server = new Server({ name: 'qwrite', version: '0.1.0' }, { capabilities: { tools: {} } });
+  server.setRequestHandler(ListToolsRequestSchema, async () => client.listTools());
+  server.setRequestHandler(CallToolRequestSchema, async (req) => (await client.callTool(req.params)) as any);
+  await server.connect(new StdioServerTransport());
+}

@@ -1,0 +1,66 @@
+#!/usr/bin/env node
+import path from 'node:path';
+import { createQwriteApp } from './app.js';
+import { runStdioForwarder } from './mcp.js';
+
+const USAGE = `qwrite <file.qmd> [--port 4777] [--no-open]
+qwrite mcp [--port 4777]
+
+  <file.qmd>   start the editor for this document (created if missing)
+  mcp          run a stdio MCP server forwarding to a running qwrite app
+  --port N     port to use (default 4777)
+  --no-open    do not open the browser
+`;
+
+function parse(argv: string[]) {
+  const o = { positional: [] as string[], port: 4777, open: true, help: false, portGiven: false };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--port' || a === '-p') {
+      o.port = Number(argv[++i]);
+      o.portGiven = true;
+    } else if (a.startsWith('--port=')) {
+      o.port = Number(a.slice(7));
+      o.portGiven = true;
+    } else if (a === '--no-open') o.open = false;
+    else if (a === '-h' || a === '--help') o.help = true;
+    else o.positional.push(a);
+  }
+  return o;
+}
+
+async function main() {
+  const o = parse(process.argv.slice(2));
+  if (o.help || o.positional.length === 0 || !Number.isInteger(o.port) || o.port < 0) {
+    process.stdout.write(USAGE);
+    process.exit(o.help ? 0 : 1);
+  }
+  if (o.positional[0] === 'mcp') {
+    await runStdioForwarder(o.port);
+    return;
+  }
+  const file = path.resolve(o.positional[0]);
+  const qw = await createQwriteApp(file);
+  const port = await qw.listen(o.port, { tryNext: o.portGiven ? 0 : 20 });
+  const url = `http://127.0.0.1:${port}/`;
+  console.log(`qwrite: editing ${file}\nqwrite: ${url}   (MCP: ${url}mcp)`);
+  if (o.open) {
+    try {
+      const { default: open } = await import('open');
+      await open(url);
+    } catch {
+      /* no browser: the URL is printed above */
+    }
+  }
+  const stop = async () => {
+    await qw.close();
+    process.exit(0);
+  };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+}
+
+main().catch((e) => {
+  console.error(`qwrite: ${(e as Error).message}`);
+  process.exit(1);
+});
