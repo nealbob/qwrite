@@ -1,0 +1,2 @@
+This paragraph is pulled in from a shared snippet. It states that all dollar
+figures are in nominal Australian dollars unless otherwise noted.

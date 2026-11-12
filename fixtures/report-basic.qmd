@@ -1,0 +1,295 @@
+---
+title: "Rainfall Variability and Wheat Yields on the Eyre Peninsula"
+subtitle: "A working paper for the regional grains forum"
+author:
+  - name: Rosemary Hartigan
+    affiliations:
+      - name: Centre for Rural Statistics
+        city: Wagga Wagga
+  - name: Dominic Pike
+    affiliations:
+      - name: Southern Cross Agricultural Institute
+        city: Adelaide
+date: 2024-08-19
+abstract: |
+  We estimate the effect of growing-season rainfall variability on dryland
+  wheat yields across fourteen districts between 2000 and 2022.
+  A one standard deviation increase in variability lowers expected yields by
+  about 6 per cent, holding mean rainfall constant.
+  The effect is larger on shallow soils and in districts with little summer
+  fallow moisture storage.
+keywords: [wheat, rainfall, yield risk, dryland farming]
+format:
+  html:
+    toc: true
+    number-sections: true
+    theme: cosmo
+    fig-format: png
+  docx:
+    toc: true
+    number-sections: true
+  typst:
+    papersize: a4
+    columns: 1
+    margin:
+      x: 2.5cm
+      y: 2.5cm
+bibliography: refs.bib
+link-citations: true
+lang: en-AU
+---
+
+# Introduction {#sec-intro}
+
+Dryland wheat production on the Eyre Peninsula is dominated by the timing of
+rainfall rather than its total.
+Two seasons with identical annual rainfall can deliver very different yields
+if one of them has a dry spring [@abare2021].
+
+This paper asks how much of the year-to-year yield variation can be attributed
+to variability in rainfall within the growing season, as distinct from the
+seasonal mean.
+Earlier work on the question has concentrated on mean effects [@nguyen2019soil; @mcallister2018, p. 12].
+We follow @oconnor2016 in treating yield risk as a first-order determinant of
+farm financial outcomes, and we extend the approach to a district panel.
+
+Our contribution is threefold.
+
+1. We construct a within-season variability index from daily station data.
+2. We estimate its effect on yields using a fixed-effects panel.
+3. We show that the effect differs by soil depth and by stored moisture at sowing.
+
+Section @sec-data describes the data, @sec-method sets out the empirical
+approach, and @sec-results reports the estimates.
+Readers who only want the headline numbers can go straight to @tbl-main.
+
+## Related work {#sec-related}
+
+The agronomic literature agrees that terminal drought is the main yield
+limiter in the region (see @abare2021, chap. 2).
+The economic literature is thinner.
+@baxter2019 study livestock turn-off under drought but do not model cropping.
+Studies of price transmission [@muller2017] are only indirectly relevant,
+because yield shocks in one district are largely idiosyncratic.
+
+A different strand uses remote sensing to track crop development
+[@nakamura2023].
+We do not use those data here, although we note that the approach could
+supply a phenology control in future work [see @nakamura2023, chap. 4].
+
+The point about idiosyncratic shocks matters for identification, as
+discussed in @sec-method.
+Nothing in the discussion of prices [-@muller2017] changes that conclusion.
+
+# Data {#sec-data}
+
+## Yield and rainfall
+
+Yields are district averages from the annual crop report.
+Rainfall comes from 41 stations in the national climate archive [@bom2023climate].
+Where a district has several stations we use the inverse-distance weighted mean.
+
+We define growing-season variability as the standard deviation of weekly
+rainfall between May and October.
+Weeks with no recorded rain are retained as zeros.
+
+::: {.callout-note}
+## Station coverage
+
+Three districts have fewer than two stations before 2005.
+We keep them in the sample but report results that drop them in
+@sec-robust.
+:::
+
+Summary statistics are in @tbl-summary.
+
+| District     | Mean yield (t/ha) | Mean rain (mm) | Variability index |
+|:-------------|------------------:|---------------:|------------------:|
+| Cleve        |              2.31 |          312.4 |              0.84 |
+| Elliston     |              2.05 |          338.9 |              0.91 |
+| Kimba        |              1.88 |          287.6 |              1.02 |
+| Lock         |              2.24 |          301.2 |              0.88 |
+| Streaky Bay  |              1.97 |          294.8 |              0.97 |
+
+: Summary statistics by district, 2000--2022 {#tbl-summary}
+
+The spatial pattern of mean rainfall is shown in @fig-rain.
+
+![Mean growing-season rainfall by district](figures/rainfall-map.png){#fig-rain width=80%}
+
+## Soil and storage
+
+Soil depth classes come from the state soil survey.
+We code a district as shallow if more than half of cropped area has
+a rooting depth below 60 cm.
+
+Stored moisture at sowing is proxied by rainfall in the preceding
+November to March fallow period.
+This is crude.
+A better measure would use soil probes, which are not available at district scale.[^probes]
+
+[^probes]: A handful of long-run probe sites exist but they are not
+    representative of district soils.
+
+# Empirical approach {#sec-method}
+
+The baseline specification is
+
+$$
+y_{dt} = \alpha_d + \gamma_t + \beta \, V_{dt} + \delta \, \bar{R}_{dt} + \varepsilon_{dt}
+$$ {#eq-baseline}
+
+where $y_{dt}$ is log yield in district $d$ and year $t$, $V_{dt}$ is the
+variability index, and $\bar{R}_{dt}$ is mean growing-season rainfall.
+District effects $\alpha_d$ absorb soil quality and management practice that
+is stable over the period.
+Year effects $\gamma_t$ absorb prices and technology.
+
+The coefficient of interest is $\beta$ in @eq-baseline.
+Standard errors are clustered by district.[^cluster]
+
+[^cluster]: With only fourteen clusters we also report wild-bootstrap
+    p-values; they do not change any conclusion.
+
+For the heterogeneity analysis we interact $V_{dt}$ with a shallow-soil
+indicator $S_d$:
+
+$$
+y_{dt} = \alpha_d + \gamma_t + \beta_0 V_{dt} + \beta_1 (V_{dt} \times S_d) + \delta \bar{R}_{dt} + \varepsilon_{dt}
+$$ {#eq-interact}
+
+The marginal effect of variability on shallow soils is then
+$\beta_0 + \beta_1$, which we test directly.
+
+The elasticity can be written inline as $\eta = \beta \cdot \bar{V} / 1$, and
+the implied yield loss from a one standard deviation shock is
+$100 (e^{\beta \sigma_V} - 1)$ per cent.
+Dollar amounts in this paper use $2.50 per kilogram as an illustrative
+farm-gate price, which is not a forecast.
+
+# Results {#sec-results}
+
+## Main estimates
+
+@tbl-main reports the estimates of @eq-baseline and @eq-interact.
+The variability coefficient is negative and precisely estimated in every
+column.
+
+| Variable                | (1)       | (2)       | (3)       |
+|:------------------------|:---------:|:---------:|:---------:|
+| Variability index       | -0.062*** | -0.058*** | -0.031**  |
+| Variability x shallow   |           |           | -0.047**  |
+| Mean growing-season rain|  0.0011***|  0.0010***|  0.0010***|
+| District effects        | Yes       | Yes       | Yes       |
+| Year effects            | No        | Yes       | Yes       |
+| Observations            | 322       | 322       | 322       |
+
+: Panel estimates of log yield on rainfall variability {#tbl-main}
+
+Estimates are stable when year effects are added (column 2).
+The interaction in column 3 is large: on shallow soils the total effect is
+about $-0.078$, more than double the effect on deep soils.
+
+![Yield against variability, with fitted line](figures/yield-trend.png){#fig-yield width=80%}
+
+@fig-yield shows the raw relationship.
+The pattern is visible without any controls, which is reassuring.
+
+::: {.callout-warning}
+## Interpretation
+
+These are associations within districts over time.
+They should not be read as the effect of any single management decision.
+:::
+
+## Robustness {#sec-robust}
+
+We checked four things.
+
+- Dropping the three districts with thin station coverage.
+  - The coefficient moves from -0.058 to -0.061.
+  - Significance is unchanged.
+- Using the interquartile range of weekly rainfall in place of the standard
+  deviation.
+- Excluding 2018, the driest season on record.
+  - Excluding the adjacent seasons as well makes little difference.
+- Using the @bom2023climate gridded product instead of stations.
+
+None of these changes the sign or the approximate magnitude.
+
+::: {.callout-tip collapse="true"}
+## Replication note
+
+All estimation code is in the project repository.
+The panel is small enough to estimate in a few seconds on a laptop.
+:::
+
+::: {.callout-important}
+The shallow-soil result rests on only five districts.
+:::
+
+::: {.callout-caution}
+## Do not extrapolate
+
+The sample contains no districts with annual rainfall above 400 mm.
+:::
+
+::: {.callout-note collapse="false"}
+Estimates for 2023 are provisional and are not used anywhere in this paper.
+:::
+
+# Discussion {#sec-discussion}
+
+Three points follow from the estimates.
+
+First, yield risk has a within-season component that standard drought
+indices miss.
+An index built from annual totals would treat the two seasons described in
+@sec-intro as identical.
+
+Second, the shallow-soil result is consistent with the idea that deep soils
+buffer short dry spells.
+This is a mechanism we cannot test with district data, but it matches
+the agronomic account in @pelletier2021.
+
+Third, the policy implications are modest.
+Insurance products indexed to total rainfall will under-protect producers on
+shallow soils.
+As one reviewer put it:
+
+> The question for the forum is not whether variability matters but whether
+> anything can be done about it at the farm gate.
+> We think the answer is "somewhat", through sowing date and variety choice.
+
+Further reading on the economics of basis risk and hedging is in
+[@delacroix2017; @rossi2014], and a general text is [@haddad2015, pp. 201-230].
+The replication data for a related paper are described at
+[the project data page](https://example.org/data/tran2022 "Replication data").
+For background on the statistical methods, see <https://example.org/methods>.
+
+## Limitations
+
+The panel has fourteen districts.
+We have not modelled prices, input costs or adoption of new varieties
+beyond what the year effects absorb.
+Farm-level data would allow richer controls but are not available to us.
+The results should be read as descriptive evidence about district averages.
+
+# Conclusion {#sec-conclusion}
+
+Variability in rainfall within the growing season is an economically
+meaningful driver of dryland wheat yields on the Eyre Peninsula.
+It is not captured by seasonal totals.
+Risk-management instruments and extension messages should reflect this,
+particularly for farms on shallow soils.
+
+# Acknowledgements {.unnumbered}
+
+We thank participants at the regional grains forum for comments.
+Errors are ours.[^errors]
+
+[^errors]: In the sense that the authors, and not the data providers, are
+    responsible for them.
+
+::: {#refs}
+:::

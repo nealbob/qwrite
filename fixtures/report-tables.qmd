@@ -1,0 +1,251 @@
+---
+title: "Grain Commodity Statistics: Tables Companion"
+author: "Marta Kowalczyk"
+date: "2024-03-28"
+format:
+  html:
+    toc: true
+bibliography: refs.bib
+---
+
+# About this companion {#sec-about}
+
+This document collects the statistical tables for the March quarter
+outlook [@abares2024outlook].
+All values are in nominal Australian dollars unless stated.
+Sampling and weighting follow @kowalczyk2021.
+
+## Pipe tables with alignment {#sec-pipe}
+
+| Crop         | Area (kha) | Yield (t/ha) | Comment                     |
+|:-------------|-----------:|:------------:|:----------------------------|
+| **Wheat**    |     12,480 |         2.12 | Down *slightly* on 2022-23  |
+| Barley       |      4,310 |         2.58 | See `note b`                |
+| Canola       |      3,020 |         1.54 | Price [per tonne](https://example.org/canola) rising |
+| Oats         |        860 |         1.61 | Includes ~~feed~~ milling   |
+| Lupins       |        410 |         1.12 | $y = 1.12$ t/ha average     |
+
+: Area and yield by crop, 2023-24 {#tbl-crops}
+
+A narrower table with escaped pipes and empty cells:
+
+| Code | Description          | Unit  |
+|------|----------------------|-------|
+| A\|B | Either A or B        |       |
+| C    | Value with a footnote[^unit] | kt |
+| D    |                      | $/t   |
+
+: Codes used in the dataset {#tbl-codes}
+
+[^unit]: Kilotonnes, rounded to the nearest thousand.
+
+A table without a caption, using minimal separators:
+
+| Region | Share |
+|--|--:|
+| North | 41% |
+| South | 59% |
+
+## Long numeric tables {#sec-long}
+
+The full wheat series is in @tbl-wheat-long.
+Monthly price indicators are in @tbl-monthly.
+
+| Season  | Area (kha) | Yield (t/ha) | Production (kt) | Price ($/t) | Gross value ($m) |
+|:--------|-----------:|-------------:|----------------:|------------:|-----------------:|
+| 1990-91 | 10,955 | 1.58 | 17,320 | 336 | 5,823 |
+| 1991-92 | 10,690 | 2.04 | 21,840 | 268 | 5,848 |
+| 1992-93 | 10,419 | 2.01 | 20,930 | 189 | 3,956 |
+| 1993-94 | 10,468 | 1.48 | 15,532 | 202 | 3,134 |
+| 1994-95 | 10,509 | 2.39 | 25,140 | 210 | 5,272 |
+| 1995-96 | 10,381 | 2.15 | 22,350 | 407 | 9,107 |
+| 1996-97 | 10,549 | 1.88 | 19,791 | 414 | 8,199 |
+| 1997-98 | 10,272 | 2.43 | 24,963 | 250 | 6,228 |
+| 1998-99 | 10,083 | 1.54 | 15,541 | 254 | 3,948 |
+| 1999-00 | 10,438 | 1.62 | 16,877 | 320 | 5,394 |
+| 2000-01 | 10,659 | 1.85 | 19,685 | 311 | 6,131 |
+| 2001-02 | 10,393 | 1.47 | 15,293 | 229 | 3,509 |
+| 2002-03 | 10,646 | 1.91 | 20,368 | 255 | 5,202 |
+| 2003-04 | 10,826 | 1.94 | 21,043 | 252 | 5,302 |
+| 2004-05 | 11,189 | 2.24 | 25,050 | 239 | 5,976 |
+| 2005-06 | 11,367 | 2.03 | 23,079 | 390 | 9,001 |
+| 2006-07 | 11,690 | 1.75 | 20,405 | 415 | 8,473 |
+| 2007-08 | 11,450 | 1.90 | 21,774 | 362 | 7,876 |
+| 2008-09 | 11,245 | 1.99 | 22,342 | 189 | 4,232 |
+| 2009-10 | 11,509 | 2.32 | 26,672 | 318 | 8,469 |
+| 2010-11 | 11,970 | 1.78 | 21,264 | 347 | 7,376 |
+| 2011-12 | 12,180 | 2.10 | 25,528 | 289 | 7,390 |
+| 2012-13 | 12,633 | 2.53 | 32,007 | 294 | 9,403 |
+| 2013-14 | 12,925 | 1.47 | 19,036 | 348 | 6,631 |
+| 2014-15 | 13,207 | 2.59 | 34,228 | 377 | 12,913 |
+| 2015-16 | 13,111 | 1.86 | 24,425 | 340 | 8,316 |
+| 2016-17 | 12,741 | 1.95 | 24,897 | 220 | 5,486 |
+| 2017-18 | 12,479 | 1.47 | 18,353 | 364 | 6,687 |
+| 2018-19 | 12,233 | 1.70 | 20,762 | 274 | 5,685 |
+| 2019-20 | 12,719 | 1.50 | 19,037 | 288 | 5,479 |
+| 2020-21 | 12,897 | 2.46 | 31,726 | 377 | 11,949 |
+| 2021-22 | 13,401 | 1.73 | 23,239 | 280 | 6,499 |
+| 2022-23 | 13,384 | 2.46 | 32,938 | 410 | 13,500 |
+| 2023-24 | 13,144 | 1.61 | 21,181 | 236 | 4,992 |
+
+: Wheat: area, yield, production and gross value, Australia, 1990-91 to 2023-24 {#tbl-wheat-long}
+
+| Month | APW1 ($/t) | Barley ($/t) | Canola ($/t) | Index (Jul = 100) |
+|:------|-----------:|-------------:|-------------:|:-----------------:|
+| Jul | 337.78 | 297.25 | 641.78 | 98.8 |
+| Aug | 340.06 | 299.25 | 646.11 | 99.4 |
+| Sep | 340.46 | 299.60 | 646.87 | 99.5 |
+| Oct | 334.68 | 294.52 | 635.89 | 97.9 |
+| Nov | 352.06 | 309.82 | 668.92 | 102.9 |
+| Dec | 355.51 | 312.85 | 675.48 | 104.0 |
+| Jan | 342.90 | 301.75 | 651.50 | 100.3 |
+| Feb | 343.32 | 302.12 | 652.31 | 100.4 |
+| Mar | 333.80 | 293.74 | 634.21 | 97.6 |
+| Apr | 334.19 | 294.08 | 634.95 | 97.7 |
+| May | 339.94 | 299.15 | 645.89 | 99.4 |
+| Jun | 338.08 | 297.51 | 642.35 | 98.9 |
+
+: Monthly indicative prices, 2023-24 {#tbl-monthly tbl-colwidths="[16,21,21,21,21]"}
+
+## Simple tables {#sec-simple}
+
+@tbl-state-prod is a simple table with right-aligned numeric columns.
+
+  State               Wheat      Barley      Canola        Oats      Lupins   Chickpeas
+  -----------  ----------  ----------  ----------  ----------  ----------  ----------
+  NSW               2,138       4,390       5,323       2,402          87       3,800
+  Vic               3,355       5,119       8,580       6,230       4,664       5,577
+  Qld               6,102         533       8,101       7,031       7,877       7,191
+  SA                3,562       3,621         977       5,727         607         653
+  WA                1,918       1,503       3,093         521          52       1,404
+  Tas                 958       3,304         278       7,875       5,546       1,380
+  -----------  ----------  ----------  ----------  ----------  ----------  ----------
+
+Table: Production by state and commodity, 2023-24 (kt) {#tbl-state-prod}
+
+A simple table with a header and no caption:
+
+  Item      Value   Note
+  -------- ------- -----------
+  Opening     1.20  Imported
+  Closing     1.45  Estimated
+
+## Multiline table {#sec-multiline}
+
+-------------------------------------------------------------
+ Variable          Definition                      Source
+------------ ------------------------------ -----------------
+ Area         Area sown to the crop, in       Annual crop
+              thousand hectares, as           report
+              reported by growers.
+
+ Yield        Production divided by area      Derived
+              sown. Not harvested area.
+
+ Price        Average pool return, free on    Pool
+              board, in dollars per tonne.    statements
+-------------------------------------------------------------
+
+Table: Variable definitions {#tbl-vars}
+
+## Grid tables {#sec-grid}
+
+A grid table with multi-line cells and a list inside a cell:
+
++----------------+------------------+-----------------------------+
+| Commodity      | Marketing year   | Main drivers                |
++================+==================+=============================+
+| Wheat          | October to       | - Eyre Peninsula rainfall   |
+|                | September        | - Export demand             |
+|                |                  |                             |
+|                |                  | See @sec-pipe for areas.    |
++----------------+------------------+-----------------------------+
+| Canola         | November to      | - Crush margins             |
+|                | October          | - European premiums         |
++----------------+------------------+-----------------------------+
+
+: Marketing years and drivers {#tbl-drivers}
+
+A grid table with merged cells (row span and column span):
+
++---------------------+----------+----------+
+| Property            | Region A | Region B |
++=============+=======+==========+==========+
+|             | min   |     -2.1 |     -1.4 |
+| Temperature +-------+----------+----------+
+| (degrees C) | mean  |     14.2 |     12.8 |
+|             +-------+----------+----------+
+|             | max   |     39.9 |     37.5 |
++-------------+-------+----------+----------+
+| Rainfall (mm)       | 312      | 288      |
++---------------------+----------+----------+
+
+: Climate summary with merged cells {#tbl-merged}
+
+A grid table with a column span in the body:
+
++---------------+---------------+--------------------+
+| Fruit         | Price         | Advantages         |
++===============+===============+====================+
+| Bananas       | $1.34         | - built-in wrapper |
+|               |               | - bright color     |
++---------------+---------------+--------------------+
+| Oranges       | $2.10         | - cures scurvy     |
+|               |               | - tasty            |
++---------------+---------------+--------------------+
+| Totals                        | Both seasonal      |
++-------------------------------+--------------------+
+
+## Column widths {#sec-widths}
+
+| Stage | Description | Typical duration |
+|:--|:----------------------------------------------|:--|
+| Sowing | Seed placed with starter fertiliser | April to June |
+| Tillering | Crop develops side shoots; most sensitive to waterlogging | June to August |
+| Grain fill | Final yield determined by terminal moisture | September to October |
+
+: Crop stages with explicit widths {#tbl-widths tbl-colwidths="[15,60,25]"}
+
+## Tables in other containers {#sec-containers}
+
+::: {.callout-note}
+## Price floors
+
+Indicative floor prices used in the model are shown below.
+
+| Grade | Floor ($/t) |
+|:------|------------:|
+| APW1  |         310 |
+| ASW1  |         290 |
+| Feed  |         255 |
+
+: Floor prices {#tbl-floors}
+
+The values are assumptions, not forecasts.
+:::
+
+## Other structures {#sec-other}
+
+Definition lists are used for the glossary:
+
+Pool return
+:   The average price received by growers who delivered to a pool, after
+    deducting marketing costs.
+
+Basis
+:   The difference between the local cash price and the futures price.
+
+    A narrowing basis usually signals tightening local supply.
+
+Carry-out
+:   Stocks remaining at the end of the marketing year.
+:   Also called ending stocks.
+
+A line block is used for the source note:
+
+| Source: National Agricultural Statistics Office
+| Survey of farm practices, wave 14
+|     Table 2.3, revised
+| Prepared by the Centre for Rural Statistics
+
+Following the line block, a short paragraph returns to normal text.

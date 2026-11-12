@@ -1,0 +1,110 @@
+# qwrite
+
+qwrite (working name) is a local-first, Word-like editor for Quarto (`.qmd`)
+documents, designed for a human and AI agents to write together. It edits a
+single `.qmd` file in the browser, keeps the file as the only source of truth,
+and shows who changed what as tracked changes derived from git.
+
+## Status
+
+Early. Versions v0.1 to v0.3 are in progress. Expect missing features and
+changes to interfaces. Do not rely on it for the only copy of a document.
+
+## Requirements
+
+- Node.js 20 or later
+- [Quarto](https://quarto.org) (which bundles Pandoc), on `PATH`
+- git, on `PATH`
+
+## Quick start
+
+```sh
+npm install
+npm run build
+npm start -- path/to/paper.qmd
+```
+
+This starts the local server on port 4777 and opens the editor in a browser
+tab. If the document is not in a git repository, qwrite runs `git init` in its
+folder on first open.
+
+Development mode, with hot reload for the web UI (Vite on port 5173,
+proxying to the server):
+
+```sh
+npm run dev -w @qwrite/server -- paper.qmd
+npm run dev -w @qwrite/web
+```
+
+## How tracked changes and comments work
+
+Tracked changes are never written into the file. Each save by the human is
+committed as the human, each edit by an AI agent is committed as the AI with
+the agent's rationale as the commit message, and edits made to the file
+outside the app are committed as the AI. The app compares the document with
+a baseline (the last state you reviewed), attributes each word to its author,
+and displays the differences as a redline. Accepting a change moves the
+baseline; rejecting a change rewrites the file and records the decision in
+`.qwrite/review-log.jsonl`. Word export can include pending changes as native
+tracked changes.
+
+Comments are stored in the file as CriticMarkup, for example
+`{==anchored text==}{>>@neal to @ai (2026-11-13T10:22) #c1: tighten this<<}`.
+A comment may be addressed to the AI, can hold replies from either side, and
+is resolved by the human. The editor saves only the lines you change, so
+paragraph wrapping, list markers and other formatting choices in the file are
+left as they were. The `fixtures/` folder holds documents in varied styles
+that are used to test this.
+
+## Connecting Claude
+
+The running app serves an MCP endpoint at `http://127.0.0.1:4777/mcp`.
+
+Claude Code:
+
+```sh
+claude mcp add --transport http qwrite http://127.0.0.1:4777/mcp
+```
+
+Claude Desktop, which launches stdio servers (`qwrite mcp` forwards to the
+running app). Add to `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "qwrite": {
+      "command": "qwrite",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+If `qwrite` is not on your `PATH`, use `npx` or the full path to the built
+CLI as the command.
+
+To teach an agent how to work in a qwrite document, install the skill by
+copying `skill/qwrite` into `~/.claude/skills/` (so that
+`~/.claude/skills/qwrite/SKILL.md` exists).
+
+## Documentation
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design, document
+pipeline, git model, HTTP API and MCP tools.
+
+## Licence policy
+
+qwrite is released under the MIT licence. Every dependency that is linked
+or bundled must be permissively licensed (MIT, Apache-2.0, BSD or ISC).
+Pandoc and Quarto are GPL-licensed and are used only as external programs
+that qwrite invokes; they are not linked or bundled.
+
+## Roadmap
+
+- v0.1 to v0.3 (in progress): visual editor with minimal-diff saving,
+  git-derived tracked changes, comments, MCP server, bibliography and
+  citation support, export.
+- v0.4: tables and a page view.
+- v0.5: writing memory (`get_memory`, `propose_memory_update`).
+- Later: richer table editing, more citation styles in the editor, and
+  support for multi-file projects.

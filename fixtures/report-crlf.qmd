@@ -1,0 +1,59 @@
+---
+title: "Notes on Fertiliser Price Pass-through"
+author: "Elin Svensson"
+date: "2022-09-14"
+bibliography: refs.bib
+---
+
+# Summary {#sec-summary}
+
+Fertiliser prices moved sharply in 2021-22, and growers asked how much of the
+rise was passed through to the farm gate.
+This note records the working answer and the data behind it [@svensson2019].
+
+The short answer is that pass-through was incomplete in the first quarter and
+nearly complete after two quarters.
+
+# Data {#sec-data}
+
+We use monthly delivered prices for urea and diammonium phosphate.
+The series run from January 2018 to June 2022.
+
+| Product | Jan 2021 | Jan 2022 | Change |
+|:--------|---------:|---------:|-------:|
+| Urea    |      540 |      980 |    81% |
+| DAP     |      620 |     1050 |    69% |
+
+: Delivered prices ($/t) {#tbl-prices}
+
+@tbl-prices shows the size of the increase.
+Prices for the two products moved closely together.
+
+## Lags
+
+We estimate pass-through as the sum of distributed-lag coefficients.
+The lag length is chosen by an information criterion.[^ic]
+
+[^ic]: Schwarz criterion, with a maximum of six lags.
+
+# Results {#sec-results}
+
+The cumulative pass-through after one quarter is 0.54 for urea and 0.49 for
+DAP.
+After two quarters the figures are 0.93 and 0.88.
+
+::: {.callout-note}
+## Caution
+
+Standard errors are wide because the sample includes only one price spike.
+:::
+
+- Urea responds faster than DAP.
+- Standard errors are clustered by month.
+- Results are unchanged when 2020 is dropped.
+- Both responses are close to complete within six months.
+- The input-substitution evidence is discussed in @sec-summary.
+
+# Conclusion
+
+Pass-through is nearly complete within two quarters.

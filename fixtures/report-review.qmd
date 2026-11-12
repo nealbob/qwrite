@@ -1,0 +1,162 @@
+---
+title: "Water Allocation and Irrigated Cropping Decisions"
+author:
+  - name: Joaquin Nunez
+  - name: Neal Pike
+date: 2026-11-10
+abstract: |
+  Draft for internal review. Allocation announcements shape the area of
+  irrigated crops sown each season, but growers respond more strongly to the
+  timing of announcements than to their size.
+bibliography: refs.bib
+---
+
+# Introduction {#sec-intro}
+
+Irrigated cropping in the southern basin depends on {==seasonal water allocations==}{>>@neal to @ai (2026-11-12T09:05) #c1: Is "seasonal" the right word here? The authority says "opening" allocations.<<} announced by the water authority between July and October [@ndwa2024].
+Growers must decide how much area to sow well before the final allocation is known.
+
+The literature has treated the announcement as a single event [@garcia-lopez2020].
+We argue it is better seen as a sequence of signals.
+{>>@neal (2026-11-12T09:10) #c2: Add a sentence here on why the sequence matters for sowing decisions.<<}
+
+## Contribution {#sec-contribution}
+
+Our contribution is to show that {==the *timing* of the first announcement [@ndwa2024]==}{>>@neal to @ai (2026-11-12T09:14) #c3: This claim is stronger than Table 2 supports. Soften or add the caveat.<<}{>>@claude (2026-11-12T09:31): I softened "explains" to "is associated with" and added the caveat about the 2019 season. Is that the right strength?<<}{>>@neal (2026-11-12T10:02): Better. Leave it open until I have checked the 2019 numbers.<<} matters more than its size.
+This helps explain why growers in some seasons sow less than the announced volumes would justify.
+
+We use a panel of 212 irrigation farms over twelve seasons.
+The data are described in @sec-data.
+
+# Data {#sec-data}
+
+The farm panel is drawn from the practices survey [@kowalczyk2021], with
+allocation announcements matched by district.
+{==Farms that changed ownership during the period are dropped.==}{>>@claude to @neal (2026-11-12T10:20) #c4: How many farms does this exclude? It would help to report the count in a footnote.<<}
+
+Summary statistics are in @tbl-farms.
+
+| Variable             | Mean   | Std. dev. |
+|:---------------------|-------:|----------:|
+| Irrigated area (ha)  |  184.2 |      96.5 |
+| Opening allocation   |   0.61 |      0.22 |
+| Final allocation     |   0.78 |      0.19 |
+
+: Summary statistics for the farm panel {#tbl-farms}
+
+## Timing variables {#sec-timing}
+
+The opening announcement date is measured in days after 1 July.
+A late opening is one that falls after the 75th percentile of dates.
+
+{>>@neal (2026-11-12T10:41) #c5: General note for Claude: please check that every acronym is defined at first use throughout the draft.<<}
+
+The correlation between opening date and opening size is weak (0.08), so the two
+effects can be separated.
+
+# Method {#sec-method}
+
+Let $A_{it}$ be the area sown by farm $i$ in season $t$.
+The estimating equation is
+
+$$
+\ln A_{it} = \mu_i + \lambda_t + \theta \, \text{Open}_{dt} + \phi \, \text{Late}_{dt} + u_{it}
+$$ {#eq-main}
+
+and we test whether $\phi$ differs from zero.
+We cluster standard errors by {==water district==}{>>@neal (2026-11-12T11:02) #c6: There are only nine of these. Should we say so?<<}.
+
+The syntax for comments in this document is described in the project
+guide.
+For example, the markup `{==anchor==}{>>@neal (2026-01-01T00:00) #c99: example<<}`
+is shown here as inline code and must not be treated as a comment.
+
+A fenced block showing the same syntax:
+
+```text
+{==some anchored text==}{>>@neal to @ai (2026-01-01T00:00) #c98: example in a fence<<}
+{>>@claude (2026-01-01T00:01): a reply that should also be ignored<<}
+```
+
+Neither of these is a real comment, and neither should be listed.
+
+# Results {#sec-results}
+
+The main result is in @tbl-main.
+A late opening reduces sown area by about 7 per cent, controlling for the
+size of the opening allocation.
+
+| Variable        | Coefficient | Std. error |
+|:----------------|------------:|-----------:|
+| Opening alloc.  |       0.211 |      0.047 |
+| Late opening    |      -0.071 |      0.019 |
+| Season effects  |         Yes |            |
+
+: Estimates of @eq-main {#tbl-main}
+
+{==The effect is robust to dropping any single season (see @sec-robust)==}{>>@neal to @ai (2026-11-12T11:30) #c7: Please check this against the robustness table. I only see eleven of the twelve seasons there.<<}{>>@claude (2026-11-12T11:48): Checked: the robustness table omits 2020 because the allocation series has a break. The statement holds for the eleven reported seasons. Suggest rewording to say so.<<}
+
+## Robustness {#sec-robust}
+
+We drop each season in turn and re-estimate.
+The coefficient on late opening ranges from -0.058 to -0.083.
+
+::: {.callout-note}
+## Season 2020
+
+The 2020 allocation series has a structural break, so that season is not
+dropped in turn.
+:::
+
+# Discussion {#sec-discussion}
+
+The results suggest that announcement timing is a policy lever.
+Releasing an early indicative allocation, even a conservative one, might
+raise sown area.
+{==Early indicative releases have been trialled elsewhere [see @garcia-lopez2020, chap. 3; @brennan2022].==}{>>@neal (2026-11-12T12:15) #c8: Is "trialled" accurate? I think one region did it once.<<}
+
+A caveat is that growers may anticipate the announcement date from past
+patterns, in which case the surprise component is smaller than the raw date.
+
+## Next steps {#sec-next}
+
+* Add farm-level controls for crop mix.
+* Report results separately by district.
+* Consider the role of allocation trading.
+
+{==Allocation trading==}{>>@neal to @ai (2026-11-12T12:40) #c9: Find two recent references on trading in the southern basin and propose them for refs.bib.<<}
+
+## Policy implications {#sec-policy}
+
+Three implications follow, in descending order of confidence.
+
+1. Publishing the announcement calendar in advance would remove most of the
+   timing surprise.
+2. An early indicative release, even a conservative one, would give growers
+   something to plan against.
+3. Changes to the opening rules should be assessed for their effect on
+   sowing decisions as well as on trading.
+
+{==Each of these needs a cost estimate before it can be recommended.==}{>>@neal (2026-11-12T13:05) #c10: Agreed, but that is a separate paper. Say so in one sentence.<<}
+We have not attempted one here.
+
+The calendar proposal is the least costly.
+It requires no change to the allocation rules, only to communication.
+The second proposal is more contentious because early releases can be revised
+down, which growers may remember for several seasons.
+
+> Growers do not mind bad news as much as late news.
+
+That remark, from a grower interviewed in a related project, sums up the
+argument of this paper.
+
+# Conclusion {#sec-conclusion}
+
+Timing matters.
+Policy makers should consider the sequence of signals, not only the final
+number.
+
+# References {.unnumbered}
+
+::: {#refs}
+:::

@@ -1,0 +1,138 @@
+---
+name: qwrite
+description: Co-write a Quarto (.qmd) document with a human in qwrite, a local editor that shows AI edits as tracked changes derived from git. Use when asked to edit, review, comment on or respond to comments in a .qmd paper or report, when the user says "I left you comments", when a document contains {>>...<<} comment markup, or when the qwrite MCP tools are available.
+---
+
+# Co-writing in qwrite
+
+qwrite is a Word-like editor for a single `.qmd` file. The human edits in the
+app; you edit through the MCP tools or by editing the file directly.
+
+## Ground rules
+
+- **The file is the truth.** Tracked changes are derived from git and are
+  never stored in the file. The app shows your edits as a redline attributed
+  to the AI.
+- **Never write change markup.** No CriticMarkup insertions, deletions or
+  substitutions (`{++ ++}`, `{-- --}`, `{~~ ~> ~~}`). Just edit the text.
+- **Make minimal edits.** Change only the words that need changing. Never
+  re-wrap, re-indent, renumber, re-style or "tidy" text you were not asked to
+  touch. Preserve the author's markdown style (setext headings, `*` or `+`
+  bullets, `_emphasis_`, hard-wrapped lines, two spaces after full stops,
+  straight quotes, `--` and `---`).
+- **One logical change per edit.** Each edit becomes a git commit whose
+  message is your rationale, which the human reads next to the redline.
+- **Do not execute or alter code chunks** (```` ```{r} ````, ```` ```{python} ````,
+  `#|` options) unless asked. Never run the document's code.
+
+## MCP tools
+
+| Tool | Purpose |
+| --- | --- |
+| `get_document` | Read the current .qmd text and metadata. |
+| `get_selection` | Read the text the human has selected in the editor. |
+| `list_comments` | List comment threads; filter with `to: "ai"` for those addressed to you. |
+| `propose_edit` | Replace text in the document and commit it as the AI, with a rationale. |
+| `add_comment` | Add a comment thread on an anchor text (or address one to the human). |
+| `reply_comment` | Append a reply to an existing thread. |
+| `resolve_comment` | Remove a thread, keeping its anchor text (the human normally does this). |
+| `get_pending_changes` | List changes not yet accepted by the human, with authors and rationales. |
+| `check_render` | Render the document with Quarto and report errors and warnings. |
+| `list_references` | List bibliography entries (keys, authors, years, titles). |
+| `add_reference` | Append a BibTeX entry to the bibliography. |
+| `update_reference` | Replace the BibTeX for an existing key. |
+| `remove_reference` | Delete an entry by key. |
+| `search_references` | Search Crossref for works; returns BibTeX you can add. |
+
+## Using `propose_edit`
+
+- Quote the smallest unique span that changes. Do not send whole paragraphs
+  to alter one word.
+- Write the rationale as a specific, one-sentence reason: "Replace 'seasonal'
+  with 'opening' to match the authority's terminology", not "improve wording".
+- Split unrelated changes into separate calls so the human can accept or
+  reject each on its own.
+
+## Comment syntax
+
+Comments are CriticMarkup in the file. A thread is an optional anchor followed
+by one or more adjacent entries:
+
+```
+{==anchored text==}{>>@neal to @ai (2026-11-13T10:22) #c1: tighten this<<}{>>@claude (2026-11-13T10:30): Done.<<}
+```
+
+- Entry format: `@author`, optional `to @addressee`, `(ISO date, minutes)`,
+  `#id` (first entry only), then `: body`. Replies omit `to` and `#id`.
+- A point comment has no anchor: `{>>@neal (2026-11-13T10:22) #c2: add a source here<<}`.
+- The anchor is markdown source and may contain emphasis or citations, for
+  example `{==the *dry spring* effect [@abare2021]==}`.
+- Markup inside code spans and fenced code is not a comment. Ignore it.
+- Prefer the tools (`add_comment`, `reply_comment`) over typing markup. If you
+  edit the file directly, copy the format exactly, use author `claude`, a
+  current timestamp, and the next free id (`c1`, `c2`, ...).
+
+## Finding comments addressed to you
+
+- With MCP: `list_comments` with `to: "ai"`.
+- Without MCP: `grep -n "to @ai" paper.qmd`.
+- Threads whose last entry is already yours and has no human follow-up need no
+  action.
+
+## Workflow: "I left you comments"
+
+1. Call `list_comments` with `to: "ai"` (or grep for `to @ai`).
+2. Call `get_document` once so you have the surrounding text. For each
+   thread, read the anchor, the whole thread and the nearby paragraph.
+3. Decide per thread: a text change, an answer, or a question back.
+4. If a change is requested, make it with `propose_edit`, one thread per
+   edit, with a rationale that cites the comment.
+5. Then `reply_comment` on that thread saying what you did, briefly. If you
+   did not change the text, answer or ask your question in the reply.
+6. **Do not resolve threads.** The human resolves them.
+7. If a comment asks for something you cannot do or is ambiguous, reply with
+   a question rather than guessing.
+8. Run `check_render`, then summarise to the user: which threads you
+   handled, what you changed, what you left open.
+
+To leave the human a note, use `add_comment` with `to` set to their name (or
+omit `to`) and a body that says what you need. Use a point comment (empty
+anchor, via direct editing) only when nothing in the text can be anchored.
+
+## Quarto conventions to preserve
+
+- Citations: `[@key]`, `@key`, `[@a; @b, p. 12]`, `[-@key]`,
+  `[see @key, chap. 2]`. Never invent keys; check `list_references`.
+- Cross-references: `@fig-`, `@tbl-`, `@sec-`, `@eq-` must match a label that
+  exists. Keep labels such as `{#sec-intro}`, `{#fig-x}`, `{#tbl-x}`,
+  `{#eq-x}` when moving or rewording.
+- Keep callouts (`::: {.callout-note}`), fenced divs, shortcodes
+  (`{{< include >}}`, `{{< pagebreak >}}`), raw blocks, footnote labels and
+  YAML front matter intact. Edit prose inside them, not their delimiters.
+- Tables: change cell text only; do not realign or convert table styles.
+
+## Bibliography
+
+- Use `list_references` before citing. Use `search_references` to find a
+  work, then `add_reference` to add its BibTeX. Prefer real, verified entries;
+  never fabricate a reference or DOI.
+- Use `update_reference` or `remove_reference` only when asked.
+
+## Before declaring done
+
+- Run `check_render`. Fix errors you caused (unresolved cross-references,
+  missing citation keys, broken syntax). Report pre-existing problems rather
+  than silently fixing them.
+- Call `get_pending_changes` if you need to confirm what the human will see.
+
+## Editing the .qmd directly (no MCP)
+
+- Edit the file in place with your normal edit tools; keep the diff to the
+  lines you meant to change.
+- **Commit nothing yourself.** The app watches the file and auto-commits
+  outside edits as the AI, with message `External edit`.
+- Never touch `refs/qwrite/*` (review baseline refs) or the `.qwrite/`
+  folder (review log). Do not run git commands that rewrite history or move
+  refs in the document's repository.
+- Re-read the file before editing; the human may have saved since you last
+  looked. Keep your edits small so concurrent changes merge cleanly.

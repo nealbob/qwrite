@@ -1,0 +1,324 @@
+---
+title: "Reproducible Yield Forecasting: A Technical Companion"
+author: "Chidi Okafor"
+date: last-modified
+format:
+  html:
+    code-fold: true
+    code-tools: true
+    toc: true
+execute:
+  eval: false
+  echo: true
+  warning: false
+bibliography: refs.bib
+engine: markdown
+---
+
+# Overview {#sec-overview}
+
+This companion documents the code behind the yield forecasts in
+@okafor2020yield.
+Nothing here is executed when the document is rendered; every chunk is
+shown for review only.
+
+{{< include _snippet.qmd >}}
+
+The data are loaded once and reused.
+The mean of the yield column, computed with `r mean(yield$wheat)`, is used
+as the naive benchmark, and the number of rows is `r nrow(yield)`.
+In Python the equivalent is `df["wheat"].mean()`.
+
+<!-- Draft note: the two blocks below were copied from the old notebook.
+     Check the file paths before sharing this document.
+
+     TODO: remove this comment before submission. -->
+
+## Loading the data {#sec-load}
+
+```{r}
+#| label: load-data
+#| echo: true
+#| message: false
+
+library(dplyr)
+library(readr)
+
+yield <- read_csv("data/yield-by-district.csv")
+
+# Drop districts with fewer than 10 years of records
+
+yield <- yield |>
+  group_by(district) |>
+  filter(n() >= 10) |>
+  ungroup()
+
+
+glimpse(yield)
+```
+
+The same table can be loaded in Python.
+
+```{python}
+#| label: load-data-py
+#| echo: false
+
+import pandas as pd
+
+yield_df = pd.read_csv("data/yield-by-district.csv")
+
+# A comment with a heading-like marker:
+## not a markdown heading, it is code
+
+counts = yield_df.groupby("district").size()
+yield_df = yield_df[yield_df["district"].map(counts) >= 10]
+
+print(yield_df.shape)
+```
+
+# Exploratory figures {#sec-explore}
+
+```{r}
+#| label: fig-yield-hist
+#| fig-cap: "Distribution of district wheat yields (t/ha)"
+#| fig-width: 6
+#| fig-height: 3.5
+
+ggplot(yield, aes(x = wheat)) +
+  geom_histogram(bins = 30) +
+  labs(x = "Yield (t/ha)", y = "Count")
+```
+
+The histogram above shows a right-skewed distribution (label `fig-yield-hist`).
+
+```{python}
+#| label: fig-yield-scatter
+#| fig-cap: "Yield against growing-season rainfall"
+
+import matplotlib.pyplot as plt
+
+fig, ax = plt.subplots()
+ax.scatter(yield_df["rain"], yield_df["wheat"], s=8)
+ax.set_xlabel("Rainfall (mm)")
+ax.set_ylabel("Yield (t/ha)")
+plt.show()
+```
+
+## Code that looks like markup
+
+Some code contains characters that are meaningful in Quarto markdown.
+A chunk must never be split at a blank line inside it, nor at a line that
+merely resembles a div fence.
+
+```{r}
+#| label: tricky-chars
+#| eval: false
+
+# This chunk has blank lines, a colon fence and display-math markers.
+
+x <- c("a", "b")
+
+::: {.callout-note}
+This is not a callout. It is a string inside a chunk.
+:::
+
+$$
+not_math <- TRUE
+$$
+
+# Heading-looking comment
+## Another one
+
+y <- 1
+```
+
+A plain fenced block with a different fence length can contain a shorter fence:
+
+````markdown
+Here is a fenced block inside a longer fence.
+
+```python
+print("nested fence")
+```
+
+The outer fence uses four backticks.
+````
+
+And a tilde-fenced block:
+
+~~~python
+def shrink(x, k=0.1):
+
+    # shrinkage toward the grand mean
+    return x * (1 - k) + k * sum(x) / len(x)
+~~~
+
+# Raw content {#sec-raw}
+
+A raw HTML block, which appears only in HTML output:
+
+```{=html}
+<div class="note-box">
+  <p>This box is raw HTML and is passed through unchanged.</p>
+
+  <p>It contains a blank line, which must not split the block.</p>
+</div>
+```
+
+A raw LaTeX block, which appears only in PDF output:
+
+```{=latex}
+\begin{center}
+\textbf{Preliminary results}
+\end{center}
+```
+
+A raw LaTeX environment written directly in the markdown, outside any fence:
+
+\begin{align}
+  \hat{y}_{t+1} &= \hat{y}_t + \alpha (y_t - \hat{y}_t) \\
+  \alpha &\in (0, 1)
+\end{align}
+
+An HTML `<div>` block written directly in the markdown:
+
+<div class="callout-box" style="border: 1px solid #999; padding: 4px;">
+<strong>Reminder:</strong> all models were fitted on data to 2019 only.
+</div>
+
+{{< pagebreak >}}
+
+# Layout and panels {#sec-layout}
+
+## Tabset
+
+::: {.panel-tabset}
+
+## R
+
+```{r}
+#| label: model-r
+model <- lm(log(wheat) ~ rain + factor(district), data = yield)
+summary(model)
+```
+
+## Python
+
+```{python}
+#| label: model-py
+import statsmodels.formula.api as smf
+
+model = smf.ols("np.log(wheat) ~ rain + C(district)", data=yield_df).fit()
+print(model.summary())
+```
+
+:::
+
+## Columns
+
+::: {layout-ncol=2}
+![Yield trend](figures/yield-trend.png){#fig-left}
+
+![Price index](figures/price-index.png){#fig-right}
+:::
+
+@fig-left and @fig-right are placeholders for the real plots.
+
+## Nested divs
+
+::::: {.callout-tip}
+## Outer callout
+
+The outer callout contains another div and a chunk.
+
+::: {.column-margin}
+A margin note inside the callout.
+:::
+
+```{r}
+#| label: nested-chunk
+sapply(split(yield$wheat, yield$district), mean)
+```
+
+Back in the outer callout.
+:::::
+
+:::: {#nested-outer .grid}
+
+::: {.g-col-6}
+Left half of the grid.
+:::
+
+::: {.g-col-6}
+Right half of the grid.
+:::
+
+::::
+
+# Model comparison {#sec-models}
+
+Models are compared by out-of-sample root mean squared error, following
+the approach in [@zhang2022ml; @okafor2020yield, p. 60].
+
+```{r}
+#| label: compare
+#| fig-cap: "Out-of-sample RMSE by model"
+#| echo: false
+
+results <- data.frame(
+  model = c("naive", "ols", "gbm"),
+  rmse  = c(0.52, 0.41, 0.33)
+)
+
+results
+```
+
+The gradient-boosted model reduces error by about a third relative to the
+naive benchmark.
+
+```{python}
+#| label: gbm
+#| output: false
+
+from sklearn.ensemble import GradientBoostingRegressor
+
+gbm = GradientBoostingRegressor(n_estimators=300, learning_rate=0.05)
+gbm.fit(X_train, y_train)
+
+```
+
+# Reproducibility {#sec-repro}
+
+The environment is pinned in the project's lock file.
+Session information is printed at the end of the full run:
+
+```{r}
+#| label: session
+#| echo: true
+sessionInfo()
+```
+
+An inline value such as `r round(0.3321, 2)` and an inline Python value
+`{python} round(0.3321, 2)` both appear in running text.
+
+{{< pagebreak >}}
+
+# Appendix: shell commands {#sec-appendix}
+
+```bash
+# Rebuild the forecast
+Rscript scripts/forecast.R --district all
+quarto render report-code.qmd --to html
+```
+
+Indented code without a fence is also possible:
+
+    $ git log --oneline -3
+    a1b2c3d Update forecast
+    d4e5f6a Add gbm model
+    0a1b2c3 Initial import
+
+# References {.unnumbered}
+
+::: {#refs}
+:::
