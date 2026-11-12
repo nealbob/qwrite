@@ -1,0 +1,90 @@
+import { useEffect, useMemo } from 'react';
+import { EditorContent, useEditor } from '@tiptap/react';
+import type { DocController } from '../editor/controller';
+import { editorExtensions } from '../editor/extensions';
+import { ControllerContext, useAppState } from './context';
+import { Toolbar } from './Toolbar';
+import { ReferencesSection, TitleBlock } from './Page';
+import { SidePanel, type SidePanelTab } from './SidePanel';
+import { Popovers } from './Popovers';
+import { Dialogs } from './Dialogs';
+import { SuggestMenu, Toast } from './Overlays';
+import { SourceEditor } from './SourceEditor';
+
+function Desk({ editor }: { editor: ReturnType<typeof useEditor> }) {
+  const mode = useAppState((s) => s.mode);
+  const loadError = useAppState((s) => s.loadError);
+  const loaded = useAppState((s) => !!s.payload);
+  return (
+    <main className="qw-desk">
+      {loadError && (
+        <div className="qw-banner qw-banner-error">
+          Could not load the document: {loadError}. Is the qwrite server running?
+        </div>
+      )}
+      {!loaded && !loadError && <div className="qw-banner">Loading…</div>}
+      <article className="qw-page" style={{ display: mode === 'visual' && loaded ? undefined : 'none' }}>
+        <TitleBlock />
+        <EditorContent editor={editor} />
+        <ReferencesSection />
+      </article>
+      {mode === 'source' && (
+        <div className="qw-page qw-page-source">
+          <SourceEditor />
+        </div>
+      )}
+    </main>
+  );
+}
+
+export function App({ controller, extraTabs }: { controller: DocController; extraTabs?: SidePanelTab[] }) {
+  const extensions = useMemo(() => editorExtensions(controller), [controller]);
+  const editor = useEditor({
+    extensions,
+    immediatelyRender: true,
+    shouldRerenderOnTransaction: false,
+    editorProps: { attributes: { class: 'qw-doc', spellcheck: 'true' } },
+  });
+
+  useEffect(() => {
+    if (editor) controller.attachEditor(editor);
+  }, [editor, controller]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void controller.flush().catch(() => {});
+      }
+    };
+    const onUnload = (e: BeforeUnloadEvent) => {
+      const s = controller.store.get().saveState;
+      if (s === 'unsaved' || s === 'saving' || s === 'error') {
+        void controller.flush().catch(() => {});
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('beforeunload', onUnload);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('beforeunload', onUnload);
+    };
+  }, [controller]);
+
+  return (
+    <ControllerContext.Provider value={controller}>
+      <div className="qw-app">
+        <Toolbar editor={editor} />
+        <div className="qw-main">
+          <Desk editor={editor} />
+          <SidePanel extraTabs={extraTabs} />
+        </div>
+        <Popovers />
+        <SuggestMenu />
+        <Dialogs />
+        <Toast />
+      </div>
+    </ControllerContext.Provider>
+  );
+}

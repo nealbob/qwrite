@@ -1,0 +1,173 @@
+/**
+ * Things computed from the document for display: cross-reference numbers,
+ * the outline, footnote order and the citations to format. Pure; no DOM.
+ */
+import type { Node as PMNode } from '@tiptap/pm/model';
+import type { PandocInline } from '@qwrite/core/types';
+import { citeRawText } from './schema';
+import { stringify } from '../pandoc/text';
+
+export type XrefKind = 'fig' | 'tbl' | 'eq' | 'sec' | 'lst';
+export const XREF_PREFIXES: XrefKind[] = ['fig', 'tbl', 'sec', 'eq', 'lst'];
+export const XREF_NAMES: Record<XrefKind, string> = {
+  fig: 'Figure',
+  tbl: 'Table',
+  eq: 'Equation',
+  sec: 'Section',
+  lst: 'Listing',
+};
+
+export interface XrefTarget {
+  label: string;
+  kind: XrefKind;
+  /** Display number, e.g. '2' or '1.3'. */
+  number: string;
+  /** Position of the target node. */
+  pos: number;
+  /** Short description (caption or heading text) for pickers. */
+  text: string;
+}
+
+export interface OutlineItem {
+  level: number;
+  text: string;
+  pos: number;
+  number: string;
+}
+
+export interface Derived {
+  xrefs: Record<string, XrefTarget>;
+  outline: OutlineItem[];
+  /** Positions of footnote nodes in document order. */
+  footnotes: number[];
+  /** Raw citation strings of non-cross-reference cites, unique, in order. */
+  citeRaws: string[];
+}
+
+export function xrefKind(key: string): XrefKind | null {
+  const m = /^(fig|tbl|sec|eq|lst)-/.exec(key);
+  return m ? (m[1] as XrefKind) : null;
+}
+
+export interface CiteData {
+  citations: Array<{
+    citationId: string;
+    citationPrefix: PandocInline[];
+    citationSuffix: PandocInline[];
+    citationMode: { t: string };
+    citationNoteNum: number;
+    citationHash: number;
+  }>;
+  inlines: PandocInline[];
+}
+
+export function citeData(data: any): CiteData {
+  return { citations: data?.[0] ?? [], inlines: data?.[1] ?? [] };
+}
+
+/** A cite is a cross-reference iff all its keys have a cross-reference prefix. */
+export function isXrefCite(data: any): boolean {
+  const cs = citeData(data).citations;
+  return cs.length > 0 && cs.every((c) => xrefKind(c.citationId) !== null);
+}
+
+const TBL_LABEL_RE = /\{#(tbl-[^}\s]+)\}\s*$/;
+
+/** Label of a Pandoc Table: its id, or a trailing {#tbl-x} in the caption (Quarto). */
+export function tableLabel(json: any): string | null {
+  const id = json?.c?.[0]?.[0];
+  if (id) return id;
+  const cap = json?.c?.[1]?.[1] ?? [];
+  const last = cap[cap.length - 1];
+  const inl: PandocInline[] = last?.c ?? [];
+  const m = TBL_LABEL_RE.exec(stringify(inl));
+  return m ? m[1] : null;
+}
+
+export function computeDerived(doc: PMNode): Derived {
+  const xrefs: Record<string, XrefTarget> = {};
+  const outline: OutlineItem[] = [];
+  const footnotes: number[] = [];
+  const citeRaws: string[] = [];
+  const seenRaw = new Set<string>();
+  const counters: Record<XrefKind, number> = { fig: 0, tbl: 0, eq: 0, sec: 0, lst: 0 };
+  const sec = [0, 0, 0, 0, 0, 0];
+
+  const add = (label: string | null | undefined, kind: XrefKind, pos: number, text: string, number?: string) => {
+    if (!label || xrefKind(label) !== kind || xrefs[label]) return;
+    xrefs[label] = { label, kind, pos, text, number: number ?? String(++counters[kind]) };
+  };
+
+  doc.descendants((node, pos) => {
+    const name = node.type.name;
+    const a = node.attrs;
+    switch (name) {
+      case 'heading': {
+        const unnumbered = a.pattr?.[1]?.includes('unnumbered') || a.pattr?.[1]?.includes('-');
+        let number = '';
+        if (!unnumbered) {
+          sec[a.level - 1]++;
+          for (let i = a.level; i < sec.length; i++) sec[i] = 0;
+          number = sec.slice(0, a.level).join('.').replace(/^(0\.)+/, '');
+        }
+        outline.push({ level: a.level, text: node.textContent, pos, number });
+        if (!a.autoId) add(a.pattr?.[0], 'sec', pos, node.textContent, number);
+        break;
+      }
+      case 'figure':
+        add(a.pattr?.[0], 'fig', pos, node.textContent);
+        break;
+      case 'div':
+      case 'callout': {
+        const id = a.pattr?.[0] as string;
+        const k = id ? xrefKind(id) : null;
+        if (k === 'fig' || k === 'tbl') add(id, k, pos, node.textContent.slice(0, 80));
+        break;
+      }
+      case 'tableBlock':
+        add(tableLabel(a.json), 'tbl', pos, stringify(a.json?.c?.[1]?.[1]?.[0]?.c ?? []).replace(TBL_LABEL_RE, '').trim());
+        break;
+      case 'equation':
+        add(a.label, 'eq', pos, a.tex);
+        break;
+      case 'codeBlock':
+        add(a.pattr?.[0], 'lst', pos, node.textContent.split('\n')[0]);
+        break;
+      case 'footnote':
+        footnotes.push(pos);
+        break;
+      case 'cite':
+        if (!isXrefCite(a.data)) {
+          const raw = citeRawText(a.data);
+          if (raw && !seenRaw.has(raw)) {
+            seenRaw.add(raw);
+            citeRaws.push(raw);
+          }
+        }
+        break;
+    }
+    return true;
+  });
+  return { xrefs, outline, footnotes, citeRaws };
+}
+
+/** Display text of a cross-reference cite, e.g. 'Figure 2' or 'Figures 1, 2'. */
+export function xrefText(data: any, xrefs: Record<string, XrefTarget>): { text: string; missing: string[] } {
+  const { citations } = citeData(data);
+  const missing: string[] = [];
+  const parts = citations.map((c, i) => {
+    const t = xrefs[c.citationId];
+    const kind = xrefKind(c.citationId)!;
+    if (!t) missing.push(c.citationId);
+    const num = t ? (kind === 'eq' ? t.number : t.number) : '?' + c.citationId;
+    const prefix = stringify(c.citationPrefix).trim();
+    const suffix = stringify(c.citationSuffix);
+    const suppress = c.citationMode?.t === 'SuppressAuthor';
+    let s: string;
+    if (suppress) s = num;
+    else if (prefix) s = `${prefix} ${num}`;
+    else s = i === 0 || xrefKind(citations[i - 1].citationId) !== kind ? `${XREF_NAMES[kind]} ${num}` : num;
+    return s + suffix;
+  });
+  return { text: parts.join(', '), missing };
+}

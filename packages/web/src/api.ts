@@ -1,0 +1,109 @@
+/**
+ * Typed client for the qwrite server HTTP API (docs/ARCHITECTURE.md).
+ * Same-origin only.
+ */
+import type {
+  BibEntry,
+  DocPayload,
+  ExportRequest,
+  ExportResponse,
+  PandocBlock,
+  RenderCitationsRequest,
+  RenderCitationsResponse,
+  SaveBlocksRequest,
+  SaveResponse,
+  SaveTextRequest,
+  SelectionInfo,
+  ServerEvent,
+} from '@qwrite/core/types';
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message);
+  }
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  let data: any = undefined;
+  try {
+    data = text ? JSON.parse(text) : undefined;
+  } catch {
+    /* not JSON */
+  }
+  if (!res.ok) {
+    const msg = (data && (data.error || data.message)) || text || res.statusText;
+    throw new ApiError(`${method} ${path}: ${msg}`, res.status);
+  }
+  return data as T;
+}
+
+export interface CrossrefResult {
+  title: string;
+  authors: string;
+  year: string | number;
+  doi: string;
+  container: string;
+  bibtex: string;
+}
+
+export const api = {
+  getDoc: () => call<DocPayload>('GET', '/api/doc'),
+  saveBlocks: (req: SaveBlocksRequest) => call<SaveResponse>('PUT', '/api/doc/blocks', req),
+  saveText: (req: SaveTextRequest) => call<SaveResponse>('PUT', '/api/doc/text', req),
+  patchFrontmatter: (req: { baseVersion: string; set?: Record<string, unknown>; unset?: string[] }) =>
+    call<SaveResponse>('PATCH', '/api/doc/frontmatter', req),
+  parse: (markdown: string) => call<{ blocks: PandocBlock[] }>('POST', '/api/pandoc/parse', { markdown }),
+  write: (blocks: PandocBlock[]) => call<{ markdown: string }>('POST', '/api/pandoc/write', { blocks }),
+  getBib: () => call<{ files: string[]; entries: BibEntry[] }>('GET', '/api/bib'),
+  addBib: (bibtex: string) => call<{ entries: BibEntry[] }>('POST', '/api/bib', { bibtex }),
+  searchBib: (q: string) => call<{ results: CrossrefResult[] }>('GET', `/api/bib/search?q=${encodeURIComponent(q)}`),
+  renderCitations: (req: RenderCitationsRequest) => call<RenderCitationsResponse>('POST', '/api/citations/render', req),
+  exportDoc: (req: ExportRequest) => call<ExportResponse>('POST', '/api/export', req),
+  selection: (info: SelectionInfo) => call<{ ok: true }>('POST', '/api/selection', info),
+};
+
+/** Connect to /ws with automatic reconnect. Returns a disposer. */
+export function connectEvents(onEvent: (e: ServerEvent) => void, onStatus?: (open: boolean) => void): () => void {
+  let ws: WebSocket | null = null;
+  let closed = false;
+  let delay = 500;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const open = () => {
+    if (closed) return;
+    const url = new URL('ws', location.href.replace(/[^/]*$/, ''));
+    url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    ws = new WebSocket(url);
+    ws.onopen = () => {
+      delay = 500;
+      onStatus?.(true);
+    };
+    ws.onmessage = (m) => {
+      try {
+        onEvent(JSON.parse(String(m.data)) as ServerEvent);
+      } catch {
+        /* ignore malformed */
+      }
+    };
+    ws.onclose = () => {
+      onStatus?.(false);
+      if (closed) return;
+      timer = setTimeout(open, delay);
+      delay = Math.min(delay * 2, 10_000);
+    };
+  };
+  open();
+  return () => {
+    closed = true;
+    clearTimeout(timer);
+    ws?.close();
+  };
+}

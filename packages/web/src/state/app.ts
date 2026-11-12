@@ -1,0 +1,76 @@
+import type { BibEntry, CommentThread, DocPayload } from '@qwrite/core/types';
+import type { Derived } from '../editor/derived';
+import { Store } from './store';
+
+export type SaveState = 'saved' | 'saving' | 'unsaved' | 'error';
+export type Mode = 'visual' | 'source';
+
+export interface PopoverTarget {
+  kind: 'math' | 'equation' | 'footnote' | 'figureLabel' | 'link';
+  /** Document position of the node (or selection start for links). */
+  pos: number;
+  /** Viewport rectangle to anchor to. */
+  rect: { left: number; top: number; bottom: number; right: number };
+}
+
+export interface SuggestState {
+  active: boolean;
+  query: string;
+  from: number;
+  to: number;
+  rect: { left: number; top: number; bottom: number } | null;
+  index: number;
+}
+
+export interface AppState {
+  payload: DocPayload | null;
+  loadError: string | null;
+  /** Comment threads by id, from the payload (seam for the review UI). */
+  threads: Record<string, CommentThread>;
+  /** Thread the user last clicked (seam for the review UI). */
+  activeThread: string | null;
+  saveState: SaveState;
+  saveError: string | null;
+  mode: Mode;
+  bib: BibEntry[];
+  bibFiles: string[];
+  /** Formatted citation text by raw citation string. */
+  citeText: Record<string, string>;
+  missingKeys: string[];
+  bibliographyHtml: string;
+  derived: Derived;
+  toast: { id: number; text: string } | null;
+  popover: PopoverTarget | null;
+  suggest: SuggestState;
+  /** Open modal dialog, if any. */
+  dialog: null | 'cite' | 'xref' | 'addRef' | 'figure' | 'exportLog';
+  exportLog: string;
+  sideTab: string;
+  connected: boolean;
+}
+
+export const initialState: AppState = {
+  payload: null,
+  loadError: null,
+  threads: {},
+  activeThread: null,
+  saveState: 'saved',
+  saveError: null,
+  mode: 'visual',
+  bib: [],
+  bibFiles: [],
+  citeText: {},
+  missingKeys: [],
+  bibliographyHtml: '',
+  derived: { xrefs: {}, outline: [], footnotes: [], citeRaws: [] },
+  toast: null,
+  popover: null,
+  suggest: { active: false, query: '', from: 0, to: 0, rect: null, index: 0 },
+  dialog: null,
+  exportLog: '',
+  sideTab: 'outline',
+  connected: false,
+};
+
+export type AppStore = Store<AppState>;
+export const createAppStore = () => new Store<AppState>(initialState);

@@ -1,0 +1,129 @@
+/**
+ * The editor's extension list: the schema (./schema.ts) plus node views,
+ * history, keyboard shortcuts and the @ suggestion plugin.
+ */
+import { Extension, type AnyExtension, type Node as TNode } from '@tiptap/core';
+import { Plugin } from '@tiptap/pm/state';
+import type { Node as PMNode } from '@tiptap/pm/model';
+import { ReactNodeViewRenderer } from '@tiptap/react';
+import { UndoRedo, Dropcursor, Gapcursor } from '@tiptap/extensions';
+import { ListKeymap } from '@tiptap/extension-list';
+import type { PandocAttr } from '@qwrite/core/types';
+import type { DocController } from './controller';
+import { schemaExtensions, fileUrl, commentId } from './schema';
+import { suggestPlugin } from './suggest';
+import { MathInlineView, EquationView } from './nodeviews/MathViews';
+import { CiteView } from './nodeviews/CiteView';
+import { FootnoteView } from './nodeviews/FootnoteView';
+import { FigureView } from './nodeviews/FigureView';
+import { CalloutView, DivView, LockedView, TableView } from './nodeviews/BlockViews';
+import { stringify } from '../pandoc/text';
+
+type ViewComponent = Parameters<typeof ReactNodeViewRenderer>[0];
+
+const REACT_VIEWS: Record<string, ViewComponent> = {
+  mathInline: MathInlineView,
+  equation: EquationView,
+  cite: CiteView,
+  footnote: FootnoteView,
+  figure: FigureView,
+  callout: CalloutView,
+  div: DivView,
+  tableBlock: TableView,
+  rawBlock: LockedView,
+  opaqueBlock: LockedView,
+  lockedBlock: LockedView,
+};
+
+function el(tag: string, cls: string, text?: string): HTMLElement {
+  const e = document.createElement(tag);
+  e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+/** Small inline atoms rendered with plain DOM. */
+const DOM_VIEWS: Record<string, (node: PMNode) => HTMLElement> = {
+  rawInline: (n) => {
+    const e = el('code', 'qw-raw-inline', n.attrs.text);
+    e.title = `Raw ${n.attrs.format} (read-only)`;
+    return e;
+  },
+  opaqueInline: (n) => {
+    const j = n.attrs.json;
+    const e = el('span', 'qw-opaque-inline', j?.t === 'Span' ? '[]' : `[${j?.t ?? '?'}]`);
+    e.title = 'Read-only: ' + JSON.stringify(j).slice(0, 200);
+    return e;
+  },
+  commentPoint: (n) => {
+    const e = el('span', 'qw-comment-point', '');
+    const cid = commentId(n.attrs.pattr as PandocAttr);
+    e.dataset.cid = cid;
+    e.title = `Comment ${cid}`;
+    return e;
+  },
+  image: (n) => {
+    const img = document.createElement('img');
+    img.className = 'qw-inline-img';
+    img.src = fileUrl(n.attrs.src);
+    img.alt = stringify(n.attrs.alt);
+    const w = (n.attrs.pattr as PandocAttr)[2].find(([k]) => k === 'width')?.[1];
+    if (w) img.style.width = w;
+    return img;
+  },
+};
+
+export function editorExtensions(c: DocController): AnyExtension[] {
+  const exts: AnyExtension[] = schemaExtensions.map((ext) => {
+    const view = REACT_VIEWS[ext.name];
+    if (view) return (ext as TNode).extend({ addNodeView: () => ReactNodeViewRenderer(view) });
+    const dom = DOM_VIEWS[ext.name];
+    if (dom)
+      return (ext as TNode).extend({
+        addNodeView: () => ({ node }) => ({ dom: dom(node), update: () => false }),
+      });
+    return ext;
+  });
+
+  const behaviour = Extension.create({
+    name: 'qwBehaviour',
+    addKeyboardShortcuts() {
+      return {
+        'Mod-.': () => this.editor.commands.toggleMark('superscript'),
+        'Mod-,': () => this.editor.commands.toggleMark('subscript'),
+        'Mod-k': () => {
+          const { from } = this.editor.state.selection;
+          const r = this.editor.view.coordsAtPos(from);
+          c.openPopover({ kind: 'link', pos: from, rect: { left: r.left, top: r.top, bottom: r.bottom, right: r.right } });
+          return true;
+        },
+        Escape: () => {
+          if (c.store.get().popover) {
+            c.openPopover(null);
+            return true;
+          }
+          return false;
+        },
+      };
+    },
+    addProseMirrorPlugins() {
+      return [
+        suggestPlugin({
+          onChange: (m, view) => c.onSuggestChange(m, view),
+          onKeyDown: (e) => c.onSuggestKey(e),
+        }),
+        new Plugin({
+          props: {
+            handleClick: (_view, _pos, event) => {
+              const t = (event.target as HTMLElement).closest?.('[data-cid]') as HTMLElement | null;
+              c.store.set({ activeThread: t?.dataset.cid || null });
+              return false;
+            },
+          },
+        }),
+      ];
+    },
+  });
+
+  return [...exts, UndoRedo, Dropcursor, Gapcursor, ListKeymap, behaviour];
+}

@@ -1,0 +1,630 @@
+/**
+ * DocController: owns the document session. Loads the payload, keeps the
+ * block bookkeeping, autosaves, reconciles with server responses and
+ * websocket events, drives source mode, citations and selection reporting.
+ * UI components talk to it through `useController()`.
+ */
+import type { Editor } from '@tiptap/core';
+import { EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state';
+import { Mapping } from '@tiptap/pm/transform';
+import type { EditorView } from '@tiptap/pm/view';
+import type { DocPayload, PandocBlock, SaveResponse, ServerEvent } from '@qwrite/core/types';
+import { api } from '../api';
+import { connectEvents } from '../api';
+import { buildBookkeeping, fromPM, isAllKeep, toPM, type Bookkeeping } from '../pandoc/doc';
+import { syncWithServer } from '../pandoc/sync';
+import { textToInlines } from '../pandoc/text';
+import { createAppStore, type AppStore, type PopoverTarget } from '../state/app';
+import { computeDerived } from './derived';
+import { suggestItems, type SuggestMatch } from './suggest';
+import { EMPTY_ATTR } from './schema';
+
+const AUTOSAVE_MS = 1500;
+
+export interface SourceView {
+  getCursor(): number;
+  setText(text: string, keepCursor: boolean): void;
+}
+
+export class DocController {
+  readonly store: AppStore = createAppStore();
+  editor: Editor | null = null;
+  bk: Bookkeeping = { blocks: [], snapshots: new Map() };
+
+  /** Unsaved visual edits exist. */
+  private dirty = false;
+  /** Incremented on every user edit to the visual doc. */
+  private editSeq = 0;
+  /** Mapping of user edits while a server request is in flight. */
+  private tracking: Mapping | null = null;
+  /** Server round trips are serialised through this chain. */
+  private chain: Promise<unknown> = Promise.resolve();
+  private autoResaves = 0;
+
+  private saveTimer: ReturnType<typeof setTimeout> | undefined;
+  private derivedTimer: ReturnType<typeof setTimeout> | undefined;
+  private selTimer: ReturnType<typeof setTimeout> | undefined;
+  private citeTimer: ReturnType<typeof setTimeout> | undefined;
+  private lastSelection = '';
+  private citeKey = '';
+  private disposeWs: (() => void) | null = null;
+  private eventListeners = new Set<(e: ServerEvent) => void>();
+
+  // Source mode
+  sourceText = '';
+  sourceView: SourceView | null = null;
+  /** Cursor offset to place when source mode opens. */
+  sourceCursor = 0;
+  private sourceDirty = false;
+  private sourceSeq = 0;
+
+  // -------------------------------------------------------------------------
+  // Lifecycle
+
+  async init(): Promise<void> {
+    this.disposeWs = connectEvents(
+      (e) => void this.onServerEvent(e),
+      (open) => this.store.set({ connected: open }),
+    );
+    try {
+      const payload = await api.getDoc();
+      this.store.set({ payload, threads: payload.threads, loadError: null });
+      this.sourceText = payload.text;
+      if (this.editor) this.loadIntoEditor(payload);
+    } catch (e) {
+      this.store.set({ loadError: errMsg(e) });
+    }
+    void this.loadBib();
+  }
+
+  dispose(): void {
+    this.disposeWs?.();
+    clearTimeout(this.saveTimer);
+  }
+
+  /** Subscribe to raw server events (seam for the review UI). */
+  onEvent(fn: (e: ServerEvent) => void): () => void {
+    this.eventListeners.add(fn);
+    return () => this.eventListeners.delete(fn);
+  }
+
+  attachEditor(editor: Editor): void {
+    this.editor = editor;
+    editor.on('transaction', ({ transaction }) => {
+      if (transaction.docChanged) {
+        this.tracking?.appendMapping(transaction.mapping);
+        if (!transaction.getMeta('qwSync')) {
+          this.editSeq++;
+          this.markDirty();
+        }
+        this.scheduleDerived();
+      }
+      if (transaction.docChanged || transaction.selectionSet) this.scheduleSelection();
+    });
+    const p = this.store.get().payload;
+    if (p) this.loadIntoEditor(p);
+  }
+
+  /** Replace the editor content with a payload, resetting undo history. */
+  loadIntoEditor(payload: DocPayload, focusBlock?: string): void {
+    const editor = this.editor;
+    if (!editor) return;
+    const doc = toPM(payload.blocks, editor.schema);
+    let selection;
+    if (focusBlock) {
+      let pos = -1;
+      doc.forEach((n, off) => {
+        if (pos < 0 && n.attrs.origin === focusBlock) pos = off;
+      });
+      if (pos >= 0) {
+        const node = doc.nodeAt(pos)!;
+        selection = node.isTextblock ? TextSelection.create(doc, pos + 1) : node.isAtom ? NodeSelection.create(doc, pos) : TextSelection.near(doc.resolve(pos + 1));
+      }
+    }
+    const state = EditorState.create({ doc, plugins: editor.state.plugins, selection });
+    editor.view.updateState(state);
+    this.bk = buildBookkeeping(editor.state.doc, payload.blocks);
+    this.dirty = false;
+    this.store.set({ payload, threads: payload.threads });
+    this.scheduleDerived(0);
+    if (focusBlock) requestAnimationFrame(() => this.scrollToPos(editor.state.selection.from));
+  }
+
+  // -------------------------------------------------------------------------
+  // Saving (visual mode)
+
+  private markDirty() {
+    this.dirty = true;
+    this.autoResaves = 0;
+    if (this.store.get().saveState !== 'saving') this.store.set({ saveState: 'unsaved' });
+    this.scheduleSave();
+  }
+
+  private scheduleSave(ms = AUTOSAVE_MS) {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => void this.flush().catch(() => {}), ms);
+  }
+
+  private exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const p = this.chain.then(fn, fn);
+    this.chain = p.catch(() => {});
+    return p;
+  }
+
+  /** Save everything pending now (Ctrl+S, before mode switches, etc.). */
+  async flush(): Promise<void> {
+    clearTimeout(this.saveTimer);
+    if (this.store.get().mode === 'source') return this.flushSource();
+    for (let i = 0; i < 5 && this.dirty; i++) await this.exclusive(() => this.saveBlocks());
+  }
+
+  private async saveBlocks(): Promise<void> {
+    const editor = this.editor;
+    const payload = this.store.get().payload;
+    if (!editor || !payload || !this.dirty) return;
+    const items = fromPM(editor.state.doc, this.bk);
+    if (isAllKeep(items, this.bk)) {
+      this.dirty = false;
+      this.store.set({ saveState: 'saved', saveError: null });
+      return;
+    }
+    this.store.set({ saveState: 'saving' });
+    const seq = this.editSeq;
+    let res: SaveResponse;
+    try {
+      res = await this.roundTrip(() => api.saveBlocks({ baseVersion: payload.version, items }));
+    } catch (e) {
+      this.store.set({ saveState: 'error', saveError: errMsg(e) });
+      this.scheduleSave(5000);
+      throw e;
+    }
+    this.dirty = this.editSeq !== seq;
+    if (!this.dirty && editor && !isAllKeep(fromPM(editor.state.doc, this.bk), this.bk) && this.autoResaves++ < 2) {
+      // The server's version differs where the user had touched: save again.
+      this.dirty = true;
+    }
+    if (res.merged) this.toast(res.conflicts ? `Merged with an outside edit (${res.conflicts} conflict${res.conflicts > 1 ? 's' : ''}; your version kept)` : 'Merged with an outside edit');
+    this.store.set({ saveState: this.dirty ? 'unsaved' : 'saved', saveError: null });
+    if (this.dirty) this.scheduleSave();
+  }
+
+  /**
+   * Run a request that returns a new document and reconcile the editor with
+   * it, accounting for edits the user made while it was in flight.
+   */
+  private async roundTrip<R extends SaveResponse | DocPayload>(req: () => Promise<R>): Promise<R> {
+    const editor = this.editor;
+    const sentDoc = editor?.state.doc;
+    this.tracking = new Mapping();
+    let res: R;
+    let mapping: Mapping;
+    try {
+      res = await req();
+    } finally {
+      mapping = this.tracking!;
+      this.tracking = null;
+    }
+    const doc = 'doc' in res ? (res as SaveResponse).doc : (res as DocPayload);
+    if (editor && sentDoc) this.applyPayload(doc, sentDoc, mapping);
+    else this.store.set({ payload: doc, threads: doc.threads });
+    this.sourceText = doc.text;
+    return res;
+  }
+
+  private applyPayload(payload: DocPayload, sentDoc = this.editor!.state.doc, mapping = new Mapping()): void {
+    const editor = this.editor!;
+    const tr = editor.state.tr;
+    const r = syncWithServer(tr, sentDoc, mapping, payload.blocks, editor.schema);
+    if (tr.docChanged) {
+      tr.setMeta('qwSync', true).setMeta('addToHistory', false).setMeta('preventUpdate', true);
+      editor.view.dispatch(tr);
+    }
+    this.bk = r.bk;
+    this.store.set({ payload, threads: payload.threads });
+    this.scheduleDerived(0);
+  }
+
+  // -------------------------------------------------------------------------
+  // Server events
+
+  private async onServerEvent(e: ServerEvent): Promise<void> {
+    this.eventListeners.forEach((l) => l(e));
+    if (e.type === 'bib-changed') {
+      await this.loadBib();
+      this.refreshCitations(true);
+    } else if (e.type === 'doc-changed') {
+      await this.chain;
+      if (e.version === this.store.get().payload?.version) return; // our own save
+      await this.reloadFromServer();
+      if (e.source !== 'editor') this.toast('Document updated by an outside edit');
+    }
+  }
+
+  /** Pick up the document on disk: save pending edits (the server merges) or reload. */
+  private async reloadFromServer(): Promise<void> {
+    if (this.store.get().mode === 'source') {
+      if (this.sourceDirty) return this.flushSource();
+      await this.exclusive(async () => {
+        const doc = await api.getDoc();
+        this.store.set({ payload: doc, threads: doc.threads });
+        if (doc.text !== this.sourceText) {
+          this.sourceText = doc.text;
+          this.sourceView?.setText(doc.text, true);
+        }
+      });
+      return;
+    }
+    if (this.dirty) return this.flush();
+    await this.exclusive(() => this.roundTrip(() => api.getDoc()));
+  }
+
+  // -------------------------------------------------------------------------
+  // Source mode
+
+  onSourceChange(text: string): void {
+    this.sourceText = text;
+    this.sourceSeq++;
+    this.sourceDirty = true;
+    if (this.store.get().saveState !== 'saving') this.store.set({ saveState: 'unsaved' });
+    this.scheduleSave();
+  }
+
+  private async flushSource(): Promise<void> {
+    clearTimeout(this.saveTimer);
+    await this.exclusive(async () => {
+      const payload = this.store.get().payload;
+      if (!this.sourceDirty || !payload) return;
+      const text = this.sourceText;
+      const seq = this.sourceSeq;
+      this.store.set({ saveState: 'saving' });
+      try {
+        const res = await api.saveText({ baseVersion: payload.version, text });
+        this.sourceDirty = this.sourceSeq !== seq;
+        this.store.set({ payload: res.doc, threads: res.doc.threads, saveError: null, saveState: this.sourceDirty ? 'unsaved' : 'saved' });
+        if (!this.sourceDirty && res.doc.text !== text) {
+          this.sourceText = res.doc.text;
+          this.sourceView?.setText(res.doc.text, true);
+        }
+        if (res.merged) this.toast('Merged with an outside edit');
+        if (this.sourceDirty) this.scheduleSave();
+      } catch (e) {
+        this.store.set({ saveState: 'error', saveError: errMsg(e) });
+        this.scheduleSave(5000);
+        throw e;
+      }
+    });
+  }
+
+  async setMode(mode: 'visual' | 'source'): Promise<void> {
+    const cur = this.store.get().mode;
+    if (mode === cur) return;
+    if (mode === 'source') {
+      await this.flush();
+      const payload = this.store.get().payload;
+      if (!payload) return;
+      this.sourceText = payload.text;
+      this.sourceDirty = false;
+      this.sourceCursor = this.blockOffsetAtSelection();
+      this.store.set({ mode, popover: null });
+    } else {
+      await this.flushSource();
+      const payload = this.store.get().payload;
+      const cursor = this.sourceView?.getCursor() ?? 0;
+      this.store.set({ mode });
+      if (payload) {
+        const block = payload.blocks.find((b) => cursor >= b.start && cursor < b.end) ?? payload.blocks[payload.blocks.length - 1];
+        this.loadIntoEditor(payload, block?.id);
+        this.editor?.commands.focus();
+      }
+    }
+  }
+
+  /** Source offset of the block containing the visual selection. */
+  private blockOffsetAtSelection(): number {
+    const editor = this.editor;
+    const payload = this.store.get().payload;
+    if (!editor || !payload) return 0;
+    const id = this.blockIdAt(editor.state.selection.from);
+    let block = payload.blocks.find((b) => b.id === id);
+    if (!block) {
+      // nearest preceding node with an origin
+      const $pos = editor.state.doc.resolve(editor.state.selection.from);
+      const idx = $pos.index(0);
+      for (let i = Math.min(idx, editor.state.doc.childCount - 1); i >= 0 && !block; i--) {
+        const o = editor.state.doc.child(i).attrs.origin;
+        block = payload.blocks.find((b) => b.id === o);
+      }
+    }
+    return block?.start ?? 0;
+  }
+
+  blockIdAt(pos: number): string | undefined {
+    const doc = this.editor?.state.doc;
+    if (!doc) return undefined;
+    const idx = doc.resolve(Math.min(pos, doc.content.size)).index(0);
+    if (idx >= doc.childCount) return undefined;
+    const o = doc.child(idx).attrs.origin as string | null;
+    return o && this.bk.blocks.some((b) => b.id === o) ? o : undefined;
+  }
+
+  // -------------------------------------------------------------------------
+  // Front matter
+
+  async saveFrontMatter(set: Record<string, unknown>, unset: string[]): Promise<void> {
+    await this.flush();
+    await this.exclusive(async () => {
+      const payload = this.store.get().payload;
+      if (!payload) return;
+      this.store.set({ saveState: 'saving' });
+      try {
+        if (this.store.get().mode === 'source') {
+          const res = await api.patchFrontmatter({ baseVersion: payload.version, set, unset });
+          this.store.set({ payload: res.doc, threads: res.doc.threads });
+          this.sourceText = res.doc.text;
+          this.sourceView?.setText(res.doc.text, true);
+        } else {
+          await this.roundTrip(() => api.patchFrontmatter({ baseVersion: payload.version, set, unset }));
+        }
+        this.store.set({ saveState: this.dirty ? 'unsaved' : 'saved', saveError: null });
+      } catch (e) {
+        this.store.set({ saveState: 'error', saveError: errMsg(e) });
+        throw e;
+      }
+    });
+    if ('bibliography' in set || unset.includes('bibliography')) {
+      await this.loadBib();
+      this.refreshCitations(true);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Derived data, citations, selection
+
+  private scheduleDerived(ms = 150) {
+    clearTimeout(this.derivedTimer);
+    this.derivedTimer = setTimeout(() => {
+      const doc = this.editor?.state.doc;
+      if (!doc) return;
+      this.store.set({ derived: computeDerived(doc) });
+      this.refreshCitations();
+    }, ms);
+  }
+
+  refreshCitations(force = false): void {
+    clearTimeout(this.citeTimer);
+    this.citeTimer = setTimeout(() => {
+      const raws = this.store.get().derived.citeRaws;
+      const key = raws.join('\u0000');
+      if (!force && key === this.citeKey) return;
+      this.citeKey = key;
+      if (!raws.length) {
+        this.store.set({ bibliographyHtml: '', missingKeys: [] });
+        return;
+      }
+      api
+        .renderCitations({ cites: raws })
+        .then((res) => {
+          if (this.citeKey !== key) return;
+          const citeText = { ...this.store.get().citeText };
+          raws.forEach((r, i) => (citeText[r] = res.rendered[i] ?? r));
+          this.store.set({ citeText, bibliographyHtml: res.bibliographyHtml, missingKeys: res.missing });
+        })
+        .catch(() => {
+          this.citeKey = '';
+        });
+    }, force ? 0 : 400);
+  }
+
+  async loadBib(): Promise<void> {
+    try {
+      const r = await api.getBib();
+      this.store.set({ bib: r.entries, bibFiles: r.files });
+    } catch {
+      /* no bibliography yet */
+    }
+  }
+
+  private scheduleSelection() {
+    clearTimeout(this.selTimer);
+    this.selTimer = setTimeout(() => {
+      const editor = this.editor;
+      if (!editor || this.store.get().mode !== 'visual') return;
+      const { from, to } = editor.state.selection;
+      const text = editor.state.doc.textBetween(from, to, '\n', ' ');
+      const blockId = this.blockIdAt(from);
+      const blockSource = this.bk.blocks.find((b) => b.id === blockId)?.source;
+      const key = `${text}\u0000${blockId}`;
+      if (key === this.lastSelection) return;
+      this.lastSelection = key;
+      api.selection({ text, blockId, blockSource }).catch(() => {});
+    }, 400);
+  }
+
+  // -------------------------------------------------------------------------
+  // UI helpers
+
+  toast(text: string): void {
+    const id = Date.now();
+    this.store.set({ toast: { id, text } });
+    setTimeout(() => {
+      if (this.store.get().toast?.id === id) this.store.set({ toast: null });
+    }, 4000);
+  }
+
+  openPopover(p: PopoverTarget | null): void {
+    this.store.set({ popover: p });
+  }
+
+  scrollToPos(pos: number): void {
+    const view = this.editor?.view;
+    if (!view) return;
+    const dom = view.nodeDOM(pos) as HTMLElement | null;
+    const el = dom && dom.nodeType === 1 ? dom : (view.domAtPos(pos).node as HTMLElement);
+    (el.nodeType === 1 ? el : el.parentElement)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  /** Focus a node: select it and scroll it into view. */
+  goTo(pos: number): void {
+    const editor = this.editor;
+    if (!editor) return;
+    const node = editor.state.doc.nodeAt(pos);
+    const sel = node?.isTextblock ? TextSelection.create(editor.state.doc, pos + 1) : TextSelection.near(editor.state.doc.resolve(pos));
+    editor.view.dispatch(editor.state.tr.setSelection(sel));
+    editor.view.focus();
+    this.scrollToPos(pos);
+  }
+
+  // -------------------------------------------------------------------------
+  // Inserts
+
+  insertCite(keys: string[], locator = ''): void {
+    const editor = this.editor;
+    if (!editor || !keys.length) return;
+    const loc = locator.trim();
+    const citations = keys.map((k, i) => ({
+      citationId: k,
+      citationPrefix: [],
+      citationSuffix: loc && i === keys.length - 1 ? textToInlines(`, ${loc}`) : [],
+      citationMode: { t: 'NormalCitation' },
+      citationNoteNum: 0,
+      citationHash: 0,
+    }));
+    const raw = `[${keys.map((k) => '@' + k).join('; ')}${loc ? ', ' + loc : ''}]`;
+    editor.chain().focus().insertContent({ type: 'cite', attrs: { data: [citations, textToInlines(raw)] } }).run();
+  }
+
+  /** A cross-reference or in-text citation: `@key`. */
+  insertInText(key: string, range?: { from: number; to: number }): void {
+    const editor = this.editor;
+    if (!editor) return;
+    const data = [
+      [{ citationId: key, citationPrefix: [], citationSuffix: [], citationMode: { t: 'AuthorInText' }, citationNoteNum: 0, citationHash: 0 }],
+      [{ t: 'Str', c: '@' + key }],
+    ];
+    const chain = editor.chain().focus();
+    if (range) chain.deleteRange(range);
+    chain.insertContent([{ type: 'cite', attrs: { data } }, { type: 'text', text: ' ' }]).run();
+  }
+
+  insertFootnote(): void {
+    const editor = this.editor;
+    if (!editor) return;
+    const pos = editor.state.selection.to;
+    editor.chain().focus().setTextSelection(pos).insertContent({ type: 'footnote', attrs: { blocks: [] as PandocBlock[] } }).run();
+    this.openAtomPopover('footnote', pos);
+  }
+
+  insertMath(display: boolean): void {
+    const editor = this.editor;
+    if (!editor) return;
+    if (display) {
+      editor.chain().focus().insertContent({ type: 'equation', attrs: { tex: '', label: null, sep: 'Space' } }).run();
+      // The new equation is the last empty one before the cursor.
+      const cursor = editor.state.selection.from;
+      let found = -1;
+      editor.state.doc.forEach((n, off) => {
+        if (n.type.name === 'equation' && !n.attrs.tex && off < cursor) found = off;
+      });
+      if (found >= 0) this.openAtomPopover('equation', found);
+    } else {
+      const pos = editor.state.selection.from;
+      const sel = editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to);
+      editor.chain().focus().insertContent({ type: 'mathInline', attrs: { tex: sel, display: false } }).run();
+      this.openAtomPopover('math', pos);
+    }
+  }
+
+  private openAtomPopover(kind: PopoverTarget['kind'], pos: number) {
+    requestAnimationFrame(() => {
+      const view = this.editor?.view;
+      if (!view) return;
+      const dom = view.nodeDOM(pos) as HTMLElement | null;
+      const r = dom?.getBoundingClientRect?.() ?? view.coordsAtPos(pos);
+      this.openPopover({ kind, pos, rect: { left: r.left, top: r.top, bottom: r.bottom, right: r.right } });
+    });
+  }
+
+  insertFigure(opts: { src: string; caption: string; label: string; width: string }): void {
+    const editor = this.editor;
+    if (!editor) return;
+    const kv: [string, string][] = opts.width ? [['width', opts.width]] : [];
+    const label = opts.label ? (opts.label.startsWith('fig-') ? opts.label : `fig-${opts.label}`) : '';
+    const caption = opts.caption.trim();
+    if (!caption && !label) {
+      // No caption: Pandoc makes it an inline image, not a figure.
+      editor.chain().focus().insertContent({ type: 'paragraph', content: [{ type: 'image', attrs: { src: opts.src, title: '', alt: [], pattr: ['', [], kv] } }] }).run();
+      return;
+    }
+    editor
+      .chain()
+      .focus()
+      .insertContent({
+        type: 'figure',
+        attrs: { pattr: [label, [], []], src: opts.src, title: '', imgAttr: ['', [], kv], alt: null, short: null },
+        content: caption ? [{ type: 'text', text: caption }] : [],
+      })
+      .run();
+  }
+
+  insertCallout(kind: string): void {
+    this.editor
+      ?.chain()
+      .focus()
+      .insertContent({ type: 'callout', attrs: { pattr: ['', [`callout-${kind}`], []] }, content: [{ type: 'paragraph' }] })
+      .run();
+  }
+
+  insertCodeBlock(): void {
+    this.editor?.chain().focus().setNode('codeBlock', { pattr: EMPTY_ATTR }).run();
+  }
+
+  // -------------------------------------------------------------------------
+  // @ suggestions
+
+  onSuggestChange(m: SuggestMatch | null, view: EditorView): void {
+    const s = this.store.get().suggest;
+    if (!m) {
+      if (s.active) this.store.set({ suggest: { ...s, active: false } });
+      return;
+    }
+    if (s.active && s.from === m.from && s.query === m.query) return;
+    const c = view.coordsAtPos(m.from);
+    this.store.set({ suggest: { active: true, query: m.query, from: m.from, to: m.to, rect: { left: c.left, top: c.top, bottom: c.bottom }, index: 0 } });
+  }
+
+  currentSuggestions() {
+    const st = this.store.get();
+    return suggestItems(st.suggest.query, st.bib, st.derived.xrefs);
+  }
+
+  onSuggestKey(e: KeyboardEvent): boolean {
+    const s = this.store.get().suggest;
+    if (!s.active) return false;
+    const items = this.currentSuggestions();
+    if (e.key === 'Escape') {
+      this.store.set({ suggest: { ...s, active: false } });
+      return true;
+    }
+    if (!items.length) return false;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const d = e.key === 'ArrowDown' ? 1 : -1;
+      this.store.set({ suggest: { ...s, index: (s.index + d + items.length) % items.length } });
+      return true;
+    }
+    if (e.key === 'Enter' || e.key === 'Tab') {
+      this.pickSuggestion(items[Math.min(s.index, items.length - 1)].key);
+      return true;
+    }
+    return false;
+  }
+
+  pickSuggestion(key: string): void {
+    const s = this.store.get().suggest;
+    this.store.set({ suggest: { ...s, active: false } });
+    this.insertInText(key, { from: s.from, to: s.to });
+  }
+}
+
+function errMsg(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
