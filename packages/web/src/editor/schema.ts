@@ -293,6 +293,12 @@ export const Cite = atomInline('cite', { data: [[], []] }, (a) => citeRawText(a.
 /** Footnote. `blocks` is the note's Pandoc blocks. */
 export const Footnote = atomInline('footnote', { blocks: [] }, () => '');
 export const RawInline = atomInline('rawInline', { format: '', text: '' }, (a) => a.text);
+/**
+ * A Quarto shortcode such as `{{< meta title >}}`: an atom showing the metadata value
+ * (or a neutral chip for other shortcodes). `orig` holds the Pandoc inlines it was
+ * read from (null for a newly inserted one), so saving never rewrites it.
+ */
+export const Shortcode = atomInline('shortcode', { text: '', orig: null }, (a) => a.text);
 /** Any inline the editor does not model (e.g. an empty Span): stored verbatim. */
 export const OpaqueInline = atomInline('opaqueInline', { json: null }, () => '');
 /** A point comment: an empty qw-comment span. */
@@ -434,6 +440,7 @@ export const schemaExtensions = [
   Cite,
   Footnote,
   RawInline,
+  Shortcode,
   OpaqueInline,
   CommentPoint,
   InlineImage,

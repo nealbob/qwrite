@@ -15,6 +15,7 @@ import { suggestPlugin } from './suggest';
 import { MathInlineView, EquationView } from './nodeviews/MathViews';
 import { CiteView } from './nodeviews/CiteView';
 import { FootnoteView } from './nodeviews/FootnoteView';
+import { ShortcodeView } from './nodeviews/ShortcodeView';
 import { FigureView } from './nodeviews/FigureView';
 import { CalloutView, DivView, LockedView, TableView } from './nodeviews/BlockViews';
 import { stringify } from '../pandoc/text';
@@ -27,6 +28,7 @@ const REACT_VIEWS: Record<string, ViewComponent> = {
   equation: EquationView,
   cite: CiteView,
   footnote: FootnoteView,
+  shortcode: ShortcodeView,
   figure: FigureView,
   callout: CalloutView,
   div: DivView,

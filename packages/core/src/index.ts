@@ -21,5 +21,5 @@ export {
   newCommentId,
 } from './comments.js';
 export { tokenize, diffTokens } from './tokens.js';
-export { computeChanges, acceptChange, rejectChange, acceptAll, rejectAll } from './changes.js';
+export { computeChanges, acceptChange, rejectChange, acceptAll, rejectAll, foldEdit, type ComputeOptions } from './changes.js';
 export { reconcile, merge3 } from './reconcile.js';

@@ -191,6 +191,27 @@ export class GitService {
 
   // ---------------------------------------------------------------------- baseline
 
+  /** Sha of the baseline commit, or null. */
+  async baselineSha(): Promise<string | null> {
+    const r = await this.gitRaw(['rev-parse', '--verify', '-q', `${this.baselineRef}^{commit}`]);
+    return r.code === 0 ? r.stdout.toString().trim() : null;
+  }
+
+  /**
+   * The newest commit a baseline may name as Qwrite-Head without stopping the
+   * next autosave from being squashed into HEAD: HEAD's parent when HEAD is a
+   * squashable autosave (amending keeps the parent, so it stays an ancestor),
+   * else HEAD.
+   */
+  async squashSafeHead(): Promise<string | null> {
+    const head = await this.headSha();
+    if (!head) return null;
+    const msg = (await this.git(['log', '-1', '--format=%B%x1f%ae', head])).split('\x1f');
+    if (!msg[0].includes(AUTOSAVE_TRAILER) || msg[1].trim() !== this.human.email) return head;
+    const parent = await this.gitRaw(['rev-parse', '--verify', '-q', `${head}^`]);
+    return parent.code === 0 ? parent.stdout.toString().trim() : head;
+  }
+
   async readBaseline(): Promise<BaselineInfo | null> {
     const r = await this.gitRaw(['rev-parse', '--verify', '-q', `${this.baselineRef}^{commit}`]);
     if (r.code !== 0) return null;

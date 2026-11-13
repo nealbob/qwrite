@@ -147,3 +147,10 @@ describe('BibTeX keys', () => {
   });
   it('BibService is exported', () => expect(typeof BibService).toBe('function'));
 });
+
+describe('restoreShortcodes', () => {
+  it('undoes Pandoc escaping inside Quarto shortcodes only', async () => {
+    const { restoreShortcodes } = await import('../src/pandoc.js');
+    expect(restoreShortcodes('a {{\< include \_x.qmd \>}} b \< c \> d {{\< var a\*b \>}}')).toBe('a {{< include _x.qmd >}} b \< c \> d {{< var a*b >}}');
+  });
+});

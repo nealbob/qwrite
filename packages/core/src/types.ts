@@ -214,6 +214,31 @@ export interface ChangesResponse {
   baseText: string;
   changes: Change[];
   authorship: AuthorRange[];
+  /**
+   * Hash of the file text the changes were computed against (=== DocPayload.version
+   * of that text). curStart/curEnd index that text; `inserted` is comment-free.
+   */
+  version?: string;
+}
+
+/**
+ * Optional body of POST /api/changes/:id/accept|reject: the change as the client
+ * last saw it and the baseline it came from, so the server can find the same
+ * change when its id has moved on (the text was edited since).
+ */
+export interface ChangeActionRequest {
+  change?: Change;
+  baseline?: string;
+}
+
+/** Per-document settings (`.qwrite/settings.json` beside the document). */
+export interface QwriteSettings {
+  /**
+   * Track the human's own edits as pending changes. When false (default) the
+   * human's edits are still committed to git but folded into the reviewed
+   * baseline as they are saved, so only AI changes await review.
+   */
+  trackHuman: boolean;
 }
 
 export interface BibEntry {
@@ -267,4 +292,40 @@ export interface SelectionInfo {
 export type ServerEvent =
   | { type: 'doc-changed'; version: string; source: 'editor' | 'external' | 'mcp' | 'review' }
   | { type: 'changes-updated' }
-  | { type: 'bib-changed' };
+  | { type: 'bib-changed' }
+  /** The document's QwriteSettings changed (GET /api/settings for the new values). */
+  | { type: 'settings-changed' }
+  /** The server's active document changed (File > Open/New/Save a copy/Close); reload everything. `path` is null when no document is open. */
+  | { type: 'doc-switched'; path: string | null };
+
+// ---------------------------------------------------------------------------
+// File dialog (/api/fs/*)
+
+export interface FsEntry {
+  name: string;
+  /** Absolute path. */
+  path: string;
+  kind: 'dir' | 'file';
+}
+
+export interface FsPlace {
+  name: string;
+  path: string;
+}
+
+export interface FsListResponse {
+  /** Absolute folder listed ('' = the drives / filesystem root listing). */
+  dir: string;
+  /** Folder to go up to ('' = the drives listing on Windows; null = nowhere). */
+  parent: string | null;
+  /** Sub-folders first, then .qmd / .md files. */
+  entries: FsEntry[];
+  /** Sensible start locations. */
+  places: FsPlace[];
+}
+
+export interface RecentDoc {
+  path: string;
+  name: string;
+  openedAt: string;
+}

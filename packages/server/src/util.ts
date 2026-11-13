@@ -95,6 +95,26 @@ export function applyEol(s: string, eol: 'lf' | 'crlf'): string {
   return eol === 'crlf' ? s.replace(/\n/g, '\r\n') : s;
 }
 
+/**
+ * A stand-in for an object that is looked up at use time. Property reads and
+ * method calls are forwarded to `get()` (which may throw, e.g. "no document
+ * is open"), so long-lived route/tool code keeps working when the active
+ * document is swapped.
+ */
+export function lazy<T extends object>(get: () => T): T {
+  return new Proxy({} as T, {
+    get(_t, prop) {
+      const target = get() as Record<PropertyKey, unknown>;
+      const v = target[prop];
+      return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+    },
+    set(_t, prop, value) {
+      (get() as Record<PropertyKey, unknown>)[prop] = value;
+      return true;
+    },
+  });
+}
+
 export function slugify(s: string): string {
   return s.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'doc';
 }

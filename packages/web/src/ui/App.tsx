@@ -4,18 +4,21 @@ import type { DocController } from '../editor/controller';
 import { editorExtensions } from '../editor/extensions';
 import { ControllerContext, useAppState } from './context';
 import { Toolbar } from './Toolbar';
-import { ReferencesSection, TitleBlock } from './Page';
+import { ReferencesSection } from './Page';
 import { SidePanel, type SidePanelTab } from './SidePanel';
 import { Popovers } from './Popovers';
 import { Dialogs } from './Dialogs';
 import { SuggestMenu, Toast } from './Overlays';
 import { SourceEditor } from './SourceEditor';
+import { FileDialog } from '../files/FileDialog';
+import { StartScreen } from '../files/StartScreen';
 import { ReviewOverlays, StatusBar, reviewTabs } from '../review/ui';
 
 function Desk({ editor }: { editor: ReturnType<typeof useEditor> }) {
   const mode = useAppState((s) => s.mode);
   const loadError = useAppState((s) => s.loadError);
   const loaded = useAppState((s) => !!s.payload);
+  const noDocument = useAppState((s) => s.noDocument);
   return (
     <main className="qw-desk">
       {loadError && (
@@ -23,9 +26,9 @@ function Desk({ editor }: { editor: ReturnType<typeof useEditor> }) {
           Could not load the document: {loadError}. Is the qwrite server running?
         </div>
       )}
-      {!loaded && !loadError && <div className="qw-banner">Loading…</div>}
+      {!loaded && !loadError && !noDocument && <div className="qw-banner">Loading…</div>}
+      {noDocument && <StartScreen />}
       <article className="qw-page" style={{ display: mode === 'visual' && loaded ? undefined : 'none' }}>
-        <TitleBlock />
         <EditorContent editor={editor} />
         <ReferencesSection />
       </article>
@@ -85,6 +88,7 @@ export function App({ controller, extraTabs }: { controller: DocController; extr
         <Popovers />
         <SuggestMenu />
         <Dialogs />
+        <FileDialog />
         <Toast />
         <ReviewOverlays editor={editor} />
       </div>

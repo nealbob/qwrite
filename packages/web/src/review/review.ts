@@ -11,7 +11,7 @@
  * lands.
  */
 import { TextSelection } from '@tiptap/pm/state';
-import type { Change, ChangesResponse, CommentThread, DocPayload, ServerEvent } from '@qwrite/core/types';
+import type { Change, ChangeActionRequest, ChangesResponse, CommentThread, DocPayload, ServerEvent } from '@qwrite/core/types';
 import { api, ApiError } from '../api';
 import { Store } from '../state/store';
 import type { DocController } from '../editor/controller';
@@ -46,6 +46,8 @@ export interface ReviewState {
   pendingTick: number;
   /** Bumped to restart the flash animation. */
   flash: { id: string; kind: 'change' | 'thread'; n: number } | null;
+  /** The document's "Track my changes" setting (null until loaded). */
+  trackHuman: boolean | null;
 }
 
 const initial: ReviewState = {
@@ -62,6 +64,7 @@ const initial: ReviewState = {
   busy: false,
   pendingTick: 0,
   flash: null,
+  trackHuman: null,
 };
 
 const GENERIC = /^(edit|edits|external edit|edit front matter|edit text|baseline|autosave|save|reply to c\d+|resolve c\d+|comment: .*|add comment.*)$/i;
@@ -91,6 +94,20 @@ export function relTime(date?: string, now = Date.now()): string {
 /** Content identity of a change: stable when other edits move it (ids are not). */
 export function signature(c: Change): string {
   return [c.kind, c.author, c.deleted, c.inserted].join('\u0001');
+}
+
+/** True if a changes response was computed against this saved document text. */
+export function responseMatches(res: ChangesResponse, payload: Pick<DocPayload, 'version' | 'text'> | null | undefined): boolean {
+  if (!payload) return false;
+  if (res.version) return res.version === payload.version;
+  // Older servers: check the offsets against the text (fails when comments sit inside a change).
+  const text = payload.text;
+  return res.changes.every((c) => text.slice(c.curStart, c.curEnd) === c.inserted) && (res.authorship.at(-1)?.end ?? 0) === text.length;
+}
+
+/** Show the human's own changes in filters and counts: tracking is on, or some are still pending from before. */
+export function showMine(trackHuman: boolean | null, changes: Change[]): boolean {
+  return trackHuman !== false || changes.some((x) => x.authorKind === 'human');
 }
 
 export function threadIsAi(t: CommentThread): boolean {
@@ -127,6 +144,31 @@ export class ReviewController {
     const s = this.doc.store;
     s.subscribe(() => this.onDocState());
     this.doc.onEvent((e) => this.onServerEvent(e));
+    void this.loadSettings();
+  }
+
+  // ---------------------------------------------------------------- settings
+
+  async loadSettings(): Promise<void> {
+    try {
+      const s = await api.getSettings();
+      this.store.set({ trackHuman: s.trackHuman });
+    } catch {
+      /* no document open / offline: keep what we have */
+    }
+  }
+
+  /** Turn "Track my changes" on or off for this document. */
+  async setTrackHuman(on: boolean): Promise<void> {
+    const prev = this.store.get().trackHuman;
+    this.store.set({ trackHuman: on });
+    try {
+      const s = await api.patchSettings({ trackHuman: on });
+      this.store.set({ trackHuman: s.trackHuman });
+    } catch (e) {
+      this.store.set({ trackHuman: prev });
+      this.doc.toast(e instanceof Error ? e.message : String(e));
+    }
   }
 
   // ---------------------------------------------------------------- data flow
@@ -136,6 +178,7 @@ export class ReviewController {
     const p = st.payload;
     if (p && p.version !== this.lastVersion) {
       this.lastVersion = p.version;
+      this.retries = 0;
       this.scheduleFetch(60);
     }
     if (p !== this.lastPayload || (st.saveState === 'saved' && this.lastSaveState !== 'saved')) {
@@ -151,6 +194,7 @@ export class ReviewController {
 
   private onServerEvent(e: ServerEvent) {
     if (e.type === 'changes-updated') this.scheduleFetch(120);
+    else if (e.type === 'settings-changed' || e.type === 'doc-switched') void this.loadSettings();
     else if (e.type === 'doc-changed' && (e.source === 'external' || e.source === 'mcp')) {
       if (e.version !== this.doc.store.get().payload?.version) this.outside = { source: e.source };
     }
@@ -195,11 +239,14 @@ export class ReviewController {
     this.setChanges(res);
   }
 
-  /** True if the response describes the current saved file. */
+  /**
+   * True if the response describes the current saved file. The server names
+   * the text it computed against (`version`). (`inserted` is comment-free, so
+   * comparing it with the file text rejected every response once a comment sat
+   * inside a pending change, and the list froze for good.)
+   */
   private matches(res: ChangesResponse): boolean {
-    const text = this.doc.store.get().payload?.text;
-    if (text == null) return false;
-    return res.changes.every((c) => text.slice(c.curStart, c.curEnd) === c.inserted) && (res.authorship.at(-1)?.end ?? 0) === text.length;
+    return responseMatches(res, this.doc.store.get().payload);
   }
 
   private setChanges(res: ChangesResponse) {
@@ -281,7 +328,7 @@ export class ReviewController {
       await fn();
     } catch (e) {
       if (e instanceof ApiError && (e.status === 404 || e.status === 409)) {
-        this.doc.toast('That change is out of date: the document moved on. The list has been refreshed.');
+        this.doc.toast('That change no longer exists: it was edited or resolved since. The list has been refreshed.');
         this.scheduleFetch(0);
       } else this.doc.toast(e instanceof Error ? e.message : String(e));
     } finally {
@@ -292,7 +339,7 @@ export class ReviewController {
   accept(id: string) {
     return this.guard(async () => {
       const next = this.neighbour(id);
-      const res = await api.acceptChange(id);
+      const res = await api.acceptChange(id, this.hintFor(id));
       this.store.set({ hover: null, activeChange: next });
       this.knownIds = new Set(res.changes.map(signature));
       this.setChanges(res);
@@ -302,7 +349,8 @@ export class ReviewController {
   reject(id: string) {
     return this.guard(async () => {
       const next = this.neighbour(id);
-      const res = await this.doc.applyRemote(() => api.rejectChange(id));
+      const hint = this.hintFor(id);
+      const res = await this.doc.applyRemote(() => api.rejectChange(id, hint));
       this.store.set({ hover: null, activeChange: next });
       this.knownIds = new Set(res.changes.changes.map(signature));
       this.setChanges(res.changes);
@@ -336,12 +384,23 @@ export class ReviewController {
       for (const s of todo) {
         const target = list.find((c) => sig(c) === s);
         if (!target) continue;
-        const res = await this.doc.applyRemote(() => api.rejectChange(target.id));
+        const res = await this.doc.applyRemote(() => api.rejectChange(target.id, { change: target, baseline: this.store.get().response?.baseline }));
         list = res.changes.changes;
       }
       this.store.set({ hover: null, activeChange: null, confirm: null });
       await this.fetch();
     });
+  }
+
+  /**
+   * The change as the user saw it, sent with accept/reject: ids move whenever
+   * the text is edited (e.g. autosaves while the user keeps typing), and the
+   * server uses this to find the same change.
+   */
+  private hintFor(id: string): ChangeActionRequest {
+    const st = this.store.get();
+    const change = st.changes.find((c) => c.id === id);
+    return change ? { change, baseline: st.response?.baseline } : {};
   }
 
   /** The change after `id` (or before, if last), to keep the reviewer's place. */
@@ -355,8 +414,10 @@ export class ReviewController {
   // ---------------------------------------------------------------- navigation
 
   visibleChanges(): Change[] {
-    const { changes, filter } = this.store.get();
-    return filter === 'all' ? changes : changes.filter((c) => c.authorKind === filter);
+    const { changes, filter, trackHuman } = this.store.get();
+    // The "Mine" filter is hidden while the human is untracked and has nothing pending.
+    const f = filter === 'human' && !showMine(trackHuman, changes) ? 'all' : filter;
+    return f === 'all' ? changes : changes.filter((c) => c.authorKind === f);
   }
 
   /** Current PM position of a change's first decoration, if placed. */

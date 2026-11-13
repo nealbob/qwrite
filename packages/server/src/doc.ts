@@ -35,6 +35,8 @@ const SENTINEL = 'QWRITESENTINELQWRITESENTINEL';
 const MAX_HISTORY = 40;
 const FOOTNOTE_REF = /\[\^([^\]\s]+)\](?!:)/g;
 
+export type WriteSource = 'editor' | 'external' | 'mcp' | 'review';
+
 export interface Actor {
   kind: 'human' | 'ai';
   /** Display name. */
@@ -210,6 +212,12 @@ export class DocService {
   private known = '';
   private history = new Map<string, Snapshot>();
   private watcher?: FSWatcher;
+  /**
+   * Called (under the document lock) after every write the server commits
+   * itself, with the text before and after. The review service uses it to fold
+   * untracked human edits into the baseline.
+   */
+  onWrite?: (w: { prev: string; next: string; author: Identity; source: WriteSource }) => Promise<void>;
 
   constructor(docPath: string, pandoc = new PandocService(), git?: GitService) {
     this.docPath = path.resolve(docPath);
@@ -294,10 +302,12 @@ export class DocService {
     return true;
   }
 
-  private async write(text: string, commit: { author: Identity; message: string; autosave?: boolean }, source: 'editor' | 'external' | 'mcp' | 'review') {
+  private async write(text: string, commit: { author: Identity; message: string; autosave?: boolean }, source: WriteSource) {
+    const prev = this.known;
     this.known = text;
     await fs.writeFile(this.docPath, applyEol(text, this.eol), 'utf8');
     await this.git.commitDoc(commit);
+    if (this.onWrite) await this.onWrite({ prev, next: text, author: commit.author, source });
     this.emit({ type: 'doc-changed', version: hashText(text), source });
     this.emit({ type: 'changes-updated' });
   }
@@ -313,6 +323,18 @@ export class DocService {
   /** Current text of the file (after absorbing external edits). */
   async currentText(): Promise<string> {
     return this.locked(async () => this.known);
+  }
+
+  /** The text as last seen/written. Only consistent for a caller inside locked(). */
+  get text(): string {
+    return this.known;
+  }
+
+  /** Write and commit `text` as `actor`. The caller must already hold locked(). */
+  async writeHeld(text: string, opts: { actor: Actor; message: string; source: 'mcp' | 'review' }): Promise<SaveResponse> {
+    text = normalizeEol(text);
+    if (text !== this.known) await this.write(text, { author: this.identityOf(opts.actor), message: opts.message }, opts.source);
+    return { doc: await this.payload(this.known), merged: false, conflicts: 0 };
   }
 
   humanActor(): Actor {

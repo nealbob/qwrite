@@ -3,17 +3,25 @@ import path from 'node:path';
 import {
   acceptChange,
   computeChanges,
+  diffTokens,
+  foldEdit,
+  hashText,
   parseComments,
   rejectChange,
   stripCommentsWithMap,
+  tokenize,
   type CommentThread,
   type AuthorRange,
   type Change,
+  type ChangeActionRequest,
   type ChangeSet,
   type ChangesResponse,
   type DocPayload,
+  type QwriteSettings,
 } from '@qwrite/core';
-import type { DocService } from './doc.js';
+import type { DocService, WriteSource } from './doc.js';
+import type { Identity } from './git.js';
+import { SettingsService } from './settings.js';
 import { HttpError, Mutex } from './util.js';
 
 export interface Computed {
@@ -25,7 +33,18 @@ export interface Computed {
   baselineSha: string;
   baselineHead: string | null;
   fellBack: boolean;
+  /** Stripped -> real offsets of the current text. */
+  toReal: (offset: number, bias: 'start' | 'end') => number;
 }
+
+/**
+ * What an accept / reject acts on: a whole current change, or (when the change
+ * the client saw has since grown or moved) the part of a current change that
+ * the client saw, in stripped coordinates.
+ */
+type Target =
+  | { whole: true; index: number }
+  | { whole: false; index: number; seen: Change; /** on reject, the new text for the current change's range */ rejectText: string; /** on accept, the new baseline */ newBase?: string };
 
 function snippet(s: string, n = 50): string {
   const t = s.replace(/\s+/g, ' ').trim();
@@ -85,21 +104,85 @@ function spliceReject(real: string, ms: number, me: number, deleted: string): st
   return real.slice(0, start) + head + deleted + tail + real.slice(end);
 }
 
-/** Pending changes derived from git, and accept / reject. */
+
+/**
+ * Pending changes derived from git, and accept / reject.
+ *
+ * Concurrency: every read of the changes and every accept / reject runs under
+ * the document lock (`doc.locked`), so the text, the baseline and HEAD are
+ * read and written as one consistent state: an autosave can never land
+ * between computing a change and acting on it. (Lock order: this.lock, then
+ * the document lock; the document lock's holders never take this.lock.)
+ */
 export class ReviewService {
   private lock = new Mutex();
+  readonly settings: SettingsService;
 
-  constructor(private doc: DocService) {}
+  constructor(private doc: DocService) {
+    this.settings = new SettingsService(doc.dir, doc.name);
+    doc.onWrite = (w) => this.afterWrite(w);
+  }
 
   get logPath(): string {
     return path.join(this.doc.dir, '.qwrite', 'review-log.jsonl');
   }
 
-  async compute(): Promise<Computed> {
-    const text = await this.doc.currentText();
+  // ------------------------------------------------------------------ settings
+
+  getSettings(): Promise<QwriteSettings> {
+    return this.settings.get();
+  }
+
+  async patchSettings(p: Partial<QwriteSettings>): Promise<QwriteSettings> {
+    const s = await this.settings.patch(p);
+    this.doc.emit({ type: 'settings-changed' });
+    this.doc.emit({ type: 'changes-updated' });
+    return s;
+  }
+
+  /**
+   * Untracked human edits: when trackHuman is off, a write by the human from the
+   * editor (blocks, source text, front matter, comment actions) is folded into
+   * the baseline as it is committed, so it never shows as a pending change.
+   * Pending changes it touches stay pending (see foldEdit). Review actions
+   * (reject) and AI / external edits are never folded.
+   */
+  private async afterWrite(w: { prev: string; next: string; author: Identity; source: WriteSource }): Promise<void> {
+    if (w.source !== 'editor') return;
+    const git = this.doc.git;
+    if (w.author.email !== git.human.email) return;
+    if ((await this.settings.get()).trackHuman) return;
+    const prev = stripCommentsWithMap(w.prev).text;
+    const next = stripCommentsWithMap(w.next).text;
+    if (prev === next) return;
+    await git.exclusive(async () => {
+      const b = await git.readBaseline();
+      if (!b) return;
+      const folded = foldEdit(b.text, prev, next);
+      if (folded === b.text) return;
+      // Nothing left pending: also move Qwrite-Head up, so the version chain stays short.
+      const head = folded === next ? await git.squashSafeHead() : b.head;
+      await git.writeBaseline(folded, head);
+    });
+  }
+
+  // ------------------------------------------------------------------ computing
+
+  /** Changes for the current text. */
+  compute(): Promise<Computed> {
+    return this.doc.locked(() => this.computeHeld());
+  }
+
+  /** Same, for a caller that holds the document lock. */
+  private async computeHeld(): Promise<Computed> {
+    const text = this.doc.text;
     const chain = await this.doc.git.versionChain(text);
+    const { trackHuman } = await this.settings.get();
     // Comments are not edits: every version is compared with its comment markup removed.
-    const r = computeChanges(chain.versions.map((v) => ({ ...v, text: stripCommentsWithMap(v.text).text })));
+    const r = computeChanges(
+      chain.versions.map((v) => ({ ...v, text: stripCommentsWithMap(v.text).text })),
+      { absorbHuman: !trackHuman },
+    );
     const map = stripCommentsWithMap(text);
     // Changes are in stripped coordinates; the API speaks real-file coordinates for the current text.
     // A range maps start->'start', end->'end' so it never swallows adjacent markup and stays inside an anchor.
@@ -126,6 +209,7 @@ export class ReviewService {
       baselineSha: chain.baseline.sha,
       baselineHead: chain.baseline.head,
       fellBack: chain.fellBack,
+      toReal: (o, bias) => map.toOriginal(o, bias),
     };
   }
 
@@ -153,7 +237,13 @@ export class ReviewService {
   }
 
   toResponse(c: Computed): ChangesResponse {
-    return { baseline: c.baselineSha, baseText: c.set.baseText, changes: c.set.changes, authorship: c.authorship };
+    return {
+      baseline: c.baselineSha,
+      baseText: c.set.baseText,
+      changes: c.set.changes,
+      authorship: c.authorship,
+      version: hashText(c.set.curText),
+    };
   }
 
   async changes(): Promise<ChangesResponse> {
@@ -179,9 +269,9 @@ export class ReviewService {
     await fs.appendFile(this.logPath, lines.join('\n') + '\n', 'utf8');
   }
 
-  /** When nothing is pending, move the baseline to HEAD so the commit chain stays short. */
-  private async tidy(): Promise<void> {
-    const c = await this.compute();
+  /** When nothing is pending, move the baseline to HEAD so the commit chain stays short. Holds the document lock. */
+  private async tidyHeld(): Promise<void> {
+    const c = await this.computeHeld();
     if (c.set.changes.length === 0) {
       const git = this.doc.git;
       await git.exclusive(async () => {
@@ -191,10 +281,70 @@ export class ReviewService {
     }
   }
 
-  private find(c: Computed, id: string): Change {
-    const ch = c.set.changes.find((x) => x.id === id);
-    if (!ch) throw new HttpError(404, `change ${id} not found (it may have been resolved or edited)`);
-    return ch;
+  /**
+   * The change the client means. Ids hash position and content, so they move
+   * whenever the change (or text before it) is edited, e.g. while the user keeps
+   * typing. Resolution order:
+   *  1. the id itself;
+   *  2. a change by the same author with the same deleted/inserted words (it
+   *     moved, or the diff now draws its edges differently): the one nearest
+   *     the old baseline position;
+   *  3. the change grew (more was typed into it): act on exactly the part the
+   *     client saw, provided that part is still wholly pending. Accept applies
+   *     the seen change to the baseline (only if the baseline is the one the
+   *     client saw); reject removes the seen words from the current change
+   *     that contains them. Either must reduce the word-level distance between
+   *     baseline and current text by exactly the size of the seen change.
+   * Otherwise 404: the change really no longer exists.
+   */
+  private target(c: Computed, id: string, req: ChangeActionRequest | undefined, mode: 'accept' | 'reject'): Target {
+    const index = c.set.changes.findIndex((x) => x.id === id);
+    if (index >= 0) return { whole: true, index };
+    const h = req?.change;
+    if (h && typeof h.deleted === 'string' && typeof h.inserted === 'string' && Number.isInteger(h.baseStart) && Number.isInteger(h.baseEnd)) {
+      const inner = c.inner.changes;
+      const base = c.inner.baseText;
+      const cur = c.inner.curText;
+      const who = (x: Change) => x.author === h.author && x.authorKind === h.authorKind;
+      const near = (x: Change) => Math.abs(x.baseStart - h.baseStart);
+      const words = (s: string) => tokenize(s).filter((t) => t.trim() !== '');
+      const same = (a: string[], b: string[]) => a.length === b.length && a.every((w, i) => w === b[i]);
+      const dist = (a: string, b: string) => diffTokens(words(a), words(b)).reduce((n, r) => n + (r.op === 'same' ? 0 : r.tokens.length), 0);
+      const hDel = words(h.deleted);
+      const hIns = words(h.inserted);
+      const size = hDel.length + hIns.length;
+      const order = inner.map((x, k) => ({ x, k })).filter(({ x }) => who(x)).sort((a, b) => near(a.x) - near(b.x));
+      const moved = order.find(({ x }) => x.kind === h.kind && same(words(x.deleted), hDel) && same(words(x.inserted), hIns));
+      if (moved && (size > 0 || (moved.x.deleted === h.deleted && moved.x.inserted === h.inserted))) return { whole: true, index: moved.k };
+      if (size > 0) {
+        const before = dist(base, cur);
+        if (mode === 'accept') {
+          if (req?.baseline === c.baselineSha && h.baseStart <= h.baseEnd && base.slice(h.baseStart, h.baseEnd) === h.deleted) {
+            const next = base.slice(0, h.baseStart) + h.inserted + base.slice(h.baseEnd);
+            if (before - dist(next, cur) === size) return { whole: false, index: -1, seen: h, rejectText: '', newBase: next };
+          }
+        } else {
+          for (const { x, k } of order) {
+            // The seen insertion must still be inside x, word for word; a partial
+            // undo of a replace is only defined when the deletion is the same.
+            if (diffTokens(hIns, words(x.inserted)).some((r) => r.op === 'del')) continue;
+            if (hDel.length && !same(words(x.deleted), hDel)) continue;
+            let rejectText = '';
+            let restored = false;
+            for (const r of diffTokens(tokenize(h.inserted), tokenize(x.inserted))) {
+              if (r.op === 'same' && r.tokens.some((t) => t.trim() !== '')) {
+                if (!restored) rejectText += h.deleted;
+                restored = true;
+              } else if (r.op !== 'del') rejectText += r.tokens.join('');
+            }
+            if (!restored) rejectText = h.deleted + rejectText;
+            const next = cur.slice(0, x.curStart) + rejectText + cur.slice(x.curEnd);
+            if (before - dist(base, next) === size) return { whole: false, index: k, seen: h, rejectText };
+          }
+        }
+      }
+    }
+    throw new HttpError(404, `change ${id} not found (it has been resolved, or edited so that it no longer exists)`);
   }
 
   private async setBaseline(c: Computed, text: string): Promise<void> {
@@ -204,58 +354,84 @@ export class ReviewService {
     });
   }
 
-  accept(id: string): Promise<ChangesResponse> {
-    return this.lock.run(async () => {
-      const c = await this.compute();
-      const ch = this.find(c, id);
-      await this.setBaseline(c, acceptChange(c.inner, id));
-      await this.log('accept', [ch]);
-      await this.tidy();
-      this.doc.emit({ type: 'changes-updated' });
-      return this.changes();
-    });
+  accept(id: string, req?: ChangeActionRequest): Promise<ChangesResponse> {
+    return this.lock.run(() =>
+      this.doc.locked(async () => {
+        const c = await this.computeHeld();
+        const t = this.target(c, id, req, 'accept');
+        if (t.whole) {
+          await this.setBaseline(c, acceptChange(c.inner, c.inner.changes[t.index].id));
+          await this.log('accept', [c.set.changes[t.index]]);
+        } else {
+          const base = c.inner.baseText;
+          await this.setBaseline(c, t.newBase ?? base.slice(0, t.seen.baseStart) + t.seen.inserted + base.slice(t.seen.baseEnd));
+          await this.log('accept', [t.seen]);
+        }
+        await this.tidyHeld();
+        this.doc.emit({ type: 'changes-updated' });
+        return this.toResponse(await this.computeHeld());
+      }),
+    );
   }
 
   acceptAll(): Promise<ChangesResponse> {
-    return this.lock.run(async () => {
-      const c = await this.compute();
-      const git = this.doc.git;
-      await git.exclusive(async () => {
-        await git.writeBaseline(c.inner.curText, await git.headSha());
-      });
-      await this.log('accept', c.set.changes);
-      this.doc.emit({ type: 'changes-updated' });
-      return this.changes();
-    });
+    return this.lock.run(() =>
+      this.doc.locked(async () => {
+        const c = await this.computeHeld();
+        const git = this.doc.git;
+        await git.exclusive(async () => {
+          await git.writeBaseline(c.inner.curText, await git.headSha());
+        });
+        await this.log('accept', c.set.changes);
+        this.doc.emit({ type: 'changes-updated' });
+        return this.toResponse(await this.computeHeld());
+      }),
+    );
   }
 
-  reject(id: string): Promise<{ doc: DocPayload; changes: ChangesResponse }> {
-    return this.lock.run(async () => {
-      const c = await this.compute();
-      const ch = this.find(c, id);
-      const text = this.rejectIdx(c, [c.set.changes.indexOf(ch)]);
-      const res = await this.doc.writeAs(text, {
-        actor: this.doc.humanActor(),
-        message: `Reject: ${summarize(ch)}`,
-        source: 'review',
-      });
-      await this.log('reject', [ch]);
-      await this.tidy();
-      return { doc: res.doc, changes: await this.changes() };
-    });
+  reject(id: string, req?: ChangeActionRequest): Promise<{ doc: DocPayload; changes: ChangesResponse }> {
+    return this.lock.run(() =>
+      this.doc.locked(async () => {
+        const c = await this.computeHeld();
+        const t = this.target(c, id, req, 'reject');
+        let text: string;
+        let logged: Change;
+        if (t.whole) {
+          logged = c.set.changes[t.index];
+          text = this.rejectIdx(c, [t.index]);
+        } else {
+          logged = t.seen;
+          const pc = c.set.changes[t.index];
+          const ic = c.inner.changes[t.index];
+          const real = spliceReject(c.set.curText, pc.curStart, pc.curEnd, t.rejectText);
+          const expected = c.inner.curText.slice(0, ic.curStart) + t.rejectText + c.inner.curText.slice(ic.curEnd);
+          text = stripCommentsWithMap(real).text === expected ? real : expected;
+        }
+        const res = await this.doc.writeHeld(text, {
+          actor: this.doc.humanActor(),
+          message: `Reject: ${summarize(logged)}`,
+          source: 'review',
+        });
+        await this.log('reject', [logged]);
+        await this.tidyHeld();
+        return { doc: res.doc, changes: this.toResponse(await this.computeHeld()) };
+      }),
+    );
   }
 
   rejectAll(): Promise<{ doc: DocPayload; changes: ChangesResponse }> {
-    return this.lock.run(async () => {
-      const c = await this.compute();
-      const res = await this.doc.writeAs(this.rejectIdx(c, c.set.changes.map((_, i) => i)), {
-        actor: this.doc.humanActor(),
-        message: `Reject all changes (${c.set.changes.length})`,
-        source: 'review',
-      });
-      await this.log('reject', c.set.changes);
-      await this.tidy();
-      return { doc: res.doc, changes: await this.changes() };
-    });
+    return this.lock.run(() =>
+      this.doc.locked(async () => {
+        const c = await this.computeHeld();
+        const res = await this.doc.writeHeld(this.rejectIdx(c, c.set.changes.map((_, i) => i)), {
+          actor: this.doc.humanActor(),
+          message: `Reject all changes (${c.set.changes.length})`,
+          source: 'review',
+        });
+        await this.log('reject', c.set.changes);
+        await this.tidyHeld();
+        return { doc: res.doc, changes: this.toResponse(await this.computeHeld()) };
+      }),
+    );
   }
 }

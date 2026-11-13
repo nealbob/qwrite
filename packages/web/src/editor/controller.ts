@@ -9,8 +9,10 @@ import { EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { Mapping } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
 import type { CommentThread, DocPayload, PandocBlock, SaveResponse, ServerEvent } from '@qwrite/core/types';
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import { connectEvents } from '../api';
+import { inserts, type SourceCommand } from '../source/commands';
+import { initialState } from '../state/app';
 import { buildBookkeeping, fromPM, isAllKeep, toPM, type Bookkeeping } from '../pandoc/doc';
 import { syncWithServer } from '../pandoc/sync';
 import { textToInlines } from '../pandoc/text';
@@ -26,6 +28,11 @@ const AUTOSAVE_MS = 1500;
 export interface SourceView {
   getCursor(): number;
   setText(text: string, keepCursor: boolean): void;
+  /** Apply a source-mode command (see ../source/commands.ts) to the CodeMirror view. */
+  run(cmd: SourceCommand): boolean;
+  undo(): void;
+  redo(): void;
+  selectionText(): string;
 }
 
 export class DocController {
@@ -81,9 +88,54 @@ export class DocController {
       this.sourceText = payload.text;
       if (this.editor) this.loadIntoEditor(payload);
     } catch (e) {
-      this.store.set({ loadError: errMsg(e) });
+      if (e instanceof ApiError && e.status === 409) this.store.set({ noDocument: true, loadError: null });
+      else this.store.set({ loadError: errMsg(e) });
     }
     void this.loadBib();
+  }
+
+  /**
+   * The server switched documents (File > Open / New / Save a copy / Close):
+   * drop everything belonging to the old one and load the new one.
+   */
+  private async onDocSwitched(path: string | null): Promise<void> {
+    clearTimeout(this.saveTimer);
+    this.dirty = false;
+    this.sourceDirty = false;
+    this.pendingThreads = {};
+    this.tracking = null;
+    this.autoResaves = 0;
+    this.citeKey = '';
+    this.lastSelection = '';
+    this.chain = Promise.resolve();
+    const { sideTab } = this.store.get();
+    this.store.set({
+      ...initialState,
+      sideTab,
+      connected: this.store.get().connected,
+      noDocument: path === null,
+    });
+    if (path === null) {
+      this.sourceText = '';
+      if (this.editor) this.loadIntoEditor({ path: '', name: '', version: '', text: '', blocks: [], threads: {}, meta: {}, bibliography: [], user: '' });
+      this.store.set({ payload: null });
+      return;
+    }
+    try {
+      const payload = await api.getDoc();
+      this.sourceText = payload.text;
+      this.sourceCursor = 0;
+      this.store.set({ payload, threads: payload.threads });
+      if (this.editor) this.loadIntoEditor(payload);
+      this.editor?.commands.setTextSelection(1);
+    } catch (e) {
+      this.store.set({ loadError: errMsg(e) });
+      return;
+    }
+    await this.loadBib();
+    this.refreshCitations(true);
+    // Let the review UI reload tracked changes and comments for the new document.
+    this.eventListeners.forEach((l) => l({ type: 'changes-updated' }));
   }
 
   dispose(): void {
@@ -265,7 +317,9 @@ export class DocController {
 
   private async onServerEvent(e: ServerEvent): Promise<void> {
     this.eventListeners.forEach((l) => l(e));
-    if (e.type === 'bib-changed') {
+    if (e.type === 'doc-switched') {
+      await this.onDocSwitched(e.path);
+    } else if (e.type === 'bib-changed') {
       await this.loadBib();
       this.refreshCitations(true);
     } else if (e.type === 'doc-changed') {
@@ -513,7 +567,15 @@ export class DocController {
   // -------------------------------------------------------------------------
   // Inserts
 
+  /** In source mode the insert commands act on the markdown; returns true if handled there. */
+  private inSource(cmd: SourceCommand): boolean {
+    if (this.store.get().mode !== 'source' || !this.sourceView) return false;
+    this.sourceView.run(cmd);
+    return true;
+  }
+
   insertCite(keys: string[], locator = ''): void {
+    if (keys.length && this.inSource(inserts.citation(keys, locator))) return;
     const editor = this.editor;
     if (!editor || !keys.length) return;
     const loc = locator.trim();
@@ -531,6 +593,7 @@ export class DocController {
 
   /** A cross-reference or in-text citation: `@key`. */
   insertInText(key: string, range?: { from: number; to: number }): void {
+    if (this.inSource(inserts.crossRef(key))) return;
     const editor = this.editor;
     if (!editor) return;
     const data = [
@@ -543,6 +606,7 @@ export class DocController {
   }
 
   insertFootnote(): void {
+    if (this.inSource(inserts.footnote())) return;
     const editor = this.editor;
     if (!editor) return;
     const pos = editor.state.selection.to;
@@ -551,6 +615,7 @@ export class DocController {
   }
 
   insertMath(display: boolean): void {
+    if (this.inSource(display ? inserts.mathDisplay() : inserts.mathInline())) return;
     const editor = this.editor;
     if (!editor) return;
     if (display) {
@@ -581,6 +646,7 @@ export class DocController {
   }
 
   insertFigure(opts: { src: string; caption: string; label: string; width: string }): void {
+    if (this.inSource(inserts.figure(opts))) return;
     const editor = this.editor;
     if (!editor) return;
     const kv: [string, string][] = opts.width ? [['width', opts.width]] : [];
@@ -603,6 +669,7 @@ export class DocController {
   }
 
   insertCallout(kind: string): void {
+    if (this.inSource(inserts.callout(kind))) return;
     this.editor
       ?.chain()
       .focus()
@@ -610,7 +677,19 @@ export class DocController {
       .run();
   }
 
+  insertRule(): void {
+    if (this.inSource(inserts.horizontalRule())) return;
+    this.editor?.chain().focus().setHorizontalRule().run();
+  }
+
+  /** `{{< meta key >}}`: a document field reference. */
+  insertMetaField(key: string): void {
+    if (this.inSource(inserts.metaField(key))) return;
+    this.editor?.chain().focus().insertContent({ type: 'shortcode', attrs: { text: `{{< meta ${key} >}}`, orig: null } }).run();
+  }
+
   insertCodeBlock(): void {
+    if (this.inSource(inserts.codeBlock())) return;
     this.editor?.chain().focus().setNode('codeBlock', { pattr: EMPTY_ATTR }).run();
   }
 

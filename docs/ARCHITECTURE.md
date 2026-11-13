@@ -72,7 +72,7 @@ tokenize(text: string): string[]
 diffTokens(a: string[], b: string[]): Array<{ op: 'same' | 'del' | 'ins'; tokens: string[] }>
 
 // changes.ts
-computeChanges(versions: Version[]): ChangeSet & { authorship: AuthorRange[] }
+computeChanges(versions: Version[], opts?: { absorbHuman?: boolean }): ChangeSet & { authorship: AuthorRange[] }
 //   versions[0] is the baseline, the last is the current text. Walks the
 //   chain keeping an attributed token sequence: baseline tokens that vanish
 //   become deletions credited to the version that removed them; tokens that
@@ -83,6 +83,7 @@ computeChanges(versions: Version[]): ChangeSet & { authorship: AuthorRange[] }
 //   or ignored where possible, so reflowed text is not a wall of redlines.
 acceptChange(set: ChangeSet, id: string): string   // returns the NEW BASELINE text
 rejectChange(set: ChangeSet, id: string): string   // returns the NEW CURRENT text
+foldEdit(baseline, prev, next): string             // baseline with the untracked edit prev->next merged in
 acceptAll(set: ChangeSet): string                  // === set.curText
 rejectAll(set: ChangeSet): string                  // === set.baseText
 
@@ -181,6 +182,37 @@ then saves any pending edits (which merges) and reloads.
   reject all) so comments survive; a thread wholly inside a rejected range
   becomes a point comment after the restored text, and a thread cut by the range
   keeps the part of its anchor that stays.
+- **Track my changes** (`trackHuman`, per document, default **off**, stored
+  in `.qwrite/settings.json` beside the document as
+  `{ "documents": { "<file>": { "trackHuman": … } } }`; `GET/PATCH
+  /api/settings`, broadcast `settings-changed`). When off, every human write
+  from the editor (blocks, source text, front matter, comment actions) is still
+  committed as above, and then folded into the baseline (`foldEdit(baseline,
+  prev, next)`, a token-level three-way merge of the edit prev → next onto the
+  stripped baseline, under the git lock; `Qwrite-Head` is unchanged, or moved to
+  HEAD's parent when nothing is left pending so autosaves keep squashing). Where
+  the edit touches text that is itself pending (an AI change), the baseline
+  keeps that region, so it stays pending: the human's edit becomes part of that
+  change, and `computeChanges(…, { absorbHuman: true })` credits the human's
+  tokens in a region holding an AI edit to that AI change (one AI change, its
+  rationale kept; rejecting it restores the reviewed text, the human's tweak
+  included; authorship view still shows who typed what). Reject / accept,
+  AI edits (MCP, external) and edits while the setting is on are never folded.
+  Turning it off does not accept the human's pending changes; turning it on
+  tracks from that moment.
+- **Stable accept / reject.** Change ids hash position and content, so they
+  move whenever the text is edited (e.g. autosaves while the user types). The
+  client sends `ChangeActionRequest { change, baseline }` (the change as it saw
+  it). The server resolves: the id; else the same author's change with the same
+  words (nearest by baseline position); else, if the change grew, exactly the
+  part seen (accept applies the seen change to the baseline when the baseline
+  is unchanged; reject removes the seen words from the change containing them),
+  only when that reduces the word distance baseline → current by exactly the
+  seen change's size. Otherwise 404. Review reads and writes run under the
+  document lock, so an autosave cannot land between computing and acting.
+  `ChangesResponse.version` names the text the changes describe (the web
+  client uses it to decide whether a response is current; `inserted` is
+  comment-free and cannot be compared with the file text).
 - **Accept** a change: new baseline text = `acceptChange(...)`; write a new
   synthetic baseline commit (parent = old baseline). The working file does not
   change.
@@ -211,8 +243,10 @@ All JSON. Types in `@qwrite/core`.
 | `PUT /api/doc/text` | `SaveTextRequest` | `SaveResponse` |
 | `PATCH /api/doc/frontmatter` | `{ baseVersion, set?: Record<string, unknown>, unset?: string[] }` | `SaveResponse` (YAML edited in place with the `yaml` Document API so other keys stay verbatim) |
 | `GET /api/changes` | | `ChangesResponse` |
-| `POST /api/changes/:id/accept` | | `ChangesResponse` |
-| `POST /api/changes/:id/reject` | | `{ doc: DocPayload, changes: ChangesResponse }` |
+| `POST /api/changes/:id/accept` | `ChangeActionRequest` (optional) | `ChangesResponse` |
+| `POST /api/changes/:id/reject` | `ChangeActionRequest` (optional) | `{ doc: DocPayload, changes: ChangesResponse }` |
+| `GET /api/settings` | | `QwriteSettings` |
+| `PATCH /api/settings` | `Partial<QwriteSettings>` | `QwriteSettings` |
 | `POST /api/changes/accept-all` | | `ChangesResponse` |
 | `POST /api/changes/reject-all` | | `{ doc, changes }` |
 | `POST /api/comments` | `{ anchorText, occurrence?, body, to? }` | `SaveResponse` |
@@ -228,13 +262,58 @@ All JSON. Types in `@qwrite/core`.
 | `POST /api/citations/render` | `RenderCitationsRequest` | `RenderCitationsResponse` |
 | `POST /api/export` | `ExportRequest` | `ExportResponse` |
 | `POST /api/selection` | `SelectionInfo` | `{ ok: true }` |
+| `GET /api/fs/list?dir=` | | `FsListResponse`: sub-folders and `.qmd`/`.md` files of `dir` (absolute) with `parent` and `places`; empty `dir` lists the drives (Windows) or `/` |
+| `GET /api/fs/recent` | | `{ current: string \| null, recent: RecentDoc[] }` (from `~/.qwrite/recent.json`, or `$QWRITE_HOME/.qwrite/`) |
+| `POST /api/fs/open` | `{ path }` | `{ path }`; makes it the active document |
+| `POST /api/fs/new` | `{ path, title? }` | `{ path }`; creates a minimal `.qmd` (409 if it exists) and opens it |
+| `POST /api/fs/save-as` | `{ path, overwrite? }` | `{ path }`; copies the current document there (409 if it exists unless `overwrite`) and switches to the copy |
+| `POST /api/fs/reveal` | | `{ ok }`; shows the document in the OS file manager |
+| `POST /api/fs/close` | | `{ ok }`; no document open afterwards |
 | `GET /files/*` | | Static files from the document's folder (images) |
 | `GET /exports/*` | | Rendered export files |
-| `WS /ws` | | `ServerEvent` messages |
+| `WS /ws` | | `ServerEvent` messages (`doc-changed`, `changes-updated`, `bib-changed`, `doc-switched`) |
 | `POST/GET/DELETE /mcp` | | MCP Streamable HTTP endpoint |
 
 Comment endpoints called from the editor act as the human author; the same
 operations through MCP act as the AI author.
+
+## Active document, no-file start
+
+The server holds at most one document at a time. All per-document services
+(`DocService`, `ReviewService`, `BibService`, `ExportService`, and any
+per-document settings) are built by one function of the path, `openServices`
+in `app.ts`, and torn down by `closeServices`; routes and MCP tools reach them
+through `ctx` getters / `lazy()` stand-ins, so they always use the current
+set. `switchTo(path | null)` (behind `/api/fs/open|new|save-as|close`) builds
+the new set, closes the old one, records the path in the recent list and
+broadcasts `{ type: 'doc-switched', path }`; the web app then reloads the
+document, bibliography, comments and changes. `qwrite` without a file starts
+with no document: document routes and MCP tools answer 409 "No document is
+open" and the UI shows a start screen. `/api/fs/*` accepts absolute paths by
+design (local single-user app) but only lists directories and only opens or
+creates `.qmd` / `.md` files; the Host/Origin checks apply as everywhere.
+
+## Web UI notes
+
+- **Toolbar.** The same controls exist in Visual and Source mode (so the
+  Visual/Source toggle never moves); each acts on the ProseMirror document or,
+  in source mode, on the markdown through the pure commands in
+  `web/src/source/commands.ts` (CodeMirror transactions). The File menu (New,
+  Open, Open recent, Save, Save a copy as, Export, Show in folder, Close)
+  uses the in-app dialog in `web/src/files/`.
+- **Source mode** uses `@codemirror/lang-markdown` with `@codemirror/language-data`
+  for fenced code (Quarto `{r}`, `{python, echo=FALSE}` info strings are mapped to
+  the language), `@codemirror/lang-yaml` for front matter, a regex
+  ViewPlugin for citations, cross-refs, `:::` lines, shortcodes, CriticMarkup and
+  math, and selectable colour schemes (preferences in localStorage).
+- **No title block.** Metadata is edited in the Details tab and in source mode.
+  `{{< meta key >}}` (dotted keys allowed) is a `shortcode` inline atom shown as a
+  chip with the current value; other shortcodes are neutral chips. Pandoc delivers
+  shortcodes as `Str` runs; `pandoc/shortcode.ts` recognises them and the node keeps
+  the original inlines (`orig`), so untouched text is saved as `keep` and edits
+  elsewhere in the paragraph leave the shortcode byte-identical. New chips are
+  written as raw markdown, and the server undoes Pandoc's `\<` escaping inside
+  shortcodes (`restoreShortcodes`).
 
 ## MCP tools
 

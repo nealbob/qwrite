@@ -65,6 +65,14 @@ export class PandocService {
     if (blocks.length === 0) return '';
     await this.detect();
     const doc = { 'pandoc-api-version': this.apiVersion, meta: {}, blocks };
-    return restoreChunks(await this.exec(['-f', 'json', '-t', 'markdown-smart', '--wrap=preserve'], JSON.stringify(doc)));
+    return restoreShortcodes(restoreChunks(await this.exec(['-f', 'json', '-t', 'markdown-smart', '--wrap=preserve'], JSON.stringify(doc))));
   }
+}
+
+/**
+ * Pandoc escapes the text of Quarto shortcodes (`{{\< meta title \>}}`, `\_x`), which Quarto
+ * would no longer recognise. Undo the escaping inside `{{\< ... \>}}`.
+ */
+export function restoreShortcodes(md: string): string {
+  return md.replace(/\{\{\\<([\s\S]*?)\\>\}\}/g, (_all, inner: string) => '{{<' + inner.replace(/\\([_*[\]#~^$&@"'`|\\])/g, '$1') + '>}}');
 }

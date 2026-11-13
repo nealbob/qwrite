@@ -1,5 +1,5 @@
 import type { AuthorRange, Change, ChangeSet, Version } from './types.js';
-import { diffRuns, Interner } from './diff.js';
+import { diffRuns, Interner, merge3Seq } from './diff.js';
 import { hashText } from './blocks.js';
 import { diffKey, tokenizeForDiff } from './tokens.js';
 
@@ -68,7 +68,18 @@ interface PendingChange {
   lastInRegion: boolean;
 }
 
-export function computeChanges(versions: Version[]): ChangeSet & { authorship: AuthorRange[] } {
+export interface ComputeOptions {
+  /**
+   * The human's edits are not tracked: inside a changed region that holds an AI
+   * edit, the human's tokens are credited to that AI change, so a human tweak
+   * to a pending AI change shows as (and is accepted/rejected with) the AI
+   * change instead of as a separate human change. Authorship ranges are not
+   * affected. Regions with no AI edit keep their human author.
+   */
+  absorbHuman?: boolean;
+}
+
+export function computeChanges(versions: Version[], opts: ComputeOptions = {}): ChangeSet & { authorship: AuthorRange[] } {
   if (versions.length === 0) return { baseText: '', curText: '', changes: [], authorship: [] };
   const baseText = versions[0].text;
   const curText = versions[versions.length - 1].text;
@@ -220,6 +231,14 @@ export function computeChanges(versions: Version[]): ChangeSet & { authorship: A
     const fallback = insV.find((v) => v >= 0) ?? delV.find((v) => v >= 0) ?? lastV;
     for (let k = 0; k < delV.length; k++) if (delV[k] < 0) delV[k] = fallback;
     for (let k = 0; k < insV.length; k++) if (insV[k] < 0) insV[k] = fallback;
+    if (opts.absorbHuman) {
+      // Credit the human's part of a region to the (latest) AI edit in it.
+      const ai = [...insV, ...delV].filter((v) => versions[v].authorKind === 'ai').sort((x, y) => y - x)[0];
+      if (ai !== undefined) {
+        for (let k = 0; k < delV.length; k++) if (versions[delV[k]].authorKind === 'human') delV[k] = ai;
+        for (let k = 0; k < insV.length; k++) if (versions[insV[k]].authorKind === 'human') insV[k] = ai;
+      }
+    }
 
     const delRuns = runsByKey(delV, keyOf);
     const insRuns = runsByKey(insV, keyOf);
@@ -409,4 +428,53 @@ export function acceptAll(set: ChangeSet): string {
 
 export function rejectAll(set: ChangeSet): string {
   return set.baseText;
+}
+
+/**
+ * Fold an untracked edit (prev -> next) into the baseline, so it does not show
+ * as a pending change while the changes already pending stay pending.
+ *
+ * Token-level three-way merge with `prev` as the base, the baseline as "ours"
+ * and `next` as "theirs". Where the edit touches text that differs between
+ * baseline and prev (a pending change), the baseline is kept for that region:
+ * the edit then shows as part of that pending change rather than silently
+ * accepting it. Elsewhere the edit is applied, with its exact text (whitespace
+ * included) wherever the baseline and prev agree exactly.
+ *
+ * foldEdit(b, p, n) === n when b === p (nothing pending).
+ */
+export function foldEdit(baseline: string, prev: string, next: string): string {
+  if (prev === next) return baseline;
+  if (baseline === prev) return next;
+  const intern = new Interner();
+  const tb = tokenizeForDiff(prev);
+  const to = tokenizeForDiff(baseline);
+  const tt = tokenizeForDiff(next);
+  const ib = intern.ids(tb.map(diffKey));
+  const io = intern.ids(to.map(diffKey));
+  const it = intern.ids(tt.map(diffKey));
+  const pair = (a: Int32Array, b: Int32Array) => {
+    const m = new Int32Array(a.length).fill(-1);
+    for (const r of diffRuns(a, b)) if (r.op === 'same') for (let k = r.aStart; k < r.aEnd; k++) m[k] = r.bStart + (k - r.aStart);
+    return m;
+  };
+  const toOurs = pair(ib, io);
+  const toTheirs = pair(ib, it);
+  const { slices } = merge3Seq(ib, io, it, 'ours');
+  let out = '';
+  for (const s of slices) {
+    for (let i = s.start; i < s.end; i++) {
+      if (s.src === 'ours') out += to[i];
+      else if (s.src === 'theirs') out += tt[i];
+      else {
+        const o = toOurs[i];
+        const t = toTheirs[i];
+        // Unchanged on both sides by key; carry the edit's exact text unless the
+        // baseline already differs here (a hidden whitespace difference).
+        if (o >= 0 && to[o] === tb[i] && t >= 0) out += tt[t];
+        else out += o >= 0 ? to[o] : tb[i];
+      }
+    }
+  }
+  return out;
 }

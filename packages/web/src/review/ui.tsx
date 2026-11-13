@@ -12,7 +12,8 @@ import { useAppState, useController } from '../ui/context';
 import type { SidePanelTab } from '../ui/SidePanel';
 import { cleanMarkdown } from './plan';
 import { isAiHandle } from './comments';
-import { rationale, relTime, threadForAi, threadIsAi, waitingForAi, type ReviewState, type ReviewView } from './review';
+import { rationale, relTime, showMine, threadForAi, threadIsAi, waitingForAi, type ReviewState, type ReviewView } from './review';
+import './review.css';
 
 export function useReview<S>(select: (s: ReviewState) => S): S {
   return useStore(useController().review.store, select);
@@ -116,17 +117,48 @@ function ChangeCard({ ch, text }: { ch: Change; text: string }) {
   );
 }
 
+/** "Track my changes": the document's trackHuman setting. AI changes are always tracked. */
+export function TrackSwitch() {
+  const c = useController();
+  const on = useReview((s) => s.trackHuman);
+  const label = on
+    ? 'Your edits show as tracked changes for review. AI edits are always tracked.'
+    : 'Your edits are saved to history but not marked up or awaiting approval. AI edits are always tracked.';
+  return (
+    <label className="qw-switch" title={label}>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={!!on}
+        className={`qw-switch-track${on ? ' is-on' : ''}`}
+        disabled={on === null}
+        onClick={() => void c.review.setTrackHuman(!on)}
+      >
+        <span className="qw-switch-knob" />
+      </button>
+      <span>Track my changes</span>
+      <span className="qw-switch-state">{on === null ? '' : on ? 'On' : 'Off'}</span>
+    </label>
+  );
+}
+
 export function ChangesTab() {
   const c = useController();
   const changes = useReview((s) => s.changes);
   const filter = useReview((s) => s.filter);
   const confirm = useReview((s) => s.confirm);
   const busy = useReview((s) => s.busy);
+  const trackHuman = useReview((s) => s.trackHuman);
   const text = useAppState((s) => s.payload?.text ?? '');
-  const list = filter === 'all' ? changes : changes.filter((x) => x.authorKind === filter);
+  const mine = showMine(trackHuman, changes);
+  const shown = mine || filter !== 'human' ? filter : 'all';
+  const list = shown === 'all' ? changes : changes.filter((x) => x.authorKind === shown);
   const set = (p: Partial<ReviewState>) => c.review.store.set(p);
   return (
     <div className="qw-review-tab">
+      <div className="qw-review-bar">
+        <TrackSwitch />
+      </div>
       <div className="qw-review-bar">
         <div className="qw-seg" role="group" aria-label="Filter by author">
           {(
@@ -135,11 +167,13 @@ export function ChangesTab() {
               ['human', 'Mine'],
               ['ai', 'AI'],
             ] as const
-          ).map(([k, l]) => (
-            <button key={k} className={filter === k ? 'is-active' : ''} onClick={() => set({ filter: k })}>
-              {l}
-            </button>
-          ))}
+          )
+            .filter(([k]) => k !== 'human' || mine)
+            .map(([k, l]) => (
+              <button key={k} className={shown === k ? 'is-active' : ''} onClick={() => set({ filter: k })}>
+                {l}
+              </button>
+            ))}
         </div>
         <div className="qw-nav">
           <button className="qw-btn qw-btn-sm" title="Previous change (Alt+[)" disabled={!list.length} onClick={() => c.review.step(-1)}>
@@ -565,6 +599,7 @@ export function StatusBar({ editor }: { editor: Editor | null }) {
       clearTimeout(t);
     };
   }, [editor]);
+  const trackHuman = useReview((s) => s.trackHuman);
   const mine = changes.filter((x) => x.authorKind === 'human').length;
   const ai = changes.length - mine;
   const list = Object.values(threads);
@@ -576,9 +611,20 @@ export function StatusBar({ editor }: { editor: Editor | null }) {
   return (
     <footer className="qw-status">
       <span>{loaded ? `${words.toLocaleString()} words` : ''}</span>
-      <button className="qw-status-btn" onClick={() => go('changes', 'human')} title="Your pending changes">
-        <span className="qw-dot qw-by-human" /> {mine} mine
-      </button>
+      {showMine(trackHuman, changes) && (
+        <button className="qw-status-btn" onClick={() => go('changes', 'human')} title="Your pending changes">
+          <span className="qw-dot qw-by-human" /> {mine} mine
+        </button>
+      )}
+      {trackHuman !== null && (
+        <button
+          className="qw-status-btn qw-muted"
+          onClick={() => go('changes')}
+          title={trackHuman ? 'Your edits are tracked for review (switch in the Changes tab)' : 'Your edits are saved but not tracked (switch in the Changes tab)'}
+        >
+          {trackHuman ? 'Tracking my changes' : 'Not tracking my changes'}
+        </button>
+      )}
       <button className="qw-status-btn" onClick={() => go('changes', 'ai')} title="Pending changes by the AI">
         <span className="qw-dot qw-by-ai" /> {ai} AI
       </button>

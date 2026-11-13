@@ -1,0 +1,195 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { FsEntry, FsListResponse } from '@qwrite/core/types';
+import { api } from '../api';
+import { useAppState, useController } from '../ui/context';
+import { closeFileDialog, openPath, useFileUi, type FileDialogMode } from './store';
+
+const TITLES: Record<FileDialogMode, string> = { open: 'Open document', new: 'New document', saveas: 'Save a copy as' };
+
+const sepOf = (p: string) => (p.includes('\\') || /^[A-Za-z]:/.test(p) ? '\\' : '/');
+const dirname = (p: string) => p.replace(/[\\/][^\\/]*$/, '') || p;
+const join = (dir: string, name: string) => (dir.endsWith('/') || dir.endsWith('\\') ? dir + name : dir + sepOf(dir) + name);
+
+/** The in-app file chooser (a browser page has no native file paths). */
+export function FileDialog() {
+  const mode = useFileUi((s) => s.dialog);
+  if (!mode) return null;
+  return <Chooser key={mode} mode={mode} />;
+}
+
+function Chooser({ mode }: { mode: FileDialogMode }) {
+  const c = useController();
+  const current = useAppState((s) => s.payload);
+  const [list, setList] = useState<FsListResponse | null>(null);
+  const [dirInput, setDirInput] = useState('');
+  const [name, setName] = useState(mode === 'new' ? 'untitled.qmd' : mode === 'saveas' ? (current?.name ?? 'document.qmd').replace(/(\.[^.]+)$/, ' copy$1') : '');
+  const [title, setTitle] = useState('');
+  const [selected, setSelected] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirmReplace, setConfirmReplace] = useState(false);
+
+  const go = useCallback(async (dir: string) => {
+    try {
+      const r = await api.fsList(dir);
+      setList(r);
+      setDirInput(r.dir);
+      setSelected(null);
+      setError(null);
+    } catch (e) {
+      setError(msg(e));
+    }
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const start = current?.path ? dirname(current.path) : '';
+        const first = await api.fsList(start);
+        if (!alive) return;
+        if (first.dir === '' && first.places.length) await go(first.places[0].path);
+        else {
+          setList(first);
+          setDirInput(first.dir);
+        }
+      } catch (e) {
+        if (alive) setError(msg(e));
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [current?.path, go]);
+
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && closeFileDialog();
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, []);
+
+  const dir = list?.dir ?? '';
+  const target = mode === 'open' ? selected : dir && name.trim() ? join(dir, name.trim()) : null;
+
+  const submit = async (overwrite = false) => {
+    if (!target) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (mode === 'open') await openPath(c, target);
+      else if (mode === 'new') {
+        await c.flush().catch(() => {});
+        await api.fsNew(target, title);
+      } else {
+        await c.flush().catch(() => {});
+        await api.fsSaveAs(target, overwrite);
+      }
+      closeFileDialog();
+    } catch (e) {
+      const m = msg(e);
+      if (mode === 'saveas' && /already exists/i.test(m)) setConfirmReplace(true);
+      else setError(m);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const pick = (e: FsEntry) => {
+    if (e.kind === 'dir') void go(e.path);
+    else {
+      setSelected(e.path);
+      setName(e.name);
+      setConfirmReplace(false);
+    }
+  };
+
+  return (
+    <div className="qw-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeFileDialog()}>
+      <div className="qw-modal is-wide qw-filedlg" role="dialog" aria-label={TITLES[mode]}>
+        <div className="qw-modal-head">
+          <h3>{TITLES[mode]}</h3>
+          <button className="qw-icon-btn" onClick={closeFileDialog} aria-label="Close">
+            ×
+          </button>
+        </div>
+        <div className="qw-modal-body">
+          <div className="qw-fd-bar">
+            <button className="qw-btn qw-btn-sm" title="Up one folder" disabled={!list || list.parent === null} onClick={() => list && list.parent !== null && void go(list.parent)}>
+              ↑
+            </button>
+            <input
+              className="qw-input"
+              value={dirInput}
+              placeholder="Folder path"
+              onChange={(e) => setDirInput(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && void go(dirInput)}
+              aria-label="Folder"
+            />
+          </div>
+          <div className="qw-fd-body">
+            <ul className="qw-fd-places">
+              {list?.places.map((p) => (
+                <li key={p.path}>
+                  <button onClick={() => void go(p.path)}>{p.name}</button>
+                </li>
+              ))}
+              <li>
+                <button onClick={() => void go('')}>{navigator.platform.startsWith('Win') ? 'Drives' : 'Computer'}</button>
+              </li>
+            </ul>
+            <ul className="qw-fd-list" aria-label="Folder contents">
+              {list?.entries.map((e) => (
+                <li
+                  key={e.path}
+                  className={`${e.kind === 'dir' ? 'is-dir' : 'is-file'}${selected === e.path ? ' is-selected' : ''}`}
+                  onClick={() => pick(e)}
+                  onDoubleClick={() => e.kind === 'file' && mode === 'open' && void submit()}
+                >
+                  <span className="qw-fd-icon">{e.kind === 'dir' ? '📁' : '📄'}</span>
+                  {e.name}
+                </li>
+              ))}
+              {list && !list.entries.length && <li className="qw-muted qw-fd-empty">No folders or .qmd / .md files here.</li>}
+            </ul>
+          </div>
+          {mode !== 'open' && (
+            <div className="qw-form" style={{ marginTop: 10 }}>
+              <label>
+                File name
+                <input className="qw-input" value={name} onChange={(e) => (setName(e.target.value), setConfirmReplace(false))} onKeyDown={(e) => e.key === 'Enter' && void submit()} />
+              </label>
+              {mode === 'new' && (
+                <label>
+                  Title <span className="qw-muted">(optional)</span>
+                  <input className="qw-input" value={title} onChange={(e) => setTitle(e.target.value)} />
+                </label>
+              )}
+            </div>
+          )}
+          <p className="qw-muted qw-small qw-fd-note">qwrite saves your changes as git commits, and runs <code>git init</code> in the document&apos;s folder if it is not a repository yet.</p>
+          {error && <p className="qw-missing-note">{error}</p>}
+          {confirmReplace && <p className="qw-missing-note">A file with that name already exists. Replace it?</p>}
+          <div className="qw-row" style={{ justifyContent: 'flex-end' }}>
+            <button className="qw-btn" onClick={closeFileDialog}>
+              Cancel
+            </button>
+            {confirmReplace ? (
+              <button className="qw-btn qw-btn-primary" disabled={busy} onClick={() => void submit(true)}>
+                Replace
+              </button>
+            ) : (
+              <button className="qw-btn qw-btn-primary" disabled={!target || busy} onClick={() => void submit()}>
+                {mode === 'open' ? 'Open' : mode === 'new' ? 'Create' : 'Save'}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function msg(e: unknown): string {
+  const m = e instanceof Error ? e.message : String(e);
+  return m.replace(/^[A-Z]+ \/\S+: /, '');
+}

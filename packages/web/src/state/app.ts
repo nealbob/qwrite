@@ -25,6 +25,8 @@ export interface SuggestState {
 export interface AppState {
   payload: DocPayload | null;
   loadError: string | null;
+  /** The server has no document open (start screen). */
+  noDocument: boolean;
   /** Comment threads by id, from the payload (seam for the review UI). */
   threads: Record<string, CommentThread>;
   /** Thread the user last clicked (seam for the review UI). */
@@ -52,6 +54,7 @@ export interface AppState {
 export const initialState: AppState = {
   payload: null,
   loadError: null,
+  noDocument: false,
   threads: {},
   activeThread: null,
   saveState: 'saved',

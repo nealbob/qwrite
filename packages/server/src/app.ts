@@ -5,13 +5,14 @@ import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import type { ExportRequest, SaveBlocksRequest, SaveTextRequest, SelectionInfo } from '@qwrite/core';
+import type { ExportRequest, SaveBlocksRequest, SaveTextRequest, SelectionInfo, ServerEvent } from '@qwrite/core';
 import { BibService } from './bib.js';
 import { DocService } from './doc.js';
 import { ExportService } from './export.js';
 import { createMcpServer, type AppContext } from './mcp.js';
 import { ReviewService } from './review.js';
-import { HttpError } from './util.js';
+import { checkCreatable, checkOpenable, listDir, newDocText, RecentStore, revealInFolder } from './fs.js';
+import { HttpError, lazy } from './util.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_WEB_DIST = path.resolve(here, '..', '..', 'web', 'dist');
@@ -59,7 +60,23 @@ export interface QwriteApp {
   close(): Promise<void>;
 }
 
-export async function createQwriteApp(docPath: string, opts: { webDist?: string; watch?: boolean } = {}): Promise<QwriteApp> {
+/**
+ * Everything that belongs to ONE open document. The server holds at most one
+ * set at a time; File > Open / New / Save a copy / Close replace it (see
+ * `switchTo` in createQwriteApp), which tears the old set down and builds a
+ * new one from the new path. To add a per-document service, construct it in
+ * `openServices` (and add it to this interface and to the `ctx` getters in
+ * createQwriteApp); it is then rebuilt on every switch automatically.
+ */
+export interface Services {
+  doc: DocService;
+  review: ReviewService;
+  bib: BibService;
+  exporter: ExportService;
+}
+
+/** Build all per-document services for `docPath` (single place; keep it a pure function of the path). */
+export async function openServices(docPath: string, opts: { watch?: boolean } = {}): Promise<Services> {
   const doc = await DocService.open(docPath, { watch: opts.watch });
   const review = new ReviewService(doc);
   const bib = new BibService(
@@ -78,7 +95,49 @@ export async function createQwriteApp(docPath: string, opts: { webDist?: string;
     });
   }
   const exporter = new ExportService(doc, review);
-  const ctx: AppContext = { doc, review, bib, exporter, selection: { current: null } };
+  return { doc, review, bib, exporter };
+}
+
+async function closeServices(s: Services): Promise<void> {
+  await s.bib.close();
+  await s.doc.close();
+}
+
+const NO_DOC = 'No document is open. Open or create one in the qwrite app (File > Open) first.';
+
+/** `docPath` may be null: the server then starts with no document (start screen) until one is opened. */
+export async function createQwriteApp(
+  docPath: string | null,
+  opts: { webDist?: string; watch?: boolean; /** Folder holding `.qwrite/recent.json` (default: the user's home). */ home?: string } = {},
+): Promise<QwriteApp> {
+  let cur: Services | null = docPath ? await openServices(docPath, { watch: opts.watch }) : null;
+  const need = (): Services => {
+    if (!cur) throw new HttpError(409, NO_DOC);
+    return cur;
+  };
+  // Routes and MCP tools hold these stand-ins; they resolve to the *current*
+  // document's services on every call and throw 409 when none is open.
+  const ctx: AppContext = {
+    get doc() {
+      return need().doc;
+    },
+    get review() {
+      return need().review;
+    },
+    get bib() {
+      return need().bib;
+    },
+    get exporter() {
+      return need().exporter;
+    },
+    selection: { current: null },
+  };
+  const doc = lazy(() => need().doc);
+  const review = lazy(() => need().review);
+  const bib = lazy(() => need().bib);
+  const exporter = lazy(() => need().exporter);
+  const recent = new RecentStore(opts.home);
+  if (cur) void recent.add(cur.doc.docPath);
   const webDist = opts.webDist ?? DEFAULT_WEB_DIST;
 
   const app = express();
@@ -109,8 +168,11 @@ export async function createQwriteApp(docPath: string, opts: { webDist?: string;
   app.get('/api/changes', wrap(() => review.changes()));
   app.post('/api/changes/accept-all', wrap(() => review.acceptAll()));
   app.post('/api/changes/reject-all', wrap(() => review.rejectAll()));
-  app.post('/api/changes/:id/accept', wrap((req) => review.accept(req.params.id)));
-  app.post('/api/changes/:id/reject', wrap((req) => review.reject(req.params.id)));
+  app.post('/api/changes/:id/accept', wrap((req) => review.accept(req.params.id, req.body)));
+  app.post('/api/changes/:id/reject', wrap((req) => review.reject(req.params.id, req.body)));
+  // per-document settings (track my changes)
+  app.get('/api/settings', wrap(() => review.getSettings()));
+  app.patch('/api/settings', wrap((req) => review.patchSettings(req.body ?? {})));
 
   // ------------------------------------------------------------------ comments
   app.post(
@@ -187,17 +249,75 @@ export async function createQwriteApp(docPath: string, opts: { webDist?: string;
     }),
   );
 
+  // ------------------------------------------------------------------ file dialog / switching documents
+  app.get('/api/fs/list', wrap((req) => listDir(req.query.dir, cur?.doc.dir)));
+  app.get('/api/fs/recent', wrap(async () => ({ current: cur?.doc.docPath ?? null, recent: await recent.list() })));
+  app.post(
+    '/api/fs/open',
+    wrap(async (req) => {
+      const abs = await checkOpenable(req.body?.path);
+      await switchTo(abs);
+      return { path: abs };
+    }),
+  );
+  app.post(
+    '/api/fs/new',
+    wrap(async (req) => {
+      const abs = await checkCreatable(req.body?.path);
+      try {
+        await fs.promises.writeFile(abs, newDocText(abs, req.body?.title), { encoding: 'utf8', flag: 'wx' });
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new HttpError(409, `A file already exists at ${abs}; choose another name`);
+        throw e;
+      }
+      await switchTo(abs);
+      return { path: abs };
+    }),
+  );
+  app.post(
+    '/api/fs/save-as',
+    wrap(async (req) => {
+      const from = need().doc.docPath;
+      const abs = await checkCreatable(req.body?.path);
+      if (path.resolve(abs).toLowerCase() === from.toLowerCase()) throw new HttpError(400, 'That is the current document');
+      try {
+        await fs.promises.copyFile(from, abs, req.body?.overwrite === true ? 0 : fs.constants.COPYFILE_EXCL);
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new HttpError(409, `A file already exists at ${abs}`);
+        throw e;
+      }
+      await switchTo(abs);
+      return { path: abs };
+    }),
+  );
+  app.post(
+    '/api/fs/reveal',
+    wrap(() => {
+      revealInFolder(need().doc.docPath);
+      return { ok: true };
+    }),
+  );
+  app.post(
+    '/api/fs/close',
+    wrap(async () => {
+      await switchTo(null);
+      return { ok: true };
+    }),
+  );
+
   // ------------------------------------------------------------------ files
-  const sendInside = (root: string, allow?: RegExp): RequestHandler => (req, res) => {
+  const sendInside = (rootOf: () => string, allow?: RegExp): RequestHandler => (req, res) => {
     const rel = String((req.params as Record<string, string>)[0] ?? '');
+    if (!cur) return void res.status(404).json({ error: NO_DOC });
+    const root = rootOf();
     const abs = safeResolve(root, rel);
     if (!abs || (allow && !allow.test(abs))) return void res.status(403).json({ error: 'forbidden' });
     res.sendFile(abs, { dotfiles: 'deny' }, (err) => {
       if (err && !res.headersSent) res.status(404).json({ error: 'not found' });
     });
   };
-  app.get('/files/*', sendInside(doc.dir));
-  app.get('/exports/*', sendInside(doc.dir, /\.(pdf|docx|html)$/i));
+  app.get('/files/*', sendInside(() => doc.dir));
+  app.get('/exports/*', sendInside(() => doc.dir, /\.(pdf|docx|html)$/i));
 
   // ------------------------------------------------------------------ MCP (stateless Streamable HTTP)
   app.post('/mcp', async (req, res) => {
@@ -275,10 +395,31 @@ export async function createQwriteApp(docPath: string, opts: { webDist?: string;
     ws.on('close', () => clients.delete(ws));
     ws.on('error', () => clients.delete(ws));
   });
-  const off = doc.onEvent((e) => {
+  const broadcast = (e: ServerEvent) => {
     const msg = JSON.stringify(e);
     for (const c of clients) if (c.readyState === c.OPEN) c.send(msg);
-  });
+  };
+  let off = cur ? cur.doc.onEvent(broadcast) : () => {};
+
+  // Swap the active document: tear the old services down, build new ones, tell the clients.
+  // Switches are serialised; a failed open leaves the previous document active.
+  let switching: Promise<unknown> = Promise.resolve();
+  function switchTo(target: string | null): Promise<void> {
+    const run = async () => {
+      const next = target ? await openServices(target, { watch: opts.watch }) : null;
+      off();
+      const old = cur;
+      cur = next;
+      ctx.selection.current = null;
+      off = next ? next.doc.onEvent(broadcast) : () => {};
+      if (old) await closeServices(old).catch((e) => console.error('[qwrite] closing the previous document failed:', e));
+      if (next) await recent.add(next.doc.docPath);
+      broadcast({ type: 'doc-switched', path: next ? next.doc.docPath : null });
+    };
+    const p = switching.then(run, run);
+    switching = p.catch(() => {});
+    return p;
+  }
 
   const qw: QwriteApp = {
     ctx,
@@ -312,8 +453,9 @@ export async function createQwriteApp(docPath: string, opts: { webDist?: string;
         server.close(() => r());
         server.closeAllConnections?.();
       });
-      await bib.close();
-      await doc.close();
+      await switching.catch(() => {});
+      if (cur) await closeServices(cur);
+      cur = null;
     },
   };
   return qw;

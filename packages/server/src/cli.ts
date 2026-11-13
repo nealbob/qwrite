@@ -3,10 +3,11 @@ import path from 'node:path';
 import { createQwriteApp } from './app.js';
 import { runStdioForwarder } from './mcp.js';
 
-const USAGE = `qwrite <file.qmd> [--port 4777] [--no-open]
+const USAGE = `qwrite [file.qmd] [--port 4777] [--no-open]
 qwrite mcp [--port 4777]
 
-  <file.qmd>   start the editor for this document (created if missing)
+  <file.qmd>   start the editor for this document (created if missing).
+               Without a file the app starts on a start screen (New, Open, recent).
   mcp          run a stdio MCP server forwarding to a running qwrite app
   --port N     port to use (default 4777)
   --no-open    do not open the browser
@@ -31,7 +32,7 @@ function parse(argv: string[]) {
 
 async function main() {
   const o = parse(process.argv.slice(2));
-  if (o.help || o.positional.length === 0 || !Number.isInteger(o.port) || o.port < 0) {
+  if (o.help || !Number.isInteger(o.port) || o.port < 0) {
     process.stdout.write(USAGE);
     process.exit(o.help ? 0 : 1);
   }
@@ -41,11 +42,12 @@ async function main() {
   }
   // `npm run dev -w` runs with the package folder as cwd: resolve relative paths against where npm was invoked.
   const fromNpm = process.env.npm_lifecycle_event === 'dev' || process.env.npm_lifecycle_event === 'start';
-  const file = path.resolve(fromNpm && process.env.INIT_CWD ? process.env.INIT_CWD : process.cwd(), o.positional[0]);
+  const file = o.positional[0] ? path.resolve(fromNpm && process.env.INIT_CWD ? process.env.INIT_CWD : process.cwd(), o.positional[0]) : null;
   const qw = await createQwriteApp(file);
   const port = await qw.listen(o.port, { tryNext: o.portGiven ? 0 : 20 });
   const url = `http://127.0.0.1:${port}/`;
-  console.log(`qwrite: editing ${file}\nqwrite: ${url}   (MCP: ${url}mcp)`);
+  console.log(`qwrite: ${file ? `editing ${file}` : "no document open (start screen)"}
+qwrite: ${url}   (MCP: ${url}mcp)`);
   if (o.open) {
     try {
       const { default: open } = await import('open');

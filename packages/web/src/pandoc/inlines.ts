@@ -10,6 +10,7 @@ import type { Mark, Node as PMNode, Schema } from '@tiptap/pm/model';
 import type { PandocAttr, PandocInline } from '@qwrite/core/types';
 import { COMMENT_SPAN_CLASS } from '@qwrite/core/types';
 import { textToInlines } from './text';
+import { matchShortcode } from './shortcode';
 
 const SIMPLE_MARKS: Record<string, string> = {
   Emph: 'italic',
@@ -37,11 +38,29 @@ export function inlinesToPM(inlines: PandocInline[], schema: Schema, marks: read
   };
   const opaque = (x: PandocInline) => atom('opaqueInline', { json: x });
 
-  for (const x of inlines) {
+  const work = inlines.slice();
+  for (let i = 0; i < work.length; i++) {
+    const x = work[i];
     switch (x.t) {
-      case 'Str':
-        text(x.c, marks);
+      case 'Str': {
+        // Quarto shortcodes arrive as plain Str runs: keep them as one atom.
+        const sc = x.c.includes('{{<') ? matchShortcode(work, i) : null;
+        if (!sc) {
+          text(x.c, marks);
+          break;
+        }
+        text(sc.prefix, marks);
+        atom('shortcode', { text: sc.text, orig: sc.orig });
+        if (sc.suffix.includes('{{<')) {
+          // another shortcode glued on: reprocess the remainder
+          i += sc.consumed - 2;
+          work[i + 1] = { t: 'Str', c: sc.suffix };
+        } else {
+          text(sc.suffix, marks);
+          i += sc.consumed - 1;
+        }
         break;
+      }
       case 'Space':
       case 'SoftBreak':
         text(' ', marks);
@@ -231,6 +250,9 @@ function leafToInlines(n: PMNode): PandocInline[] {
       return [{ t: 'Note', c: a.blocks }];
     case 'rawInline':
       return [{ t: 'RawInline', c: [a.format, a.text] }];
+    case 'shortcode':
+      // Untouched shortcodes go back as the Str run Pandoc produced; new ones as raw markdown.
+      return a.orig ? (a.orig as PandocInline[]) : [{ t: 'RawInline', c: ['markdown', a.text] }];
     case 'image':
       return [{ t: 'Image', c: [a.pattr, a.alt, [a.src, a.title ?? '']] }];
     case 'commentPoint':

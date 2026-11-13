@@ -28,6 +28,17 @@ This starts the local server on port 4777 and opens the editor in a browser
 tab. If the document is not in a git repository, qwrite runs `git init` in its
 folder on first open.
 
+You can also start with no file (`npm start`): the editor shows a start screen
+(New, Open, recent documents), and **File** has New, Open, Open recent, Save a
+copy as, Export, Show in folder and Close. A browser page has no native file
+paths, so qwrite has its own file dialog, backed by `/api/fs/*` on the local
+server (it lists folders and only opens or creates `.qmd` / `.md` files).
+Recent documents are kept in `~/.qwrite/recent.json`. The formatting toolbar
+works in both Visual and Source mode (in Source it edits the markdown); the
+**View** menu holds the source colour scheme, line numbers and soft wrap.
+Document metadata is edited in the Details tab; in the text, reference it with
+`{{< meta title >}}` (shown as a chip in the visual editor).
+
 Development mode, with hot reload for the web UI (Vite on port 5173,
 proxying to the server):
 

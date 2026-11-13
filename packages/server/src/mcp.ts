@@ -10,7 +10,7 @@ import type { DocService } from './doc.js';
 import type { ReviewService } from './review.js';
 import type { BibService } from './bib.js';
 import type { ExportService } from './export.js';
-import { HttpError } from './util.js';
+import { HttpError, lazy } from './util.js';
 
 export interface AppContext {
   doc: DocService;
@@ -161,7 +161,8 @@ function commentsSummary(t: string): string {
 
 export function createMcpServer(ctx: AppContext): McpServer {
   const server = new McpServer({ name: 'qwrite', version: '0.1.0' });
-  const { doc } = ctx;
+  // Resolved per call so a switched or closed document is respected (throws a clear error when none is open).
+  const doc = lazy(() => ctx.doc);
   const author = z.string().optional().describe('AI author name for this action (default "claude").');
 
   server.registerTool(
