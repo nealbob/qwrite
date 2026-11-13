@@ -71,6 +71,12 @@ export async function createQwriteApp(docPath: string, opts: { webDist?: string;
     },
     doc.pandoc,
   );
+  if (opts.watch !== false) {
+    bib.startWatching();
+    doc.onEvent((e) => {
+      if (e.type === 'doc-changed') void bib.refreshWatch();
+    });
+  }
   const exporter = new ExportService(doc, review);
   const ctx: AppContext = { doc, review, bib, exporter, selection: { current: null } };
   const webDist = opts.webDist ?? DEFAULT_WEB_DIST;
@@ -306,6 +312,7 @@ export async function createQwriteApp(docPath: string, opts: { webDist?: string;
         server.close(() => r());
         server.closeAllConnections?.();
       });
+      await bib.close();
       await doc.close();
     },
   };

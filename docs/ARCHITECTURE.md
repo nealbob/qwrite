@@ -112,6 +112,21 @@ affected blocks are merged and retried, and as a last resort marked locked
 `pandoc -f markdown-smart -t json` (`-smart` so quotes and dashes are not
 rewritten).
 
+**Quarto chunks.** Pandoc does not read ```` ```{r} ```` / ```` ```{python, echo=FALSE} ````
+as fenced code, so the server rewrites such opening fences before every Pandoc
+parse to ```` ```{.r .qw-chunk qw-info="{r, echo=FALSE}"} ```` and restores the
+original fence line after every Pandoc write. The web app therefore sees a
+`CodeBlock` with attr `["", [lang, "qw-chunk"], [["qw-info", "<original info string, braces included>"]]]`;
+keep both the class and `qw-info` when editing. A new chunk is created by sending
+a `CodeBlock` with the `qw-chunk` class and `qw-info` `"{r}"` (without `qw-info`,
+`{lang}` is derived from the first other class). Valid Pandoc forms
+(```` ```{.python} ````, ```` ```python ````, ```` ```{=html} ````) are untouched.
+
+**Comment ids.** Comments are parsed once on the whole file, so thread ids are
+unique across the document and the `cid` on each block's spans matches
+`DocPayload.threads`. An id-less thread keeps no `#id` in the file until it is
+replied to or rewritten, which writes the assigned id.
+
 **Edit.** The web UI converts each block's Pandoc AST to ProseMirror nodes and
 remembers which nodes came from which block. Constructs it cannot edit
 visually are shown as locked source.
@@ -163,7 +178,14 @@ then saves any pending edits (which merges) and reloads.
 - **Export to Word with tracked changes.** Pending changes become Pandoc
   `[text]{.insertion author="…" date="…"}` / `{.deletion …}` spans and
   comments become `{.comment-start}`/`{.comment-end}` spans in a temporary
-  copy, which Quarto renders to docx.
+  copy, which Quarto renders to docx. Spans are emitted in paragraphs, headings,
+  lists, blockquotes and prose lines inside `:::` divs (not on fence lines or in code).
+- **Export** runs one at a time (queued). The temporary copy may have front
+  matter adjusted: if the document uses `@sec-` references and does not set
+  `number-sections`, the copy gets `number-sections: true` (Typst cannot
+  reference unnumbered headings); the returned `log` says so. Temp files are
+  always removed. The bibliography files are watched; outside edits broadcast
+  `bib-changed`.
 
 ## HTTP API (server, port 4777)
 
@@ -189,7 +211,7 @@ All JSON. Types in `@qwrite/core`.
 | `POST /api/bib` | `{ bibtex }` | `{ entries }` (appends; creates `refs.bib` and adds `bibliography:` to front matter if none) |
 | `PUT /api/bib/:key` | `{ bibtex }` | `{ entries }` |
 | `DELETE /api/bib/:key` | | `{ entries }` |
-| `GET /api/bib/search?q=` | | `{ results: Array<{ title, authors, year, doi, container, bibtex }> }` (Crossref) |
+| `GET /api/bib/search?q=` | | `{ results: Array<{ title, authors, year, doi, container, bibtex }>, error?: string }` (Crossref; `results: []` plus `error` when offline; `bibtex` keys are unique authorYEAR[a-z] against the .bib) |
 | `POST /api/citations/render` | `RenderCitationsRequest` | `RenderCitationsResponse` |
 | `POST /api/export` | `ExportRequest` | `ExportResponse` |
 | `POST /api/selection` | `SelectionInfo` | `{ ok: true }` |

@@ -5,7 +5,9 @@ import chokidar, { type FSWatcher } from 'chokidar';
 import YAML from 'yaml';
 import {
   addComment,
-  commentsToSpans,
+  COMMENT_SPAN_ATTR,
+  COMMENT_SPAN_CLASS,
+  formatThread,
   hashText,
   merge3,
   parseComments,
@@ -129,6 +131,25 @@ function parseMeta(blocks: SourceBlock[]): Record<string, unknown> {
   } catch {
     return {};
   }
+}
+
+/**
+ * Per-block source with comment markup replaced by qw-comment spans. Comments are parsed once on the whole
+ * text so thread ids are unique across the document (and match DocPayload.threads).
+ */
+function blockSpans(text: string, src: SourceBlock[]): string[] {
+  const threads = parseComments(text);
+  return src.map((b) => {
+    if (b.kind === 'yaml') return '';
+    let out = '';
+    let pos = b.start;
+    for (const t of threads) {
+      if (t.start < b.start || t.end > b.end) continue;
+      out += text.slice(pos, t.start) + `[${t.anchor}]{.${COMMENT_SPAN_CLASS} ${COMMENT_SPAN_ATTR}="${t.id}"}`;
+      pos = t.end;
+    }
+    return out + text.slice(pos, b.end);
+  });
 }
 
 function isSentinel(b: PandocBlock): boolean {
@@ -362,7 +383,7 @@ export class DocService {
    */
   async parseBlocks(text: string): Promise<DocBlock[]> {
     const src = splitBlocks(text);
-    const conv = src.map((b) => (b.kind === 'yaml' ? '' : commentsToSpans(b.source).text));
+    const conv = blockSpans(text, src);
     const idx = src.map((_, i) => i).filter((i) => src[i].kind !== 'yaml');
     const result: DocBlock[] = src.map((b) => ({ ...b, ast: b.kind === 'yaml' ? [] : null }));
     if (idx.length === 0) return result;
@@ -636,6 +657,14 @@ export class DocService {
       }
       out += t;
     });
+    // Blocks may have been reordered or deleted: the file keeps its original ending (a block moved to the
+    // end must not leave extra blank lines, one moved from the end must not leave the file without a newline).
+    if (out.trim() !== '') {
+      const tail = /\s*$/.exec(base.text)![0];
+      const lastKept = kept[kept.length - 1];
+      const origLast = base.blocks[base.blocks.length - 1];
+      if (!(lastKept && origLast && lastKept.text === origLast.source)) out = out.replace(/\s*$/, '') + tail;
+    }
     return out;
   }
 
@@ -706,7 +735,10 @@ export class DocService {
   async replyComment(id: string, body: string, actor: Actor): Promise<SaveResponse> {
     return this.applyText(
       (text) => {
-        if (!parseComments(text).some((t) => t.id === id)) throw new HttpError(404, `comment ${id} not found`);
+        const t = parseComments(text).find((x) => x.id === id);
+        if (!t) throw new HttpError(404, `comment ${id} not found`);
+        // An id-less (or duplicate-id) thread gets its assigned id written into the file.
+        if (!text.slice(t.start, t.end).includes(` #${id}:`)) text = text.slice(0, t.start) + formatThread(t) + text.slice(t.end);
         return replyComment(text, id, { author: actor.handle, date: commentDate(), body });
       },
       { actor, message: `Reply to ${id}`, source: actor.kind === 'ai' ? 'mcp' : 'editor', autosave: actor.kind === 'human' },

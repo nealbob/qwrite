@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import chokidar, { type FSWatcher } from 'chokidar';
 import YAML from 'yaml';
 import type { BibEntry, RenderCitationsRequest, RenderCitationsResponse } from '@qwrite/core';
 import type { PandocService } from './pandoc.js';
@@ -77,28 +78,49 @@ function ascii(s: string): string {
   return s.normalize('NFKD').replace(/[^\x00-\x7f]/g, '').replace(/[^A-Za-z0-9]/g, '');
 }
 
-function crossrefToBibtex(item: any): string {
+/** Next free key: `base`, then `base`+a, b, c ... z, then +aa, ab ... */
+export function uniqueKey(base: string, taken: Set<string>): string {
+  if (!taken.has(base)) return base;
+  const letters = 'abcdefghijklmnopqrstuvwxyz';
+  for (let i = 0; i < 26; i++) if (!taken.has(base + letters[i])) return base + letters[i];
+  for (let n = 0; ; n++) {
+    const k = base + letters[Math.floor(n / 26) % 26] + letters[n % 26];
+    if (!taken.has(k)) return k;
+  }
+}
+
+/** Plain text for a BibTeX field value: no markup tags, no unbalanced braces. */
+function clean(v: unknown): string {
+  return String(v ?? '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/[{}]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** The authorYEAR base key (ASCII, lower case) for a Crossref item. */
+function crossrefKeyBase(item: any): string {
+  const a = item.author?.[0] ?? item.editor?.[0];
+  const year = item.issued?.['date-parts']?.[0]?.[0] ?? item.published?.['date-parts']?.[0]?.[0] ?? '';
+  return `${ascii(a?.family ?? a?.name ?? 'anon').toLowerCase() || 'anon'}${year}`;
+}
+
+function crossrefToBibtex(item: any, key: string): string {
   const [type, containerField] = CROSSREF_TYPES[item.type] ?? ['misc', 'howpublished'];
-  const title: string = (item.title?.[0] ?? '').replace(/\s+/g, ' ');
   const authors: any[] = item.author ?? [];
   const year = item.issued?.['date-parts']?.[0]?.[0] ?? item.published?.['date-parts']?.[0]?.[0] ?? '';
-  const first = ascii(authors[0]?.family ?? authors[0]?.name ?? 'anon').toLowerCase();
-  const word = ascii(title.split(/\s+/).find((w) => w.length > 3) ?? 'untitled').toLowerCase();
-  const key = `${first}${year}${word}`;
+  const url = typeof item.URL === 'string' && !/^https?:\/\/(dx\.)?doi\.org\//i.test(item.URL) ? item.URL : '';
   const fields: [string, string | undefined][] = [
-    ['title', title],
-    [
-      'author',
-      authors.map((a) => (a.family ? `${a.family}, ${a.given ?? ''}`.replace(/, $/, '') : (a.name ?? ''))).join(' and '),
-    ],
+    ['title', clean(item.title?.[0])],
+    ['author', authors.map((a) => (a.family ? `${clean(a.family)}, ${clean(a.given)}`.replace(/, $/, '') : clean(a.name))).filter(Boolean).join(' and ')],
     ['year', String(year)],
-    [containerField, item['container-title']?.[0]],
-    ['volume', item.volume],
-    ['number', item.issue],
-    ['pages', item.page?.replace(/-/g, '--')],
-    ['publisher', item.publisher],
-    ['doi', item.DOI],
-    ['url', item.URL],
+    [containerField, clean(item['container-title']?.[0])],
+    ['volume', clean(item.volume)],
+    ['number', clean(item.issue)],
+    ['pages', clean(item.page).replace(/-+/g, '--')],
+    ['publisher', clean(item.publisher)],
+    ['doi', clean(item.DOI)],
+    ['url', url],
   ];
   const body = fields
     .filter(([, v]) => v)
@@ -119,11 +141,78 @@ export interface SearchResult {
 export class BibService {
   private fileCache = new Map<string, { mtime: number; entries: BibEntry[] }>();
   private renderCache = new Map<string, RenderCitationsResponse>();
+  private watcher?: FSWatcher;
+  private watched = new Set<string>();
+  /** mtime of each file as last written by this service, so our own writes do not echo as outside edits. */
+  private selfWrites = new Map<string, number>();
+  private refreshing: Promise<void> = Promise.resolve();
 
   constructor(
     private host: BibHost,
     private pandoc: PandocService,
   ) {}
+
+  /** Watch the resolved bibliography files; an edit made outside the app drops the caches and fires bib-changed. */
+  startWatching(): void {
+    if (this.watcher) return;
+    this.watcher = chokidar.watch([], { ignoreInitial: true, awaitWriteFinish: { stabilityThreshold: 150, pollInterval: 50 } });
+    const handler = (file: string) => {
+      void (async () => {
+        const abs = path.resolve(file);
+        try {
+          const st = await fs.stat(abs);
+          if (this.selfWrites.get(abs) === st.mtimeMs) return;
+        } catch {
+          /* deleted: still a change */
+        }
+        this.invalidate(abs);
+        this.host.onBibChanged();
+      })();
+    };
+    this.watcher.on('change', handler).on('add', handler).on('unlink', handler);
+    void this.refreshWatch();
+  }
+
+  /** Re-resolve the watched set from front matter (call when the document changes). */
+  refreshWatch(): Promise<void> {
+    if (!this.watcher) return Promise.resolve();
+    this.refreshing = this.refreshing.then(async () => {
+      let want: string[];
+      try {
+        want = await this.files();
+      } catch {
+        return;
+      }
+      const set = new Set(want);
+      const w = this.watcher;
+      if (!w) return;
+      for (const f of this.watched) if (!set.has(f)) w.unwatch(f);
+      for (const f of set) if (!this.watched.has(f)) w.add(f);
+      this.watched = set;
+    });
+    return this.refreshing;
+  }
+
+  async close(): Promise<void> {
+    const w = this.watcher;
+    this.watcher = undefined;
+    await this.refreshing.catch(() => {});
+    await w?.close();
+  }
+
+  private invalidate(file?: string): void {
+    if (file) this.fileCache.delete(file);
+    else this.fileCache.clear();
+    this.renderCache.clear();
+  }
+
+  private async noteWrite(file: string): Promise<void> {
+    try {
+      this.selfWrites.set(path.resolve(file), (await fs.stat(file)).mtimeMs);
+    } catch {
+      /* ignore */
+    }
+  }
 
   /** Bibliography files from front matter, absolute. */
   filesFromMeta(meta: Record<string, unknown>): string[] {
@@ -242,6 +331,8 @@ export class BibService {
     if (cur.trim()) cur += eol;
     const add = normalizeEol(bibtex).trim().replace(/\n/g, eol) + eol;
     await fs.writeFile(file, cur + add, 'utf8');
+    await this.noteWrite(file);
+    this.invalidate();
     this.host.onBibChanged();
     return this.entries();
   }
@@ -258,6 +349,8 @@ export class BibService {
     let out = text.slice(0, found.span.start) + entry + text.slice(found.span.end);
     if (crlf) out = out.replace(/\n/g, '\r\n');
     await fs.writeFile(found.file, out, 'utf8');
+    await this.noteWrite(found.file);
+    this.invalidate();
     this.host.onBibChanged();
     return this.entries();
   }
@@ -275,53 +368,92 @@ export class BibService {
     if (text.slice(end).trim() === '') out = text.slice(0, start).replace(/\n{2,}$/, '\n');
     if (crlf) out = out.replace(/\n/g, '\r\n');
     await fs.writeFile(found.file, out, 'utf8');
+    await this.noteWrite(found.file);
+    this.invalidate();
     this.host.onBibChanged();
     return this.entries();
   }
 
   // ------------------------------------------------------------------ network
 
-  async search(q: string): Promise<{ results: SearchResult[] }> {
+  /** Every key already used in the bibliography files (parsed entries plus a raw scan of the .bib text). */
+  private async takenKeys(): Promise<Set<string>> {
+    const keys = new Set<string>();
+    try {
+      for (const e of await this.entries()) keys.add(e.id);
+    } catch {
+      /* unreadable file: fall back to the raw scan */
+    }
+    for (const f of await this.files()) {
+      if (!/\.(bib|bibtex|biblatex)$/i.test(f)) continue;
+      for (const s of scanBibtex(normalizeEol(await this.readText(f)))) keys.add(s.key);
+    }
+    return keys;
+  }
+
+  /** Crossref search. Never throws for network problems: returns `{ results: [], error }` instead. */
+  async search(q: string): Promise<{ results: SearchResult[]; error?: string }> {
     if (!q.trim()) return { results: [] };
     let data: any;
     try {
-      const res = await fetch(`https://api.crossref.org/works?query=${encodeURIComponent(q)}&rows=8`, {
+      const url =
+        'https://api.crossref.org/works?rows=8&select=DOI,title,author,editor,issued,container-title,type,volume,issue,page,publisher,URL&query=' +
+        encodeURIComponent(q.trim());
+      const res = await fetch(url, {
         headers: { 'User-Agent': UA, Accept: 'application/json' },
         signal: AbortSignal.timeout(10_000),
       });
       if (!res.ok) throw new Error(`Crossref returned ${res.status}`);
       data = await res.json();
     } catch (e) {
-      throw new HttpError(502, `Crossref search failed (offline?): ${(e as Error).message}`);
+      const err = e as Error;
+      const timedOut = err.name === 'TimeoutError' || err.name === 'AbortError';
+      return { results: [], error: `Crossref search failed (${timedOut ? 'timed out' : 'offline?'}): ${err.message}` };
     }
-    const items: any[] = data?.message?.items ?? [];
+    const items: any[] = Array.isArray(data?.message?.items) ? data.message.items : [];
+    const taken = await this.takenKeys();
     return {
-      results: items.map((it) => ({
-        title: (it.title?.[0] ?? '').replace(/\s+/g, ' '),
-        authors: (it.author ?? []).map((a: any) => [a.given, a.family].filter(Boolean).join(' ') || a.name || ''),
-        year: it.issued?.['date-parts']?.[0]?.[0] ?? null,
-        doi: it.DOI ?? '',
-        container: it['container-title']?.[0] ?? '',
-        bibtex: crossrefToBibtex(it),
-      })),
+      results: items.map((it) => {
+        const key = uniqueKey(crossrefKeyBase(it), taken);
+        taken.add(key); // results are unique among themselves as well
+        return {
+          title: clean(it.title?.[0]),
+          authors: (it.author ?? []).map((a: any) => [a.given, a.family].filter(Boolean).join(' ') || a.name || ''),
+          year: it.issued?.['date-parts']?.[0]?.[0] ?? null,
+          doi: it.DOI ?? '',
+          container: clean(it['container-title']?.[0]),
+          bibtex: crossrefToBibtex(it, key),
+        };
+      }),
     };
   }
 
+  /** BibTeX for a DOI (doi.org content negotiation), re-keyed to a unique authorYEAR key. */
   async bibtexFromDoi(doi: string): Promise<string> {
-    const clean = doi.trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, '');
+    const id = doi.trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').replace(/^doi:/i, '');
+    let text: string;
     try {
-      const res = await fetch(`https://doi.org/${encodeURI(clean)}`, {
+      const res = await fetch(`https://doi.org/${encodeURI(id)}`, {
         headers: { 'User-Agent': UA, Accept: 'application/x-bibtex' },
         redirect: 'follow',
         signal: AbortSignal.timeout(10_000),
       });
       if (!res.ok) throw new Error(`doi.org returned ${res.status}`);
-      const text = (await res.text()).trim();
+      text = (await res.text()).trim();
       if (!text.startsWith('@')) throw new Error('response was not BibTeX');
-      return text + '\n';
     } catch (e) {
       throw new HttpError(502, `DOI lookup failed (offline?): ${(e as Error).message}`);
     }
+    const span = scanBibtex(text)[0];
+    if (!span) return text + '\n';
+    const entry = text.slice(span.start, span.end);
+    const author = /\bauthor\s*=\s*[{"]([^}"]*)/i.exec(entry)?.[1] ?? '';
+    const year = /\byear\s*=\s*[{"]?\s*(\d{4})/i.exec(entry)?.[1] ?? '';
+    const first = author.split(/\s+and\s+/)[0]?.trim() ?? '';
+    const family = first.includes(',') ? first.split(',')[0] : (first.split(/\s+/).pop() ?? '');
+    const base = family && year ? `${ascii(family).toLowerCase()}${year}` : span.key;
+    const key = uniqueKey(base || span.key, await this.takenKeys());
+    return entry.replace(span.key, key) + '\n';
   }
 
   // ------------------------------------------------------------------ citations

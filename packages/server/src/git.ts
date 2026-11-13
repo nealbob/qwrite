@@ -179,6 +179,9 @@ export class GitService {
           !(await this.onRemote(head))
         ) {
           amend = true;
+          // Squashing must not produce an empty commit (the edit went back to the parent's text).
+          const parent = await this.gitRaw(['rev-parse', '--verify', '-q', `${head}^`]);
+          if (parent.code === 0 && (await this.readAt(parent.stdout.toString().trim())) === cur) amend = false;
         }
       }
       await this.commitIndexed(opts, !head, amend);

@@ -9,11 +9,40 @@ import {
   type ExportRequest,
   type ExportResponse,
 } from '@qwrite/core';
-import type { DocService } from './doc.js';
+import { patchYamlText, yamlParts, type DocService } from './doc.js';
 import type { ReviewService } from './review.js';
-import { HttpError, run } from './util.js';
+import { HttpError, Mutex, run } from './util.js';
 
-const PROSE_KINDS = new Set(['paragraph', 'heading', 'list', 'blockquote']);
+const PROSE_KINDS = new Set(['paragraph', 'heading', 'list', 'blockquote', 'div']);
+
+/** True when [from, to) of a div block lies on a prose line: not a ::: fence line and not inside fenced code. */
+function proseInDiv(source: string, from: number, to: number): boolean {
+  let open: { ch: string; len: number } | null = null;
+  let pos = 0;
+  const lo = from;
+  const hi = Math.max(from, to - 1);
+  let seen = 0;
+  for (const line of source.split('\n')) {
+    const end = pos + line.length;
+    let bad = false;
+    if (open) {
+      const m = /^[ \t>]*(`+|~+)[ \t]*$/.exec(line);
+      if (m && m[1][0] === open.ch && m[1].length >= open.len) open = null;
+      bad = true;
+    } else {
+      const m = /^[ \t>]*(`{3,}|~{3,})/.exec(line);
+      if (m) {
+        open = { ch: m[1][0], len: m[1].length };
+        bad = true;
+      } else if (/^[ \t]*:{3,}/.test(line)) bad = true;
+    }
+    if (bad && lo <= end && hi >= pos) return false;
+    if (lo <= end && hi >= pos) seen++;
+    pos = end + 1;
+    if (pos > hi) break;
+  }
+  return seen === 1;
+}
 
 function attr(s: string): string {
   return s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, ' ');
@@ -139,35 +168,64 @@ export class ExportService {
     return stripComments(text);
   }
 
-  async export(req: ExportRequest): Promise<ExportResponse> {
-    if (!['pdf', 'docx', 'html'].includes(req.format)) throw new HttpError(400, 'format must be pdf, docx or html');
+  /** Exports and render checks run one at a time: they share temp names and Quarto's working files. */
+  private lock = new Mutex();
+
+  /**
+   * Adjust the front matter of the export copy for the chosen format. Typst (PDF) and others refuse to
+   * resolve `@sec-` cross-references to headings that are not numbered, so when the document uses them and
+   * does not set `number-sections` itself (top level or in the chosen format), the copy gets
+   * `number-sections: true`. The user's document is never touched.
+   */
+  adjustForExport(source: string, meta: Record<string, unknown>, formatKey: string): { source: string; notes: string[] } {
+    const notes: string[] = [];
+    const fmt = meta.format && typeof meta.format === 'object' ? (meta.format as Record<string, unknown>)[formatKey] : undefined;
+    const own = fmt && typeof fmt === 'object' && 'number-sections' in (fmt as object);
+    if (/@sec-[A-Za-z0-9_-]+/.test(source) && !('number-sections' in meta) && !own) {
+      const y = yamlParts(source);
+      if (y) source = y.open + patchYamlText(y.inner, { 'number-sections': true }, []) + y.close + y.rest;
+      else source = `---
+number-sections: true
+---
+
+${source}`;
+      notes.push('qwrite: the document has @sec- cross-references but does not set number-sections; added "number-sections: true" to the temporary export copy only (your document is unchanged).');
+    }
+    return { source, notes };
+  }
+
+  export(req: ExportRequest): Promise<ExportResponse> {
+    return this.lock.run(() => this.exportNow(req));
+  }
+
+  private async exportNow(req: ExportRequest): Promise<ExportResponse> {
+    if (!req || !['pdf', 'docx', 'html'].includes(req.format)) throw new HttpError(400, 'format must be pdf, docx or html');
     const meta = await this.doc.getMeta();
     const ext = req.format;
-    const source = await this.sourceFor(req);
+    const raw = await this.sourceFor(req);
     const tmp = path.join(this.doc.dir, `.${this.stem()}.qwrite-export.qmd`);
     const outName = `${this.stem()}.${ext}`;
     const outPath = path.join(this.doc.dir, outName);
     const args = ['render', path.basename(tmp)];
+    let formatKey: string = ext;
     if (ext === 'pdf') {
       const fmt = meta.format;
       const keys = typeof fmt === 'string' ? [fmt] : fmt && typeof fmt === 'object' ? Object.keys(fmt) : [];
       const own = keys.find((k) => k === 'pdf' || k.startsWith('pdf') || k === 'typst' || k.startsWith('typst'));
-      args.push('--to', own ?? 'typst');
+      formatKey = own ?? 'typst';
+      args.push('--to', formatKey);
     } else {
       args.push('--to', ext);
       if (ext === 'html') args.push('-M', 'embed-resources:true');
     }
     args.push('--output', outName);
-    await fs.writeFile(tmp, source, 'utf8');
+    const { source, notes } = this.adjustForExport(raw, meta, formatKey);
     let res: { code: number; log: string };
     try {
+      await fs.writeFile(tmp, source, 'utf8');
       res = await this.quarto(args);
     } finally {
-      await fs.rm(tmp, { force: true });
-      const prefix = `.${this.stem()}.qwrite-export`;
-      for (const f of await fs.readdir(this.doc.dir)) {
-        if (f.startsWith(prefix)) await fs.rm(path.join(this.doc.dir, f), { recursive: true, force: true });
-      }
+      await this.cleanup(`.${this.stem()}.qwrite-export`);
     }
     let ok = res.code === 0;
     if (ok) {
@@ -177,25 +235,38 @@ export class ExportService {
         ok = false;
       }
     }
-    return ok
-      ? { ok: true, outputPath: outPath, url: `/exports/${encodeURIComponent(outName)}`, log: res.log }
-      : { ok: false, log: res.log };
+    const log = [...notes, res.log].filter(Boolean).join('\n');
+    return ok ? { ok: true, outputPath: outPath, url: `/exports/${encodeURIComponent(outName)}`, log } : { ok: false, log };
+  }
+
+  /** Remove every temp file or folder in the document folder that starts with `prefix`. */
+  private async cleanup(prefix: string): Promise<void> {
+    let names: string[] = [];
+    try {
+      names = await fs.readdir(this.doc.dir);
+    } catch {
+      return;
+    }
+    for (const f of names) {
+      if (f.startsWith(prefix)) await fs.rm(path.join(this.doc.dir, f), { recursive: true, force: true }).catch(() => {});
+    }
   }
 
   /** Render to HTML in a temp dir and report problems. */
-  async checkRender(): Promise<{ ok: boolean; errors: string[]; warnings: string[]; log: string }> {
-    const text = stripComments(await this.doc.currentText());
-    const tmp = path.join(this.doc.dir, `.${this.stem()}.qwrite-check.qmd`);
-    const outDir = await fs.mkdtemp(path.join(os.tmpdir(), 'qwrite-check-'));
-    await fs.writeFile(tmp, text, 'utf8');
-    try {
-      const r = await this.quarto(['render', path.basename(tmp), '--to', 'html', '--output-dir', outDir]);
-      const { errors, warnings } = parseRenderLog(r.log);
-      return { ok: r.code === 0 && errors.length === 0, errors, warnings, log: r.log };
-    } finally {
-      await fs.rm(tmp, { force: true });
-      await fs.rm(path.join(this.doc.dir, `.${this.stem()}.qwrite-check_files`), { recursive: true, force: true });
-      await fs.rm(outDir, { recursive: true, force: true });
-    }
+  checkRender(): Promise<{ ok: boolean; errors: string[]; warnings: string[]; log: string }> {
+    return this.lock.run(async () => {
+      const text = stripComments(await this.doc.currentText());
+      const tmp = path.join(this.doc.dir, `.${this.stem()}.qwrite-check.qmd`);
+      const outDir = await fs.mkdtemp(path.join(os.tmpdir(), 'qwrite-check-'));
+      try {
+        await fs.writeFile(tmp, text, 'utf8');
+        const r = await this.quarto(['render', path.basename(tmp), '--to', 'html', '--output-dir', outDir]);
+        const { errors, warnings } = parseRenderLog(r.log);
+        return { ok: r.code === 0 && errors.length === 0, errors, warnings, log: r.log };
+      } finally {
+        await this.cleanup(`.${this.stem()}.qwrite-check`);
+        await fs.rm(outDir, { recursive: true, force: true }).catch(() => {});
+      }
+    });
   }
 }

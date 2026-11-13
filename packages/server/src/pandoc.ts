@@ -1,4 +1,5 @@
 import type { PandocBlock } from '@qwrite/core';
+import { protectChunks, restoreChunks } from './chunks.js';
 import { HttpError, Queue, normalizeEol, run } from './util.js';
 
 export interface PandocDoc {
@@ -50,7 +51,7 @@ export class PandocService {
   }
 
   async parseDoc(markdown: string): Promise<PandocDoc> {
-    const out = await this.exec(['-f', 'markdown-smart', '-t', 'json'], markdown);
+    const out = await this.exec(['-f', 'markdown-smart', '-t', 'json'], protectChunks(markdown));
     const doc = JSON.parse(out) as PandocDoc;
     this.apiVersion = doc['pandoc-api-version'];
     return doc;
@@ -64,6 +65,6 @@ export class PandocService {
     if (blocks.length === 0) return '';
     await this.detect();
     const doc = { 'pandoc-api-version': this.apiVersion, meta: {}, blocks };
-    return this.exec(['-f', 'json', '-t', 'markdown-smart', '--wrap=preserve'], JSON.stringify(doc));
+    return restoreChunks(await this.exec(['-f', 'json', '-t', 'markdown-smart', '--wrap=preserve'], JSON.stringify(doc)));
   }
 }

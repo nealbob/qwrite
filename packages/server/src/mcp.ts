@@ -374,7 +374,12 @@ export function createMcpServer(ctx: AppContext): McpServer {
   server.registerTool(
     'search_references',
     { description: 'Search Crossref for works matching a query. Each result includes ready-to-add BibTeX (pass it to add_reference).', inputSchema: { query: z.string().min(1) } },
-    ({ query }) => guarded(async () => json((await ctx.bib.search(query)).results)),
+    ({ query }) =>
+      guarded(async () => {
+        const r = await ctx.bib.search(query);
+        if (r.error) throw new Error(r.error);
+        return json(r.results);
+      }),
   );
 
   return server;

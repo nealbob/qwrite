@@ -39,7 +39,9 @@ async function main() {
     await runStdioForwarder(o.port);
     return;
   }
-  const file = path.resolve(o.positional[0]);
+  // `npm run dev -w` runs with the package folder as cwd: resolve relative paths against where npm was invoked.
+  const fromNpm = process.env.npm_lifecycle_event === 'dev' || process.env.npm_lifecycle_event === 'start';
+  const file = path.resolve(fromNpm && process.env.INIT_CWD ? process.env.INIT_CWD : process.cwd(), o.positional[0]);
   const qw = await createQwriteApp(file);
   const port = await qw.listen(o.port, { tryNext: o.portGiven ? 0 : 20 });
   const url = `http://127.0.0.1:${port}/`;
