@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { AuthorKind, Version } from '@qwrite/core';
+import { stripCommentsWithMap, type AuthorKind, type Version } from '@qwrite/core';
 import { HttpError, Mutex, normalizeEol, run, slugify, type RunResult } from './util.js';
 
 export interface Identity {
@@ -198,11 +198,13 @@ export class GitService {
     const msg = await this.git(['log', '-1', '--format=%B', sha]);
     const m = /^Qwrite-Head:\s*([0-9a-f]{7,40})\s*$/m.exec(msg);
     const text = await this.git(['cat-file', 'blob', `${sha}:${this.relPath}`]);
-    return { sha, head: m ? m[1] : null, text: normalizeEol(text) };
+    // Baselines hold prose only; ones written before that rule may still contain comment markup.
+    return { sha, head: m ? m[1] : null, text: stripCommentsWithMap(normalizeEol(text)).text };
   }
 
   /** Write a synthetic baseline commit with git plumbing; the ref now points at it. */
   async writeBaseline(text: string, head: string | null): Promise<string> {
+    text = stripCommentsWithMap(text).text; // the baseline never holds comment markup
     const env = this.identityEnv({ name: 'Qwrite', email: 'qwrite@qwrite.local' });
     const blob = (await this.git(['hash-object', '-w', '--no-filters', '--stdin'], { input: text })).trim();
     const parts = this.relPath.split('/');

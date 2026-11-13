@@ -380,3 +380,72 @@ export function stripComments(text: string): string {
   }
   return out + text.slice(pos);
 }
+
+// --- stripping with an offset map ------------------------------------------
+
+interface Piece {
+  /** Start and end offsets in the stripped text. */
+  s: number;
+  e: number;
+  /** Offset of the piece start in the original text. */
+  o: number;
+}
+
+/**
+ * Like stripComments (all comment markup removed, anchor text kept, nested
+ * markup inside an anchor removed too), but also returns a map from offsets
+ * in the stripped text back to the original text.
+ *
+ * `toOriginal(offset, bias)` is exact for every offset that falls inside
+ * prose or inside an anchor. At a boundary where markup was removed the
+ * stripped offset has several original positions (before `{==`, inside the
+ * anchor, after the closing `==}` and the entries): `bias: 'start'` (default)
+ * picks the LAST of them, i.e. just after markup that precedes the offset,
+ * for use as the start of a range; `bias: 'end'` picks the FIRST, i.e. just
+ * before markup that follows, for use as the end of a range. Mapping a
+ * range [s, e) as [toOriginal(s,'start'), toOriginal(e,'end')) therefore never
+ * swallows markup adjacent to the range, while a range wholly inside an
+ * anchor stays inside the `{==...==}`. Offsets are clamped to the text.
+ */
+export function stripCommentsWithMap(text: string): {
+  text: string;
+  toOriginal(offset: number, bias?: 'start' | 'end'): number;
+} {
+  const pieces: Piece[] = [];
+  let out = '';
+  const walk = (src: string, base: number): void => {
+    let pos = 0;
+    const plain = (from: number, to: number) => {
+      pieces.push({ s: out.length, e: out.length + (to - from), o: base + from });
+      out += src.slice(from, to);
+    };
+    for (const t of parseComments(src)) {
+      plain(pos, t.start);
+      if (t.anchor !== '') walk(t.anchor, base + t.start + 3);
+      pos = t.end;
+    }
+    plain(pos, src.length);
+  };
+  walk(text, 0);
+  const total = out.length;
+  const toOriginal = (offset: number, bias: 'start' | 'end' = 'start'): number => {
+    const x = Math.max(0, Math.min(total, offset));
+    let lo = 0;
+    let hi = pieces.length - 1;
+    let first = pieces.length;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (pieces[mid].e >= x) {
+        first = mid;
+        hi = mid - 1;
+      } else lo = mid + 1;
+    }
+    let best = -1;
+    for (let k = first; k < pieces.length && pieces[k].s <= x; k++) {
+      const c = pieces[k].o + (x - pieces[k].s);
+      if (best < 0 || (bias === 'start' ? c > best : c < best)) best = c;
+    }
+    return best < 0 ? text.length : best;
+  };
+  return { text: out, toOriginal };
+}

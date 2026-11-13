@@ -168,6 +168,19 @@ then saves any pending edits (which merges) and reloads.
   current content: nothing pending).
 - **Pending changes** = `computeChanges([baseline, ...each commit of the file
   after Qwrite-Head, working tree])`.
+- **Comments are not changes.** `computeChanges` runs on comment-stripped text
+  (anchor kept, all CriticMarkup removed) for every version, and the baseline
+  is stored stripped (old baselines are stripped on read). Offsets are then
+  translated with core's `stripCommentsWithMap(text).toOriginal(offset, bias)`:
+  `curStart/curEnd` index the real file text (comments included), `baseStart/baseEnd`
+  and `baseText` the stripped baseline. A range maps start with `'start'` and end
+  with `'end'`, so it never swallows adjacent markup and an edit inside an anchor
+  stays inside `{==...==}`. Authorship ranges tile the real text; a thread's
+  closing markup and entries belong to its anchor's range, a point comment to the
+  text before it. Reject splices the real text (reverse document order for
+  reject all) so comments survive; a thread wholly inside a rejected range
+  becomes a point comment after the restored text, and a thread cut by the range
+  keeps the part of its anchor that stays.
 - **Accept** a change: new baseline text = `acceptChange(...)`; write a new
   synthetic baseline commit (parent = old baseline). The working file does not
   change.

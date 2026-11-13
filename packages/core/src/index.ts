@@ -16,6 +16,7 @@ export {
   replyComment,
   resolveComment,
   stripComments,
+  stripCommentsWithMap,
   formatThread,
   newCommentId,
 } from './comments.js';
