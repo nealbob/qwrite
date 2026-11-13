@@ -39,7 +39,7 @@ export interface AppState {
   missingKeys: string[];
   bibliographyHtml: string;
   derived: Derived;
-  toast: { id: number; text: string } | null;
+  toast: { id: number; text: string; action?: { label: string; run: () => void } } | null;
   popover: PopoverTarget | null;
   suggest: SuggestState;
   /** Open modal dialog, if any. */

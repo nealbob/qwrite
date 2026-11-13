@@ -5,7 +5,7 @@ import { FrontMatterForm } from './FrontMatterForm';
 
 export interface SidePanelTab {
   id: string;
-  title: string;
+  title: React.ReactNode;
   render: () => React.ReactNode;
 }
 

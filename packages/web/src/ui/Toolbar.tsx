@@ -5,6 +5,7 @@ import type { ExportFormat } from '@qwrite/core/types';
 import { api } from '../api';
 import { useAppState, useController } from './context';
 import { CALLOUT_TYPES } from '../editor/nodeviews/BlockViews';
+import { ReviewToolbar } from '../review/ui';
 
 function Menu({ label, title, children }: { label: React.ReactNode; title?: string; children: (close: () => void) => React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -260,6 +261,7 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
           </div>
         </>
       )}
+      <ReviewToolbar />
       <div className="qw-tb-spacer" />
       <div className="qw-tb-group">
         <div className="qw-mode-toggle" role="group" aria-label="Editing mode">

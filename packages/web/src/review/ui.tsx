@@ -1,0 +1,598 @@
+/**
+ * Review UI: Changes and Comments tabs, the change card over the page, the
+ * comment composer and floating Comment button, the view switch, the status
+ * bar, and keyboard shortcuts.
+ */
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Editor } from '@tiptap/core';
+import type { Change, CommentThread } from '@qwrite/core/types';
+import { diffTokens, tokenize } from '@qwrite/core';
+import { useStore } from '../state/store';
+import { useAppState, useController } from '../ui/context';
+import type { SidePanelTab } from '../ui/SidePanel';
+import { cleanMarkdown } from './plan';
+import { isAiHandle } from './comments';
+import { rationale, relTime, threadForAi, threadIsAi, waitingForAi, type ReviewState, type ReviewView } from './review';
+
+export function useReview<S>(select: (s: ReviewState) => S): S {
+  return useStore(useController().review.store, select);
+}
+
+function AuthorChip({ name, ai }: { name: string; ai: boolean }) {
+  return <span className={`qw-author-chip qw-by-${ai ? 'ai' : 'human'}`}>{name || (ai ? 'AI' : 'You')}</span>;
+}
+
+const KIND_LABEL: Record<Change['kind'], string> = { insert: 'Inserted', delete: 'Deleted', replace: 'Replaced' };
+
+function words(s: string, n: number, fromEnd: boolean): string {
+  const w = s.replace(/\s+/g, ' ').split(' ');
+  if (w.length <= n) return s.replace(/\s+/g, ' ');
+  return fromEnd ? '…' + w.slice(-n).join(' ') : w.slice(0, n).join(' ') + '…';
+}
+
+/** Deleted -> inserted with word-level emphasis, plus a little context. */
+export function ChangeSnippet({ c, text }: { c: Change; text: string }) {
+  const before = cleanMarkdown(
+    text
+      .slice(Math.max(0, c.curStart - 80), c.curStart)
+      .split(/\n[ \t]*\n/)
+      .pop()!
+      .replace(/^[\s\S]*<<\}/, '')
+      .replace(/\{>>[\s\S]*$/, ''),
+  );
+  const after = cleanMarkdown(
+    text
+      .slice(c.curEnd, c.curEnd + 80)
+      .split(/\n[ \t]*\n/)[0]
+      .replace(/\{>>[\s\S]*$/, '')
+      .replace(/^[\s\S]*<<\}/, ''),
+  );
+  const parts = useMemo(() => {
+    const del = cleanMarkdown(c.deleted);
+    const ins = cleanMarkdown(c.inserted);
+    if (c.kind !== 'replace') return [{ op: c.kind === 'insert' ? 'ins' : 'del', text: c.kind === 'insert' ? ins : del }];
+    return diffTokens(tokenize(del), tokenize(ins)).map((r) => ({ op: r.op, text: r.tokens.join('') }));
+  }, [c]);
+  const long = c.deleted.length + c.inserted.length > 400;
+  return (
+    <div className={`qw-snippet${long ? ' is-long' : ''}`}>
+      <span className="qw-ctx">{words(before, 5, true)}</span>
+      {parts.map((p, i) =>
+        p.op === 'same' ? (
+          <span key={i}>{p.text}</span>
+        ) : p.op === 'del' ? (
+          <del key={i} className={`qw-by-${c.authorKind}`}>
+            {p.text || '¶'}
+          </del>
+        ) : (
+          <ins key={i} className={`qw-by-${c.authorKind}`}>
+            {p.text || '¶'}
+          </ins>
+        ),
+      )}
+      <span className="qw-ctx">{words(after, 5, false)}</span>
+    </div>
+  );
+}
+
+function ChangeActions({ id, compact }: { id: string; compact?: boolean }) {
+  const c = useController();
+  const busy = useReview((s) => s.busy);
+  return (
+    <div className="qw-change-actions">
+      <button className="qw-btn qw-btn-sm qw-btn-accept" disabled={busy} onClick={(e) => (e.stopPropagation(), void c.review.accept(id))}>
+        ✓ Accept
+      </button>
+      <button className="qw-btn qw-btn-sm" disabled={busy} onClick={(e) => (e.stopPropagation(), void c.review.reject(id))}>
+        ✕ Reject{compact ? '' : ''}
+      </button>
+    </div>
+  );
+}
+
+function ChangeCard({ ch, text }: { ch: Change; text: string }) {
+  const c = useController();
+  const active = useReview((s) => s.activeChange === ch.id);
+  const hidden = useReview((s) => s.hidden[ch.id]);
+  const ref = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (active) ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [active]);
+  const why = rationale(ch);
+  return (
+    <li ref={ref} className={`qw-card qw-change-card${active ? ' is-active' : ''}`} onClick={() => c.review.focusChange(ch.id)}>
+      <div className="qw-card-head">
+        <span className="qw-card-kind">{KIND_LABEL[ch.kind]}</span>
+        <AuthorChip name={ch.author} ai={ch.authorKind === 'ai'} />
+        <span className="qw-card-time" title={ch.date}>
+          {relTime(ch.date)}
+        </span>
+      </div>
+      <ChangeSnippet c={ch} text={text} />
+      {why && <div className="qw-rationale">{why}</div>}
+      {hidden && <div className="qw-muted qw-small">{hidden}</div>}
+      <ChangeActions id={ch.id} />
+    </li>
+  );
+}
+
+export function ChangesTab() {
+  const c = useController();
+  const changes = useReview((s) => s.changes);
+  const filter = useReview((s) => s.filter);
+  const confirm = useReview((s) => s.confirm);
+  const busy = useReview((s) => s.busy);
+  const text = useAppState((s) => s.payload?.text ?? '');
+  const list = filter === 'all' ? changes : changes.filter((x) => x.authorKind === filter);
+  const set = (p: Partial<ReviewState>) => c.review.store.set(p);
+  return (
+    <div className="qw-review-tab">
+      <div className="qw-review-bar">
+        <div className="qw-seg" role="group" aria-label="Filter by author">
+          {(
+            [
+              ['all', 'All'],
+              ['human', 'Mine'],
+              ['ai', 'AI'],
+            ] as const
+          ).map(([k, l]) => (
+            <button key={k} className={filter === k ? 'is-active' : ''} onClick={() => set({ filter: k })}>
+              {l}
+            </button>
+          ))}
+        </div>
+        <div className="qw-nav">
+          <button className="qw-btn qw-btn-sm" title="Previous change (Alt+[)" disabled={!list.length} onClick={() => c.review.step(-1)}>
+            ↑
+          </button>
+          <button className="qw-btn qw-btn-sm" title="Next change (Alt+])" disabled={!list.length} onClick={() => c.review.step(1)}>
+            ↓
+          </button>
+        </div>
+      </div>
+      {changes.length > 0 && (
+        <div className="qw-review-bar">
+          {confirm ? (
+            <div className="qw-confirm">
+              <span>
+                {confirm === 'accept-all' ? 'Accept' : 'Reject'} all {changes.length} change{changes.length > 1 ? 's' : ''}?
+              </span>
+              <button
+                className="qw-btn qw-btn-sm qw-btn-primary"
+                disabled={busy}
+                onClick={() => void (confirm === 'accept-all' ? c.review.acceptAll() : c.review.rejectAll())}
+              >
+                Yes
+              </button>
+              <button className="qw-btn qw-btn-sm" onClick={() => set({ confirm: null })}>
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <>
+              <button className="qw-btn qw-btn-sm" disabled={busy} onClick={() => set({ confirm: 'accept-all' })}>
+                Accept all
+              </button>
+              <button className="qw-btn qw-btn-sm" disabled={busy} onClick={() => set({ confirm: 'reject-all' })}>
+                Reject all
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {!list.length && <p className="qw-muted">{changes.length ? 'No changes by this author.' : 'No pending changes. Everything has been reviewed.'}</p>}
+      <ul className="qw-cards">
+        {list.map((ch) => (
+          <ChangeCard key={ch.id} ch={ch} text={text} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ comments
+
+function Entry({ e, first }: { e: CommentThread['entries'][number]; first: boolean }) {
+  const ai = isAiHandle(e.author);
+  return (
+    <div className={`qw-entry${first ? ' is-first' : ''}`}>
+      <div className="qw-entry-head">
+        <AuthorChip name={e.author} ai={ai} />
+        {first && e.to && <span className="qw-muted qw-small">to @{e.to}</span>}
+        <span className="qw-card-time" title={e.date}>
+          {relTime(e.date)}
+        </span>
+      </div>
+      <div className="qw-entry-body">{e.body}</div>
+    </div>
+  );
+}
+
+function ThreadCard({ t, pending }: { t: CommentThread; pending: boolean }) {
+  const c = useController();
+  const active = useAppState((s) => s.activeThread === t.id);
+  const unread = useReview((s) => !!s.unread[t.id]);
+  const busy = useReview((s) => s.busy);
+  const [reply, setReply] = useState('');
+  const ref = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (active) ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [active]);
+  const anchor = t.anchor ? cleanMarkdown(t.anchor) : '';
+  const forAi = threadForAi(t);
+  const byAi = threadIsAi(t);
+  const waiting = waitingForAi(t);
+  const send = async () => {
+    const body = reply.trim();
+    if (!body) return;
+    await c.review.reply(t.id, body);
+    setReply('');
+  };
+  return (
+    <li
+      ref={ref}
+      className={`qw-card qw-thread-card qw-by-${byAi ? 'ai' : 'human'}${active ? ' is-active' : ''}`}
+      onClick={() => c.review.activateThread(t.id)}
+    >
+      <div className="qw-card-head">
+        {unread && <span className="qw-unread" title="New reply" />}
+        <span className="qw-anchor-snippet">{anchor ? `“${words(anchor, 12, false)}”` : <em>Point comment</em>}</span>
+        {forAi && <span className="qw-badge qw-badge-ai">for AI</span>}
+        {byAi && <span className="qw-badge qw-badge-ai">AI</span>}
+      </div>
+      {t.entries.map((e, i) => (
+        <Entry key={i} e={e} first={i === 0} />
+      ))}
+      {waiting && <div className="qw-waiting">Waiting for AI…</div>}
+      {pending ? (
+        <div className="qw-muted qw-small">Saving…</div>
+      ) : (
+        active && (
+          <div className="qw-reply" onClick={(e) => e.stopPropagation()}>
+            <textarea
+              className="qw-input"
+              rows={2}
+              placeholder="Reply…"
+              value={reply}
+              onChange={(e) => setReply(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void send();
+              }}
+            />
+            <div className="qw-row">
+              <button className="qw-btn qw-btn-sm qw-btn-primary" disabled={busy || !reply.trim()} onClick={() => void send()}>
+                Reply
+              </button>
+              <div className="qw-tb-spacer" />
+              <button className="qw-btn qw-btn-sm" disabled={busy} onClick={() => void c.review.resolve(t.id)}>
+                Resolve
+              </button>
+            </div>
+          </div>
+        )
+      )}
+    </li>
+  );
+}
+
+export function CommentsTab() {
+  const c = useController();
+  useAppState((s) => s.threads);
+  useAppState((s) => s.derived);
+  useReview((s) => s.pendingTick);
+  useReview((s) => s.unread);
+  const rows = c.review.orderedThreads();
+  return (
+    <div className="qw-review-tab">
+      <div className="qw-review-bar">
+        <button className="qw-btn qw-btn-sm" onMouseDown={(e) => e.preventDefault()} onClick={() => c.review.openComposer()} title="Comment on the selection (Ctrl+Alt+M)">
+          + New comment
+        </button>
+      </div>
+      {!rows.length && <p className="qw-muted">No open comments. Select text and press Ctrl+Alt+M to add one.</p>}
+      <ul className="qw-cards">
+        {rows.map((r) => (
+          <ThreadCard key={r.thread.id} t={r.thread} pending={r.pending} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Count({ n, ai }: { n: number; ai?: boolean }) {
+  if (!n) return null;
+  return <span className={`qw-count${ai ? ' qw-count-ai' : ''}`}>{n}</span>;
+}
+
+function ChangesTitle() {
+  const n = useReview((s) => s.changes.length);
+  return (
+    <>
+      Changes
+      <Count n={n} />
+    </>
+  );
+}
+
+function CommentsTitle() {
+  const n = useAppState((s) => Object.keys(s.threads).length);
+  const unread = useReview((s) => Object.keys(s.unread).length);
+  return (
+    <>
+      Comments
+      <Count n={n} ai={unread > 0} />
+    </>
+  );
+}
+
+export const reviewTabs: SidePanelTab[] = [
+  { id: 'changes', title: <ChangesTitle />, render: () => <ChangesTab /> },
+  { id: 'comments', title: <CommentsTitle />, render: () => <CommentsTab /> },
+];
+
+// ------------------------------------------------------------------ over the page
+
+function ChangePopover() {
+  const c = useController();
+  const hover = useReview((s) => s.hover);
+  const change = useReview((s) => (s.hover ? s.changes.find((x) => x.id === s.hover!.id) : undefined));
+  const text = useAppState((s) => s.payload?.text ?? '');
+  const mode = useAppState((s) => s.mode);
+  if (!hover || !change || mode !== 'visual') return null;
+  const why = rationale(change);
+  const left = Math.max(8, Math.min(hover.rect.left, window.innerWidth - 340));
+  const below = hover.rect.bottom + 230 < window.innerHeight;
+  const style = below ? { left, top: hover.rect.bottom + 6 } : { left, bottom: window.innerHeight - hover.rect.top + 6 };
+  return (
+    <div
+      className="qw-popover qw-change-pop"
+      style={style}
+      onMouseLeave={() => {
+        if (!c.review.store.get().hover?.pinned) c.review.store.set({ hover: null });
+      }}
+    >
+      <div className="qw-card-head">
+        <span className="qw-card-kind">{KIND_LABEL[change.kind]}</span>
+        <AuthorChip name={change.author} ai={change.authorKind === 'ai'} />
+        <span className="qw-card-time" title={change.date}>
+          {relTime(change.date)}
+        </span>
+        <div className="qw-tb-spacer" />
+        <button className="qw-icon-btn qw-icon-sm" aria-label="Close" onClick={() => c.review.store.set({ hover: null })}>
+          ×
+        </button>
+      </div>
+      <ChangeSnippet c={change} text={text} />
+      {why && <div className="qw-rationale">{why}</div>}
+      <ChangeActions id={change.id} compact />
+    </div>
+  );
+}
+
+function CommentComposer() {
+  const c = useController();
+  const comp = useReview((s) => s.composer);
+  const [body, setBody] = useState('');
+  const [toAi, setToAi] = useState(false);
+  useEffect(() => {
+    if (comp) setBody('');
+  }, [comp]);
+  if (!comp) return null;
+  const post = async () => {
+    if (await c.review.addComment(body, toAi)) setBody('');
+  };
+  const left = Math.max(8, Math.min(comp.rect.left - 20, window.innerWidth - 340));
+  const top = Math.min(comp.rect.bottom + 8, window.innerHeight - 200);
+  return (
+    <div className="qw-popover qw-composer" style={{ left, top }}>
+      <div className="qw-pop-title">{comp.point ? 'Comment here' : 'Comment on selection'}</div>
+      <textarea
+        className="qw-input"
+        rows={3}
+        autoFocus
+        value={body}
+        placeholder={toAi ? 'Ask the AI…' : 'Write a comment…'}
+        onChange={(e) => setBody(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void post();
+          if (e.key === 'Escape') c.review.closeComposer();
+        }}
+      />
+      <div className="qw-row">
+        <label className="qw-check">
+          <input type="checkbox" checked={toAi} onChange={(e) => setToAi(e.target.checked)} /> Ask AI
+        </label>
+        <div className="qw-tb-spacer" />
+        <button className="qw-btn qw-btn-sm" onClick={() => c.review.closeComposer()}>
+          Cancel
+        </button>
+        <button className="qw-btn qw-btn-sm qw-btn-primary" disabled={!body.trim()} onClick={() => void post()}>
+          Comment
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** A small "Comment" button near a non-empty text selection. */
+function SelectionCommentButton({ editor }: { editor: Editor | null }) {
+  const c = useController();
+  const composer = useReview((s) => !!s.composer);
+  const mode = useAppState((s) => s.mode);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  useEffect(() => {
+    if (!editor) return;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const update = () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        const { from, to, empty, $from } = editor.state.selection;
+        if (empty || !editor.view.hasFocus() || !$from.parent.isTextblock || !editor.state.doc.textBetween(from, to).trim()) return setPos(null);
+        const end = editor.view.coordsAtPos(to);
+        const page = editor.view.dom.getBoundingClientRect();
+        setPos({ left: page.right + 12, top: end.top - 4 });
+      }, 120);
+    };
+    const hide = () => setTimeout(() => !editor.view.hasFocus() && setPos(null), 150);
+    editor.on('selectionUpdate', update);
+    editor.on('blur', hide);
+    const desk = editor.view.dom.closest('.qw-desk');
+    const onScroll = () => setPos(null);
+    desk?.addEventListener('scroll', onScroll);
+    return () => {
+      editor.off('selectionUpdate', update);
+      editor.off('blur', hide);
+      desk?.removeEventListener('scroll', onScroll);
+      clearTimeout(t);
+    };
+  }, [editor]);
+  if (!pos || composer || mode !== 'visual') return null;
+  return (
+    <button
+      className="qw-sel-comment"
+      style={{ left: pos.left, top: pos.top }}
+      title="Comment (Ctrl+Alt+M)"
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => {
+        setPos(null);
+        c.review.openComposer();
+      }}
+    >
+      Comment
+    </button>
+  );
+}
+
+/** Active change/thread highlighting and the flash animation, as dynamic CSS. */
+function ReviewStyles() {
+  const active = useReview((s) => s.activeChange);
+  const thread = useAppState((s) => s.activeThread);
+  const flash = useReview((s) => s.flash);
+  const esc = (s: string) => s.replace(/["\\]/g, '\\$&');
+  let css = '';
+  if (active) css += `.qw-doc [data-change="${esc(active)}"]{outline:2px solid rgba(60,90,140,.45);outline-offset:1px;border-radius:2px}`;
+  if (thread) css += `.qw-doc .qw-comment[data-cid="${esc(thread)}"]{background:#f7dd77}.qw-doc .qw-comment-point[data-cid="${esc(thread)}"]{background:#c9a21c}`;
+  if (flash) {
+    const sel = flash.kind === 'change' ? `[data-change="${esc(flash.id)}"]` : `[data-cid="${esc(flash.id)}"]`;
+    const anim = `qw-flash-${flash.n % 2}`;
+    css += `.qw-doc ${sel}{animation:${anim} 1.2s ease-out 1}`;
+  }
+  return <style>{css}</style>;
+}
+
+export function ReviewOverlays({ editor }: { editor: Editor | null }) {
+  const c = useController();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === ']' || e.key === '[' || e.code === 'BracketRight' || e.code === 'BracketLeft')) {
+        e.preventDefault();
+        c.review.step(e.key === ']' || e.code === 'BracketRight' ? 1 : -1);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [c]);
+  return (
+    <>
+      <ReviewStyles />
+      <ChangePopover />
+      <CommentComposer />
+      <SelectionCommentButton editor={editor} />
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ toolbar + status bar
+
+export function ReviewToolbar() {
+  const c = useController();
+  const view = useReview((s) => s.view);
+  const mode = useAppState((s) => s.mode);
+  const views: Array<[ReviewView, string, string]> = [
+    ['markup', 'All markup', 'Show tracked changes in the page'],
+    ['none', 'No markup', 'Hide tracked changes'],
+    ['authorship', 'Authorship', 'Tint text by who wrote it'],
+  ];
+  return (
+    <div className="qw-tb-group">
+      <button
+        className="qw-tb-btn"
+        title="New comment (Ctrl+Alt+M)"
+        disabled={mode !== 'visual'}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => c.review.openComposer()}
+      >
+        Comment
+      </button>
+      <select className="qw-style-select qw-view-select" value={view} title="Review view" onChange={(e) => c.review.setView(e.target.value as ReviewView)}>
+        {views.map(([v, l, t]) => (
+          <option key={v} value={v} title={t}>
+            {l}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+function wordCount(editor: Editor): number {
+  const t = editor.state.doc.textBetween(0, editor.state.doc.content.size, ' ', ' ');
+  const m = t.match(/[\p{L}\p{N}][\p{L}\p{N}'’\-]*/gu);
+  return m ? m.length : 0;
+}
+
+export function StatusBar({ editor }: { editor: Editor | null }) {
+  const c = useController();
+  const [words, setWords] = useState(0);
+  const changes = useReview((s) => s.changes);
+  const view = useReview((s) => s.view);
+  const threads = useAppState((s) => s.threads);
+  const connected = useAppState((s) => s.connected);
+  const loaded = useAppState((s) => !!s.payload);
+  useEffect(() => {
+    if (!editor) return;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const run = () => {
+      clearTimeout(t);
+      t = setTimeout(() => setWords(wordCount(editor)), 400);
+    };
+    run();
+    editor.on('update', run);
+    editor.on('transaction', run);
+    return () => {
+      editor.off('update', run);
+      editor.off('transaction', run);
+      clearTimeout(t);
+    };
+  }, [editor]);
+  const mine = changes.filter((x) => x.authorKind === 'human').length;
+  const ai = changes.length - mine;
+  const list = Object.values(threads);
+  const waiting = list.filter(waitingForAi).length;
+  const go = (tab: string, filter?: ReviewState['filter']) => {
+    if (filter) c.review.store.set({ filter });
+    c.store.set({ sideTab: tab });
+  };
+  return (
+    <footer className="qw-status">
+      <span>{loaded ? `${words.toLocaleString()} words` : ''}</span>
+      <button className="qw-status-btn" onClick={() => go('changes', 'human')} title="Your pending changes">
+        <span className="qw-dot qw-by-human" /> {mine} mine
+      </button>
+      <button className="qw-status-btn" onClick={() => go('changes', 'ai')} title="Pending changes by the AI">
+        <span className="qw-dot qw-by-ai" /> {ai} AI
+      </button>
+      <button className="qw-status-btn" onClick={() => go('comments')}>
+        {list.length} open comment{list.length === 1 ? '' : 's'}
+        {waiting > 0 && ` · ${waiting} waiting for AI`}
+      </button>
+      {view === 'authorship' && (
+        <span className="qw-legend">
+          <span className="qw-auth qw-by-human">You</span> <span className="qw-auth qw-by-ai">AI</span>
+        </span>
+      )}
+      <div className="qw-tb-spacer" />
+      <span className={connected ? 'qw-conn' : 'qw-conn is-off'}>{connected ? '● Connected' : '○ Not connected'}</span>
+    </footer>
+  );
+}

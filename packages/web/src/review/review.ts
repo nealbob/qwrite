@@ -1,0 +1,492 @@
+/**
+ * ReviewController: tracked changes (derived by the server from git),
+ * comments, view mode and navigation. Owns its own small store; the editor
+ * decorations live in ./plugin.ts and read from here.
+ *
+ * Changes are fetched from GET /api/changes whenever the saved document
+ * version changes (every completed save or reload), on websocket
+ * `changes-updated`, and after accept/reject. They are only applied to the
+ * page while the editor shows exactly the saved file; otherwise the last
+ * decorations are kept, mapped through the user's edits, until the next save
+ * lands.
+ */
+import { TextSelection } from '@tiptap/pm/state';
+import type { Change, ChangesResponse, CommentThread, DocPayload, ServerEvent } from '@qwrite/core/types';
+import { api, ApiError } from '../api';
+import { Store } from '../state/store';
+import type { DocController } from '../editor/controller';
+import { addCommentTr, commentAnchors, commentMarkupRanges, isAiHandle, isCommentOnlyChange } from './comments';
+import { reviewKey, requestRecompute } from './plugin';
+
+export type ReviewView = 'markup' | 'none' | 'authorship';
+export type AuthorFilter = 'all' | 'human' | 'ai';
+
+export interface Composer {
+  rect: { left: number; top: number; bottom: number };
+  point: boolean;
+}
+
+export interface ReviewState {
+  changes: Change[];
+  /** The full response the decorations were planned from (validated against the payload). */
+  response: ChangesResponse | null;
+  /** Changes that cannot be shown in the page (front matter etc.), with a reason. */
+  hidden: Record<string, string>;
+  view: ReviewView;
+  filter: AuthorFilter;
+  activeChange: string | null;
+  /** Change card shown over the page (hover or click). */
+  hover: { id: string; rect: { left: number; top: number; bottom: number }; pinned: boolean } | null;
+  /** Thread ids that received an AI reply from outside and were not opened since. */
+  unread: Record<string, true>;
+  composer: Composer | null;
+  confirm: null | 'accept-all' | 'reject-all';
+  busy: boolean;
+  /** Bumped when pending (unsaved) threads change. */
+  pendingTick: number;
+  /** Bumped to restart the flash animation. */
+  flash: { id: string; kind: 'change' | 'thread'; n: number } | null;
+}
+
+const initial: ReviewState = {
+  changes: [],
+  response: null,
+  hidden: {},
+  view: 'markup',
+  filter: 'all',
+  activeChange: null,
+  hover: null,
+  unread: {},
+  composer: null,
+  confirm: null,
+  busy: false,
+  pendingTick: 0,
+  flash: null,
+};
+
+const GENERIC = /^(edit|edits|external edit|edit front matter|edit text|baseline|autosave|save|reply to c\d+|resolve c\d+|comment: .*|add comment.*)$/i;
+
+/** The rationale worth showing for a change, or '' for generic autosave messages. */
+export function rationale(c: Change): string {
+  const m = (c.message ?? '').trim();
+  if (!m || GENERIC.test(m) || /^Reject: /.test(m)) return '';
+  return m;
+}
+
+export function relTime(date?: string, now = Date.now()): string {
+  if (!date) return '';
+  const t = Date.parse(date);
+  if (Number.isNaN(t)) return date;
+  const s = Math.round((now - t) / 1000);
+  if (s < 45) return 'just now';
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} h ago`;
+  const d = Math.round(h / 24);
+  if (d < 7) return `${d} d ago`;
+  return new Date(t).toLocaleDateString();
+}
+
+/** Content identity of a change: stable when other edits move it (ids are not). */
+export function signature(c: Change): string {
+  return [c.kind, c.author, c.deleted, c.inserted].join('\u0001');
+}
+
+export function threadIsAi(t: CommentThread): boolean {
+  return isAiHandle(t.entries[0]?.author);
+}
+export function threadForAi(t: CommentThread): boolean {
+  return isAiHandle(t.entries[0]?.to);
+}
+/** Addressed to the AI and no AI reply yet. */
+export function waitingForAi(t: CommentThread): boolean {
+  return threadForAi(t) && !t.entries.slice(1).some((e) => isAiHandle(e.author));
+}
+
+export class ReviewController {
+  readonly store = new Store<ReviewState>(initial);
+  private fetchSeq = 0;
+  private fetchTimer: ReturnType<typeof setTimeout> | undefined;
+  private lastVersion: string | null = null;
+  private lastPayload: DocPayload | null = null;
+  private lastSaveState = '';
+  private lastThreads: Record<string, CommentThread> = {};
+  private knownIds: Set<string> | null = null;
+  /** An outside update is being loaded: announce its new changes once they arrive. */
+  private outside: { source: string } | null = null;
+  private retries = 0;
+  /** The server's list includes comment-markup-only changes (not shown). */
+  private hasCommentOnly = false;
+
+  constructor(private doc: DocController) {
+    queueMicrotask(() => this.wire());
+  }
+
+  private wire() {
+    const s = this.doc.store;
+    s.subscribe(() => this.onDocState());
+    this.doc.onEvent((e) => this.onServerEvent(e));
+  }
+
+  // ---------------------------------------------------------------- data flow
+
+  private onDocState() {
+    const st = this.doc.store.get();
+    const p = st.payload;
+    if (p && p.version !== this.lastVersion) {
+      this.lastVersion = p.version;
+      this.scheduleFetch(60);
+    }
+    if (p !== this.lastPayload || (st.saveState === 'saved' && this.lastSaveState !== 'saved')) {
+      this.lastPayload = p;
+      this.recompute();
+    }
+    this.lastSaveState = st.saveState;
+    if (st.threads !== this.lastThreads) {
+      this.noteThreads(this.lastThreads, st.threads);
+      this.lastThreads = st.threads;
+    }
+  }
+
+  private onServerEvent(e: ServerEvent) {
+    if (e.type === 'changes-updated') this.scheduleFetch(120);
+    else if (e.type === 'doc-changed' && (e.source === 'external' || e.source === 'mcp')) {
+      if (e.version !== this.doc.store.get().payload?.version) this.outside = { source: e.source };
+    }
+  }
+
+  /** New AI replies on existing threads mark them unread. */
+  private noteThreads(prev: Record<string, CommentThread>, next: Record<string, CommentThread>) {
+    if (!Object.keys(prev).length) return;
+    const unread = { ...this.store.get().unread };
+    let changed = false;
+    const active = this.doc.store.get().activeThread;
+    for (const [id, t] of Object.entries(next)) {
+      const old = prev[id];
+      const added = old ? t.entries.slice(old.entries.length) : t.entries;
+      if (id !== active && added.some((e) => isAiHandle(e.author))) {
+        unread[id] = true;
+        changed = true;
+      }
+    }
+    for (const id of Object.keys(unread))
+      if (!next[id]) {
+        delete unread[id];
+        changed = true;
+      }
+    if (changed) this.store.set({ unread });
+  }
+
+  scheduleFetch(ms = 0) {
+    clearTimeout(this.fetchTimer);
+    this.fetchTimer = setTimeout(() => void this.fetch(), ms);
+  }
+
+  async fetch(): Promise<void> {
+    const seq = ++this.fetchSeq;
+    let res: ChangesResponse;
+    try {
+      res = await api.getChanges();
+    } catch {
+      return;
+    }
+    if (seq !== this.fetchSeq) return;
+    this.setChanges(res);
+  }
+
+  /** True if the response describes the current saved file. */
+  private matches(res: ChangesResponse): boolean {
+    const text = this.doc.store.get().payload?.text;
+    if (text == null) return false;
+    return res.changes.every((c) => text.slice(c.curStart, c.curEnd) === c.inserted) && (res.authorship.at(-1)?.end ?? 0) === text.length;
+  }
+
+  private setChanges(res: ChangesResponse) {
+    if (!this.matches(res)) {
+      // The document moved on since the server computed these: try again shortly.
+      if (this.retries++ < 5) this.scheduleFetch(400);
+      return;
+    }
+    this.retries = 0;
+    // Adding/replying to comments changes the file too; those are comments, not edits.
+    const cur = commentMarkupRanges(this.doc.store.get().payload!.text);
+    const base = commentMarkupRanges(res.baseText);
+    const changes = res.changes
+      .filter((c) => !isCommentOnlyChange(c, cur, base))
+      .sort((a, b) => a.curStart - b.curStart || a.baseStart - b.baseStart);
+    this.hasCommentOnly = changes.length < res.changes.length;
+    const st = this.store.get();
+    const ids = new Set(changes.map((c) => c.id));
+    this.store.set({
+      changes,
+      response: res,
+      activeChange: st.activeChange && ids.has(st.activeChange) ? st.activeChange : null,
+      hover: st.hover && ids.has(st.hover.id) ? st.hover : null,
+    });
+    this.recompute();
+    this.announce(changes);
+  }
+
+  private announce(changes: Change[]) {
+    const known = this.knownIds;
+    this.knownIds = new Set(changes.map(signature));
+    const outside = this.outside;
+    if (!outside || !known) return;
+    this.outside = null;
+    // Ids include positions, so compare by content: an edit earlier in the
+    // file must not make every later change look new.
+    const fresh = changes.filter((c) => !known.has(signature(c)) && c.authorKind === 'ai');
+    if (!fresh.length) return;
+    const who = fresh[0].author || 'The AI';
+    this.doc.toast(`${who} made ${fresh.length} change${fresh.length > 1 ? 's' : ''}`, {
+      label: 'Review',
+      run: () => {
+        this.store.set({ filter: 'all' });
+        this.doc.store.set({ sideTab: 'changes' });
+        this.focusChange(fresh[0].id);
+      },
+    });
+  }
+
+  /** Ask the decoration plugin to re-plan (it checks the editor is in sync). */
+  private recomputeQueued = false;
+  recompute() {
+    if (this.recomputeQueued) return;
+    this.recomputeQueued = true;
+    queueMicrotask(() => {
+      this.recomputeQueued = false;
+      const view = this.doc.editor?.view;
+      if (view && !view.isDestroyed) requestRecompute(view);
+    });
+  }
+
+  /** Called by the plugin after planning. */
+  setHidden(hidden: Map<string, string>) {
+    const cur = this.store.get().hidden;
+    const next = Object.fromEntries(hidden);
+    if (JSON.stringify(cur) !== JSON.stringify(next)) this.store.set({ hidden: next });
+  }
+
+  setView(view: ReviewView) {
+    this.store.set({ view, hover: null });
+    this.recompute();
+  }
+
+  // ---------------------------------------------------------------- accept / reject
+
+  private async guard(fn: () => Promise<void>): Promise<void> {
+    this.store.set({ busy: true });
+    try {
+      await fn();
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 404 || e.status === 409)) {
+        this.doc.toast('That change is out of date: the document moved on. The list has been refreshed.');
+        this.scheduleFetch(0);
+      } else this.doc.toast(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.store.set({ busy: false });
+    }
+  }
+
+  accept(id: string) {
+    return this.guard(async () => {
+      const next = this.neighbour(id);
+      const res = await api.acceptChange(id);
+      this.store.set({ hover: null, activeChange: next });
+      this.knownIds = new Set(res.changes.map(signature));
+      this.setChanges(res);
+    });
+  }
+
+  reject(id: string) {
+    return this.guard(async () => {
+      const next = this.neighbour(id);
+      const res = await this.doc.applyRemote(() => api.rejectChange(id));
+      this.store.set({ hover: null, activeChange: next });
+      this.knownIds = new Set(res.changes.changes.map(signature));
+      this.setChanges(res.changes);
+    });
+  }
+
+  acceptAll() {
+    return this.guard(async () => {
+      const res = await api.acceptAll();
+      this.store.set({ hover: null, activeChange: null, confirm: null });
+      this.setChanges(res);
+    });
+  }
+
+  /**
+   * Reject every listed change. When the server's list also holds comment
+   * markup (which reject-all would strip), reject the listed ones one by one,
+   * re-finding each by content since ids move as the text changes.
+   */
+  rejectAll() {
+    return this.guard(async () => {
+      if (!this.hasCommentOnly) {
+        const res = await this.doc.applyRemote(() => api.rejectAll());
+        this.store.set({ hover: null, activeChange: null, confirm: null });
+        this.setChanges(res.changes);
+        return;
+      }
+      const sig = signature;
+      const todo = this.store.get().changes.map(sig);
+      let list = this.store.get().changes;
+      for (const s of todo) {
+        const target = list.find((c) => sig(c) === s);
+        if (!target) continue;
+        const res = await this.doc.applyRemote(() => api.rejectChange(target.id));
+        list = res.changes.changes;
+      }
+      this.store.set({ hover: null, activeChange: null, confirm: null });
+      await this.fetch();
+    });
+  }
+
+  /** The change after `id` (or before, if last), to keep the reviewer's place. */
+  private neighbour(id: string): string | null {
+    const list = this.visibleChanges();
+    const i = list.findIndex((c) => c.id === id);
+    if (i < 0) return null;
+    return (list[i + 1] ?? list[i - 1])?.id ?? null;
+  }
+
+  // ---------------------------------------------------------------- navigation
+
+  visibleChanges(): Change[] {
+    const { changes, filter } = this.store.get();
+    return filter === 'all' ? changes : changes.filter((c) => c.authorKind === filter);
+  }
+
+  /** Current PM position of a change's first decoration, if placed. */
+  anchorOf(id: string): number | undefined {
+    const view = this.doc.editor?.view;
+    return view ? reviewKey.getState(view.state)?.anchors.get(id) : undefined;
+  }
+
+  /** Select a change: card + page scroll + flash. */
+  focusChange(id: string, opts: { scroll?: boolean } = {}) {
+    this.store.set({ activeChange: id, flash: { id, kind: 'change', n: Date.now() } });
+    if (opts.scroll === false) return;
+    const pos = this.anchorOf(id);
+    const view = this.doc.editor?.view;
+    if (pos == null || !view) return;
+    requestAnimationFrame(() => {
+      const el = view.dom.querySelector(`[data-change="${CSS.escape(id)}"]`) as HTMLElement | null;
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      else this.doc.scrollToPos(pos);
+    });
+  }
+
+  /** Next/previous change relative to the active one (or the cursor). */
+  step(dir: 1 | -1) {
+    const list = this.visibleChanges();
+    if (!list.length) return;
+    const { activeChange } = this.store.get();
+    let i = list.findIndex((c) => c.id === activeChange);
+    if (i < 0) {
+      const cursor = this.doc.editor?.state.selection.from ?? 0;
+      const withPos = list.map((c, k) => ({ k, p: this.anchorOf(c.id) ?? -1 }));
+      const after = withPos.find((x) => x.p >= cursor);
+      i = dir > 0 ? (after ? after.k - 1 : list.length - 1) : after ? after.k : list.length;
+    }
+    const next = list[(i + dir + list.length) % list.length];
+    this.doc.store.set({ sideTab: 'changes' });
+    this.focusChange(next.id);
+  }
+
+  // ---------------------------------------------------------------- comments
+
+  /** All threads: saved ones plus unsaved ones created in the editor, in document order. */
+  orderedThreads(): Array<{ thread: CommentThread; pending: boolean; pos: number | null }> {
+    const st = this.doc.store.get();
+    const all: Record<string, CommentThread> = { ...this.doc.pendingThreads, ...st.threads };
+    const doc = this.doc.editor?.state.doc;
+    const anchors = doc && st.mode === 'visual' ? commentAnchors(doc) : new Map();
+    const rows = Object.values(all).map((t) => ({ thread: t, pending: !st.threads[t.id], pos: anchors.get(t.id)?.from ?? null }));
+    rows.sort((a, b) => {
+      if (a.pos != null && b.pos != null) return a.pos - b.pos;
+      if (a.pos == null && b.pos == null) return a.thread.start - b.thread.start;
+      return a.pos == null ? 1 : -1;
+    });
+    return rows;
+  }
+
+  activateThread(id: string | null, scroll = true) {
+    this.doc.store.set({ activeThread: id });
+    if (!id) return;
+    if (this.store.get().unread[id]) {
+      const unread = { ...this.store.get().unread };
+      delete unread[id];
+      this.store.set({ unread });
+    }
+    this.store.set({ flash: { id, kind: 'thread', n: Date.now() } });
+    if (!scroll) return;
+    const view = this.doc.editor?.view;
+    const r = view ? commentAnchors(view.state.doc).get(id) : undefined;
+    if (!view || !r) return;
+    requestAnimationFrame(() => {
+      const el = view.dom.querySelector(`[data-cid="${CSS.escape(id)}"]`) as HTMLElement | null;
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      else this.doc.scrollToPos(r.from);
+    });
+  }
+
+  /** Open the comment composer for the current selection. */
+  openComposer() {
+    const editor = this.doc.editor;
+    if (!editor || this.doc.store.get().mode !== 'visual') {
+      this.doc.toast('Switch to the visual editor to add a comment.');
+      return;
+    }
+    const { from, to, empty } = editor.state.selection;
+    const c = editor.view.coordsAtPos(empty ? from : to);
+    this.store.set({ composer: { rect: { left: c.left, top: c.top, bottom: c.bottom }, point: empty } });
+  }
+
+  closeComposer() {
+    this.store.set({ composer: null });
+    this.doc.editor?.commands.focus();
+  }
+
+  /** Anchor a new comment at the selection; it is written on the next save. */
+  async addComment(body: string, toAi: boolean): Promise<boolean> {
+    const editor = this.doc.editor;
+    const payload = this.doc.store.get().payload;
+    if (!editor || !payload) return false;
+    const r = addCommentTr(editor.state, {
+      body,
+      toAi,
+      user: payload.user,
+      existing: [...Object.keys(payload.threads), ...Object.keys(this.doc.pendingThreads)],
+    });
+    if (!r.ok) {
+      this.doc.toast(r.error);
+      return false;
+    }
+    this.doc.pendingThreads[r.thread.id] = r.thread;
+    const end = r.tr.mapping.map(editor.state.selection.to);
+    r.tr.setSelection(TextSelection.create(r.tr.doc, Math.min(end, r.tr.doc.content.size)));
+    editor.view.dispatch(r.tr);
+    this.store.set({ composer: null, pendingTick: this.store.get().pendingTick + 1 });
+    this.doc.store.set({ activeThread: r.thread.id, sideTab: 'comments' });
+    if (r.clipped) this.doc.toast('The selection spans several paragraphs: the comment is anchored to the part in the first one.');
+    editor.commands.focus();
+    await this.doc.flush().catch(() => {});
+    return true;
+  }
+
+  reply(id: string, body: string) {
+    return this.guard(async () => {
+      await this.doc.applyRemote(() => api.replyComment(id, body));
+    });
+  }
+
+  resolve(id: string) {
+    return this.guard(async () => {
+      await this.doc.applyRemote(() => api.resolveComment(id));
+      if (this.doc.store.get().activeThread === id) this.doc.store.set({ activeThread: null });
+    });
+  }
+}

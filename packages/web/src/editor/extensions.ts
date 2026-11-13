@@ -18,6 +18,7 @@ import { FootnoteView } from './nodeviews/FootnoteView';
 import { FigureView } from './nodeviews/FigureView';
 import { CalloutView, DivView, LockedView, TableView } from './nodeviews/BlockViews';
 import { stringify } from '../pandoc/text';
+import { reviewPlugin } from '../review/plugin';
 
 type ViewComponent = Parameters<typeof ReactNodeViewRenderer>[0];
 
@@ -89,6 +90,10 @@ export function editorExtensions(c: DocController): AnyExtension[] {
     name: 'qwBehaviour',
     addKeyboardShortcuts() {
       return {
+        'Mod-Alt-m': () => {
+          c.review.openComposer();
+          return true;
+        },
         'Mod-.': () => this.editor.commands.toggleMark('superscript'),
         'Mod-,': () => this.editor.commands.toggleMark('subscript'),
         'Mod-k': () => {
@@ -116,11 +121,16 @@ export function editorExtensions(c: DocController): AnyExtension[] {
           props: {
             handleClick: (_view, _pos, event) => {
               const t = (event.target as HTMLElement).closest?.('[data-cid]') as HTMLElement | null;
-              c.store.set({ activeThread: t?.dataset.cid || null });
+              const id = t?.dataset.cid || null;
+              if (id) {
+                c.store.set({ sideTab: 'comments' });
+                c.review.activateThread(id, false);
+              } else c.store.set({ activeThread: null });
               return false;
             },
           },
         }),
+        reviewPlugin(c),
       ];
     },
   });

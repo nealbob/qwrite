@@ -8,7 +8,7 @@ import type { Editor } from '@tiptap/core';
 import { EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { Mapping } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
-import type { DocPayload, PandocBlock, SaveResponse, ServerEvent } from '@qwrite/core/types';
+import type { CommentThread, DocPayload, PandocBlock, SaveResponse, ServerEvent } from '@qwrite/core/types';
 import { api } from '../api';
 import { connectEvents } from '../api';
 import { buildBookkeeping, fromPM, isAllKeep, toPM, type Bookkeeping } from '../pandoc/doc';
@@ -18,6 +18,8 @@ import { createAppStore, type AppStore, type PopoverTarget } from '../state/app'
 import { computeDerived } from './derived';
 import { suggestItems, type SuggestMatch } from './suggest';
 import { EMPTY_ATTR } from './schema';
+import { ReviewController } from '../review/review';
+import { buildSaveRequest } from '../review/comments';
 
 const AUTOSAVE_MS = 1500;
 
@@ -30,6 +32,13 @@ export class DocController {
   readonly store: AppStore = createAppStore();
   editor: Editor | null = null;
   bk: Bookkeeping = { blocks: [], snapshots: new Map() };
+  /** Tracked changes, comments and the other review features. */
+  readonly review: ReviewController = new ReviewController(this);
+  /**
+   * Comment threads created in the editor but not yet saved. Sent with every
+   * visual save until the server's document contains them.
+   */
+  pendingThreads: Record<string, CommentThread> = {};
 
   /** Unsaved visual edits exist. */
   private dirty = false;
@@ -162,8 +171,8 @@ export class DocController {
     const editor = this.editor;
     const payload = this.store.get().payload;
     if (!editor || !payload || !this.dirty) return;
-    const items = fromPM(editor.state.doc, this.bk);
-    if (isAllKeep(items, this.bk)) {
+    const req = buildSaveRequest(editor.state.doc, this.bk, payload.version, this.pendingThreads);
+    if (!req) {
       this.dirty = false;
       this.store.set({ saveState: 'saved', saveError: null });
       return;
@@ -172,7 +181,8 @@ export class DocController {
     const seq = this.editSeq;
     let res: SaveResponse;
     try {
-      res = await this.roundTrip(() => api.saveBlocks({ baseVersion: payload.version, items }));
+      res = await this.roundTrip(() => api.saveBlocks(req));
+      for (const id of Object.keys(this.pendingThreads)) if (res.doc.threads[id]) delete this.pendingThreads[id];
     } catch (e) {
       this.store.set({ saveState: 'error', saveError: errMsg(e) });
       this.scheduleSave(5000);
@@ -222,6 +232,32 @@ export class DocController {
     this.bk = r.bk;
     this.store.set({ payload, threads: payload.threads });
     this.scheduleDerived(0);
+  }
+
+  /** True if the editor shows exactly the saved file (no unsaved visual edits). */
+  inSync(): boolean {
+    const editor = this.editor;
+    if (!editor || this.store.get().mode !== 'visual') return false;
+    return isAllKeep(fromPM(editor.state.doc, this.bk), this.bk);
+  }
+
+  /**
+   * Save pending edits, then run a request that returns a new document
+   * (reject, reply, resolve...) and load it like an outside update: the
+   * editor is patched in place, so the cursor and scroll position survive.
+   */
+  async applyRemote<R extends { doc: DocPayload }>(req: () => Promise<R>): Promise<R> {
+    await this.flush();
+    return this.exclusive(async () => {
+      if (this.store.get().mode === 'source') {
+        const res = await req();
+        this.store.set({ payload: res.doc, threads: res.doc.threads });
+        this.sourceText = res.doc.text;
+        this.sourceView?.setText(res.doc.text, true);
+        return res;
+      }
+      return (await this.roundTrip(req as unknown as () => Promise<SaveResponse>)) as unknown as R;
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -443,12 +479,12 @@ export class DocController {
   // -------------------------------------------------------------------------
   // UI helpers
 
-  toast(text: string): void {
-    const id = Date.now();
-    this.store.set({ toast: { id, text } });
+  toast(text: string, action?: { label: string; run: () => void }, ms = action ? 9000 : 4000): void {
+    const id = Date.now() + Math.random();
+    this.store.set({ toast: { id, text, action } });
     setTimeout(() => {
       if (this.store.get().toast?.id === id) this.store.set({ toast: null });
-    }, 4000);
+    }, ms);
   }
 
   openPopover(p: PopoverTarget | null): void {

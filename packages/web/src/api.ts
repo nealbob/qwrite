@@ -4,6 +4,7 @@
  */
 import type {
   BibEntry,
+  ChangesResponse,
   DocPayload,
   ExportRequest,
   ExportResponse,
@@ -69,6 +70,14 @@ export const api = {
   renderCitations: (req: RenderCitationsRequest) => call<RenderCitationsResponse>('POST', '/api/citations/render', req),
   exportDoc: (req: ExportRequest) => call<ExportResponse>('POST', '/api/export', req),
   selection: (info: SelectionInfo) => call<{ ok: true }>('POST', '/api/selection', info),
+  // Review
+  getChanges: () => call<ChangesResponse>('GET', '/api/changes'),
+  acceptChange: (id: string) => call<ChangesResponse>('POST', `/api/changes/${encodeURIComponent(id)}/accept`),
+  rejectChange: (id: string) => call<{ doc: DocPayload; changes: ChangesResponse }>('POST', `/api/changes/${encodeURIComponent(id)}/reject`),
+  acceptAll: () => call<ChangesResponse>('POST', '/api/changes/accept-all'),
+  rejectAll: () => call<{ doc: DocPayload; changes: ChangesResponse }>('POST', '/api/changes/reject-all'),
+  replyComment: (id: string, body: string) => call<SaveResponse>('POST', `/api/comments/${encodeURIComponent(id)}/reply`, { body }),
+  resolveComment: (id: string) => call<SaveResponse>('POST', `/api/comments/${encodeURIComponent(id)}/resolve`),
 };
 
 /** Connect to /ws with automatic reconnect. Returns a disposer. */

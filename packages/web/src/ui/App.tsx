@@ -10,6 +10,7 @@ import { Popovers } from './Popovers';
 import { Dialogs } from './Dialogs';
 import { SuggestMenu, Toast } from './Overlays';
 import { SourceEditor } from './SourceEditor';
+import { ReviewOverlays, StatusBar, reviewTabs } from '../review/ui';
 
 function Desk({ editor }: { editor: ReturnType<typeof useEditor> }) {
   const mode = useAppState((s) => s.mode);
@@ -78,12 +79,14 @@ export function App({ controller, extraTabs }: { controller: DocController; extr
         <Toolbar editor={editor} />
         <div className="qw-main">
           <Desk editor={editor} />
-          <SidePanel extraTabs={extraTabs} />
+          <SidePanel extraTabs={[...reviewTabs, ...(extraTabs ?? [])]} />
         </div>
+        <StatusBar editor={editor} />
         <Popovers />
         <SuggestMenu />
         <Dialogs />
         <Toast />
+        <ReviewOverlays editor={editor} />
       </div>
     </ControllerContext.Provider>
   );

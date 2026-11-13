@@ -26,11 +26,23 @@ export function SuggestMenu() {
 }
 
 export function Toast() {
+  const c = useController();
   const t = useAppState((s) => s.toast);
   if (!t) return null;
   return (
     <div className="qw-toast" role="status" key={t.id}>
       {t.text}
+      {t.action && (
+        <button
+          className="qw-toast-action"
+          onClick={() => {
+            c.store.set({ toast: null });
+            t.action!.run();
+          }}
+        >
+          {t.action.label}
+        </button>
+      )}
     </div>
   );
 }
