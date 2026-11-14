@@ -310,4 +310,23 @@ export const inserts = {
   horizontalRule: (): SourceCommand => block('---', '', {}),
   /** `{{< meta key >}}` */
   metaField: (key: string): SourceCommand => surround(`{{< meta ${key} >}}`, ''),
+  /** A pipe-table skeleton with a Quarto caption line; the first header cell is selected. */
+  table: (o: { rows?: number; cols?: number; caption?: string; label?: string } = {}): SourceCommand => {
+    const cols = Math.max(1, o.cols ?? 2);
+    const rows = Math.max(1, o.rows ?? 2);
+    const names = Array.from({ length: cols }, (_x, i) => `Column ${i + 1}`);
+    const w = names.map((n) => n.length);
+    const line = (cells: string[]) => '| ' + cells.map((c, i) => c.padEnd(w[i])).join(' | ') + ' |';
+    const label = (o.label ?? 'tbl-label').trim().replace(/^#/, '');
+    const lbl = label ? (label.startsWith('tbl-') ? label : `tbl-${label}`) : '';
+    const body = [
+      line(names),
+      '|' + w.map((x) => '-'.repeat(x + 2)).join('|') + '|',
+      ...Array.from({ length: Math.max(0, rows - 1) }, () => line(names.map(() => ''))),
+      '',
+      `: ${o.caption?.trim() || 'Caption'}${lbl ? ` {#${lbl}}` : ''}`,
+    ].join('\n');
+    const head = '| ';
+    return block(head, body.slice(head.length), { content: '' });
+  },
 };

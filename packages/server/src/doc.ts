@@ -16,6 +16,7 @@ import {
   resolveComment,
   spansToComments,
   splitBlocks,
+  stripComments,
   type CommentThread,
   type DocBlock,
   type DocPayload,
@@ -29,6 +30,8 @@ import {
 } from '@qwrite/core';
 import { AI_IDENTITY, GitService, aiIdentity, type Identity } from './git.js';
 import { PandocService } from './pandoc.js';
+import { CellRenderer, TableWriter, findTableRegions, matchSeq, splitTableSource, type Region } from './tables.js';
+import { astEquivalent, canonJson, mapTables, tablesIn, unwrapComments } from './verify.js';
 import { HttpError, Mutex, applyEol, detectEol, normalizeEol } from './util.js';
 
 const SENTINEL = 'QWRITESENTINELQWRITESENTINEL';
@@ -602,6 +605,9 @@ export class DocService {
       (req.items as SaveItem[]).map((it) => ('keep' in it ? it.keep : (it.origin ?? ''))).filter(Boolean),
     );
     if (yaml && !mentioned.has(yaml.id)) parts.push({ text: yaml.source });
+    // Footnote definitions in the file, for verifying blocks that refer to them.
+    const defSources = new Map<string, string>();
+    for (const b of base.blocks) if (b.kind === 'footnote-def') for (const l of definedLabels(b.source)) defSources.set(l, b.source);
 
     for (const it of req.items as SaveItem[]) {
       if ('keep' in it) {
@@ -617,13 +623,98 @@ export class DocService {
         parts.push({ text: origin.source }); // locked: byte-for-byte
         continue;
       }
-      const nw = await this.serialise(it.ast, threads);
-      const emitted: string[] = [];
-      let text: string;
-      if (origin) {
-        const old = await this.serialise(origin.ast ?? [], threads);
-        // Map Pandoc's footnote numbering in the old rendering onto the labels used in the source.
-        const origLabels = refsIn(origin.source);
+      const usedBefore = [...used];
+      const attempt = async (mode: 'minimal' | 'fresh') => {
+        used.clear();
+        for (const l of usedBefore) used.add(l);
+        return this.writeEdited(it.ast as PandocBlock[], origin, threads, mode, fresh, keptDefs);
+      };
+      const hasTables = tablesIn(it.ast).length > 0 || (!!origin && tablesIn(origin.ast).length > 0);
+      let r = await attempt('minimal');
+      let text = r.text;
+      let emitted = r.emitted;
+      this.verifyStats.checked++;
+      if (!(await this.verifyBlock(text, emitted, it.ast as PandocBlock[], defSources))) {
+        this.verifyStats.reconcileFailed++;
+        let ok = false;
+        if (r.normalized !== text && (await this.verifyBlock(r.normalized, emitted, it.ast as PandocBlock[], defSources))) {
+          text = r.normalized;
+          ok = true;
+        }
+        if (!ok && hasTables) {
+          this.verifyStats.tableFallback++;
+          r = await attempt('fresh');
+          emitted = r.emitted;
+          text = r.normalized;
+          ok = await this.verifyBlock(text, emitted, it.ast as PandocBlock[], defSources);
+        }
+        if (!ok) {
+          if (!hasTables) text = r.normalized;
+          this.verifyStats.unverified++;
+          console.warn(`qwrite: block ${origin?.id ?? '(new)'} did not re-parse to the intended AST; writing Pandoc's normalised output`);
+        }
+      }
+      parts.push({ text });
+      for (const d of emitted) parts.push({ text: d.replace(/\n*$/, '\n'), defLabel: definedLabels(d)[0] });
+    }
+    return this.finishAssemble(base, parts);
+  }
+
+  /** Counts of the post-save AST verification (see verifyBlock). */
+  readonly verifyStats = { checked: 0, reconcileFailed: 0, tableFallback: 0, unverified: 0 };
+
+  /**
+   * Safety check after writing an edited block: parse the text again (with the footnote definitions it
+   * refers to) and compare with the AST the editor sent, modulo formatting (see verify.ts).
+   */
+  private async verifyBlock(text: string, emitted: string[], intended: PandocBlock[], defSources: Map<string, string>): Promise<boolean> {
+    const defs = new Map<string, string>();
+    for (const d of emitted) {
+      const l = definedLabels(d)[0];
+      if (l) defs.set(l, d);
+    }
+    let full = text.replace(/\s+$/, '') + '\n';
+    for (const l of new Set(refsIn(text))) {
+      const d = defs.get(l) ?? defSources.get(l);
+      if (d) full += '\n' + d.replace(/\s+$/, '') + '\n';
+    }
+    try {
+      const parsed = await this.pandoc.parse(stripComments(full));
+      return astEquivalent(unwrapComments(parsed), unwrapComments(intended));
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Serialise one edited block. Tables are written by the table writer (tables.ts) and put in as
+   * placeholders, so the token-level reconcile only ever sees the prose around them; each table's
+   * text is then substituted. `normalized` is the same without reconcile (Pandoc's rendering of the
+   * prose, the writer's tables), the fallback when verification fails.
+   */
+  private async writeEdited(
+    ast: PandocBlock[],
+    origin: DocBlock | undefined,
+    threads: Record<string, CommentThread>,
+    mode: 'minimal' | 'fresh',
+    fresh: () => string,
+    keptDefs: Set<string>,
+  ): Promise<{ text: string; normalized: string; emitted: string[] }> {
+    const prep = await this.prepareTables(ast, origin, threads, mode);
+    const subst = (s: string) => {
+      let out = s;
+      for (const [ph, t] of prep.subst) out = out.replace(ph, () => t);
+      return out;
+    };
+    const nw = await this.serialise(prep.newAst, threads);
+    const emitted: string[] = [];
+    let text: string;
+    let normalized: string;
+    if (origin) {
+      const old = await this.serialise(prep.oldAst, threads);
+      const origSource = prep.origSource;
+      // Map Pandoc's footnote numbering in the old rendering onto the labels used in the source.
+      const origLabels = refsIn(origSource);
         const oldLabels = [...new Set(refsIn(old.main))];
         const oldToOrig = new Map<string, string>();
         if (origLabels.length === oldLabels.length) oldLabels.forEach((l, i) => oldToOrig.set(l, origLabels[i]));
@@ -640,10 +731,12 @@ export class DocService {
         const oldMain = remapRefs(old.main, oldToOrig);
         const newMain = remapRefs(nw.main, newToFinal);
         if (oldMain === newMain) {
-          text = origin.source;
+          text = origSource;
         } else {
-          text = reconcile(origin.source, oldMain, newMain);
+          text = reconcile(origSource, oldMain, newMain);
         }
+        const trail = /\s*$/.exec(origin.source)![0];
+        normalized = newMain.replace(/\s+$/, '') + (trail.includes('\n') ? trail : '\n');
         for (const [l, body] of nw.defs) {
           const fin = newToFinal.get(l);
           if (fin && !keptDefs.has(fin)) {
@@ -659,11 +752,87 @@ export class DocService {
           emitted.push(body.replace(/^\[\^[^\]\s]+\]:/, `[^${fin}]:`));
         }
         if (!text.endsWith('\n')) text += '\n';
+        normalized = text;
       }
-      parts.push({ text });
-      for (const d of emitted) parts.push({ text: d.replace(/\n*$/, '\n'), defLabel: definedLabels(d)[0] });
-    }
+      text = subst(text);
+      normalized = subst(normalized);
+      // Footnotes inside rewritten table cells: give them real labels.
+      const noteMap = new Map<string, string>();
+      for (const l of new Set([...refsIn(text), ...refsIn(normalized)])) {
+        const def = prep.notes.get(l);
+        if (!def) continue;
+        const fin = fresh();
+        noteMap.set(l, fin);
+        emitted.push(def.replace(/^\[\^[^\]\s]+\]:/, `[^${fin}]:`));
+      }
+      if (noteMap.size) {
+        text = remapRefs(text, noteMap);
+        normalized = remapRefs(normalized, noteMap);
+      }
+      return { text, normalized, emitted };
+  }
 
+  /**
+   * Replace the tables of an edited block by placeholders and write them with the table writer.
+   * When the origin's tables can be located in its source (one region per table, unprefixed), each
+   * new table that matches an old one is written against that region (minimal diff) and the region in
+   * the original source is replaced by the same placeholder; otherwise every table is written fresh.
+   */
+  private async prepareTables(
+    ast: PandocBlock[],
+    origin: DocBlock | undefined,
+    threads: Record<string, CommentThread>,
+    mode: 'minimal' | 'fresh',
+  ): Promise<{ newAst: PandocBlock[]; oldAst: PandocBlock[]; origSource: string; subst: Array<[string, string]>; notes: Map<string, string> }> {
+    const oldAst0 = origin?.ast ?? [];
+    const origSource0 = origin?.source ?? '';
+    const newTables = tablesIn(ast);
+    const oldTables = tablesIn(oldAst0);
+    const renderer = new CellRenderer(this.pandoc, threads);
+    if (!newTables.length && !oldTables.length) return { newAst: ast, oldAst: oldAst0, origSource: origSource0, subst: [], notes: renderer.notes };
+    const writer = new TableWriter(renderer);
+    const raw = (ph: string): PandocBlock => ({ t: 'RawBlock', c: ['markdown', ph] });
+    const subst: Array<[string, string]> = [];
+    // Locate the old tables in the source.
+    let regions: Region[] | null = null;
+    if (origin && oldTables.length) {
+      if (oldAst0.length === 1 && oldAst0[0].t === 'Table') {
+        const lead = /^(?:[ \t]*\n)*/.exec(origSource0)![0].length;
+        regions = [{ start: lead, end: origSource0.replace(/\s+$/, '').length }];
+      } else regions = findTableRegions(origSource0);
+      if (regions.length !== oldTables.length || regions.some((r) => !splitTableSource(origSource0.slice(r.start, r.end)))) regions = null;
+    }
+    const map = regions ? matchSeq(oldTables.map((t) => canonJson(t)), newTables.map((t) => canonJson(t))) : newTables.map(() => -1);
+    if (regions) {
+      const texts = await Promise.all(
+        newTables.map((t, j) => {
+          const i = map[j];
+          return writer.write(t, i >= 0 ? { source: origSource0.slice(regions![i].start, regions![i].end), ast: oldTables[i] } : null, { mode });
+        }),
+      );
+      const ph = (i: number) => `QWTABLEPH${i}QW`;
+      const phNew = (j: number) => `QWTABLENEW${j}QW`;
+      newTables.forEach((_t, j) => subst.push([map[j] >= 0 ? ph(map[j]) : phNew(j), texts[j]]));
+      const newAst = mapTables(ast, (_t: PandocBlock, j: number) => raw(map[j] >= 0 ? ph(map[j]) : phNew(j)));
+      const oldAst = mapTables(oldAst0, (_t: PandocBlock, i: number) => raw(ph(i)));
+      let origSource = origSource0;
+      for (let i = regions.length - 1; i >= 0; i--) origSource = origSource.slice(0, regions[i].start) + ph(i) + origSource.slice(regions[i].end);
+      return { newAst, oldAst, origSource, subst, notes: renderer.notes };
+    }
+    const newTexts = await Promise.all(newTables.map((t) => writer.write(t, null, { mode: 'fresh' })));
+    const oldTexts = await Promise.all(oldTables.map((t) => writer.write(t, null, { mode: 'fresh' })));
+    newTexts.forEach((t, j) => subst.push([`QWTABLENEW${j}QW`, t]));
+    oldTexts.forEach((t, i) => subst.push([`QWTABLEOLD${i}QW`, t]));
+    return {
+      newAst: mapTables(ast, (_t: PandocBlock, j: number) => raw(`QWTABLENEW${j}QW`)),
+      oldAst: mapTables(oldAst0, (_t: PandocBlock, i: number) => raw(`QWTABLEOLD${i}QW`)),
+      origSource: origSource0,
+      subst,
+      notes: renderer.notes,
+    };
+  }
+
+  private finishAssemble(base: Snapshot, parts: Array<{ text: string; defLabel?: string }>): string {
     // Drop footnote definitions orphaned by this edit (referenced before, not any more).
     const wasReferenced = new Set(refsIn(base.text));
     const nowReferenced = new Set<string>();

@@ -4,7 +4,7 @@ import type { DocController } from '../editor/controller';
 import { editorExtensions } from '../editor/extensions';
 import { ControllerContext, useAppState } from './context';
 import { Toolbar } from './Toolbar';
-import { ReferencesSection } from './Page';
+import { PageSheet } from './Page';
 import { SidePanel, type SidePanelTab } from './SidePanel';
 import { Popovers } from './Popovers';
 import { Dialogs } from './Dialogs';
@@ -13,6 +13,7 @@ import { SourceEditor } from './SourceEditor';
 import { FileDialog } from '../files/FileDialog';
 import { StartScreen } from '../files/StartScreen';
 import { ReviewOverlays, StatusBar, reviewTabs } from '../review/ui';
+import { TableOverlays } from '../table/TableUI';
 
 function Desk({ editor }: { editor: ReturnType<typeof useEditor> }) {
   const mode = useAppState((s) => s.mode);
@@ -28,10 +29,7 @@ function Desk({ editor }: { editor: ReturnType<typeof useEditor> }) {
       )}
       {!loaded && !loadError && !noDocument && <div className="qw-banner">Loading…</div>}
       {noDocument && <StartScreen />}
-      <article className="qw-page" style={{ display: mode === 'visual' && loaded ? undefined : 'none' }}>
-        <EditorContent editor={editor} />
-        <ReferencesSection />
-      </article>
+      <PageSheet editor={editor} visible={mode === 'visual' && loaded} />
       {mode === 'source' && (
         <div className="qw-page qw-page-source">
           <SourceEditor />
@@ -91,6 +89,7 @@ export function App({ controller, extraTabs }: { controller: DocController; extr
         <FileDialog />
         <Toast />
         <ReviewOverlays editor={editor} />
+        <TableOverlays editor={editor} />
       </div>
     </ControllerContext.Provider>
   );

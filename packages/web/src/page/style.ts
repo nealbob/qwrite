@@ -1,0 +1,361 @@
+/**
+ * Derive the page's visual style from the document's front matter.
+ *
+ * Follows Quarto's option names and precedence: an option set under the format
+ * being previewed (`format.typst`, `format.pdf`, `format.docx`, `format.html`)
+ * overrides the same option at the top level. Pure: no DOM, no I/O.
+ *
+ * Defaults are what Quarto 1.8 produces when nothing is set (checked by
+ * rendering fixtures/report-basic.qmd):
+ *  - Typst: `papersize` us-letter, margin 1.25in x/y, Libertinus Serif 11pt,
+ *    justified, leading 0.65em, paragraph spacing 1.2em, headings bold at
+ *    1.4em / 1.2em / 1em, no page numbers (`page-numbering` unset).
+ *  - DOCX (Pandoc reference.docx): letter, 1in margins, Aptos 12pt, left
+ *    aligned, 9pt between paragraphs (Word uses the larger of after/before),
+ *    Aptos Display headings 20/16/14pt in colour #0F4761. `papersize` and
+ *    `margin` are NOT honoured by Quarto's docx writer.
+ *  - PDF via LaTeX (KOMA scrartcl): letter, 11pt, justified, no indent with
+ *    half-line paragraph spacing, sans-serif headings; margins from KOMA's DIV
+ *    (approximate, not verified against a TeX run).
+ *  - HTML: Bootstrap: system sans 16px, line-height 1.5, ragged right,
+ *    continuous (no pages).
+ */
+import { parseFontSize, parseLength } from './lengths';
+import { paperSize, type Paper } from './paper';
+
+export type PreviewTarget = 'pdf' | 'docx' | 'html';
+export type Engine = 'typst' | 'latex' | 'docx' | 'html';
+
+export interface Margins {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+export interface PageStyle {
+  target: PreviewTarget;
+  engine: Engine;
+  /** Whether the target has pages (HTML does not). */
+  paged: boolean;
+  paper: Paper;
+  /** Page margins in mm. For HTML these are the content padding. */
+  margins: Margins;
+  fontSizePt: number;
+  bodyFont: string;
+  headingFont: string;
+  monoFont: string;
+  /** Unitless line height (already multiplied by `linestretch`). */
+  lineHeight: number;
+  justify: boolean;
+  /** Space between paragraphs, in em. */
+  paragraphGapEm: number;
+  /** First-line indent, in em (0 = none). */
+  paragraphIndentEm: number;
+  headings: {
+    /** Font size per level 1-6, in em of the body size. */
+    scale: number[];
+    weight: number;
+    color: string | null;
+    italicFrom: number;
+    marginTopEm: number;
+    marginBottomEm: number;
+  };
+  sectionNumbers: { enabled: boolean; depth: number };
+  toc: { enabled: boolean; depth: number; title: string };
+  columns: number;
+  lang: string;
+  /** Title-block presentation when the user asks to see it. */
+  titleStyle: 'center' | 'left';
+}
+
+type Meta = Record<string, unknown>;
+const isObj = (v: unknown): v is Meta => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** `format:` normalised to an ordered list of [formatName, options]. */
+export function listFormats(meta: Meta | null | undefined): Array<[string, Meta]> {
+  const f = meta?.format;
+  if (typeof f === 'string') return [[f, {}]];
+  const out: Array<[string, Meta]> = [];
+  const add = (k: string, v: unknown) => out.push([k, isObj(v) ? v : {}]);
+  if (Array.isArray(f)) {
+    for (const e of f) {
+      if (typeof e === 'string') add(e, null);
+      else if (isObj(e)) for (const [k, v] of Object.entries(e)) add(k, v);
+    }
+  } else if (isObj(f)) for (const [k, v] of Object.entries(f)) add(k, v);
+  return out;
+}
+
+export function targetOfFormat(name: string): PreviewTarget {
+  const n = name.toLowerCase();
+  if (n === 'typst' || n === 'pdf' || n === 'beamer' || n === 'latex') return 'pdf';
+  if (n === 'docx' || n === 'odt' || n === 'rtf') return 'docx';
+  return 'html';
+}
+
+/** Targets the document declares, in order (may be empty). */
+export function availableTargets(meta: Meta | null | undefined): PreviewTarget[] {
+  const out: PreviewTarget[] = [];
+  for (const [k] of listFormats(meta)) {
+    const t = targetOfFormat(k);
+    if (!out.includes(t)) out.push(t);
+  }
+  return out;
+}
+
+/** The first format listed (PDF when the document lists none). */
+export function defaultTarget(meta: Meta | null | undefined): PreviewTarget {
+  return availableTargets(meta)[0] ?? 'pdf';
+}
+
+interface Scope {
+  engine: Engine;
+  /** Options under the active format, or {} */
+  fmt: Meta;
+  top: Meta;
+}
+
+function scopeFor(meta: Meta, target: PreviewTarget): Scope {
+  const formats = listFormats(meta);
+  let engine: Engine = target === 'pdf' ? 'typst' : target;
+  let fmt: Meta = {};
+  const pick = (names: string[]) => formats.find(([k]) => names.includes(k.toLowerCase()));
+  if (target === 'pdf') {
+    const hit = pick(['typst', 'pdf', 'beamer', 'latex']);
+    if (hit) {
+      engine = hit[0].toLowerCase() === 'typst' ? 'typst' : 'latex';
+      fmt = hit[1];
+    }
+  } else if (target === 'docx') {
+    const hit = pick(['docx', 'odt', 'rtf']);
+    if (hit) fmt = hit[1];
+  } else {
+    const hit = pick(['html', 'html5', 'revealjs', 'epub']);
+    if (hit) fmt = hit[1];
+  }
+  return { engine, fmt, top: meta };
+}
+
+function opt(s: Scope, name: string): unknown {
+  return name in s.fmt ? s.fmt[name] : s.top[name];
+}
+
+const truthy = (v: unknown): boolean => v === true || v === 'true' || v === 'yes';
+
+function str(v: unknown): string {
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number') return String(v);
+  return '';
+}
+
+/** Keep a font family name safe to embed in a CSS declaration. */
+function cleanFont(name: string): string {
+  return name.replace(/["'\\;{}<>]/g, '').trim();
+}
+
+export const SERIF_FALLBACK = "Cambria, 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, 'Times New Roman', serif";
+export const SANS_FALLBACK = "Calibri, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif";
+export const MONO_FALLBACK = "'Cascadia Mono', Consolas, 'SFMono-Regular', 'Liberation Mono', 'Courier New', monospace";
+
+function genericFor(name: string, dflt: 'serif' | 'sans' | 'mono'): string {
+  const n = name.toLowerCase();
+  if (/mono|courier|consolas|code|typewriter/.test(n)) return MONO_FALLBACK;
+  if (/sans|arial|helvet|calibri|aptos|verdana|segoe|roboto|inter\b|tahoma|open sans|lato|gothic/.test(n)) return SANS_FALLBACK;
+  if (/serif|times|georgia|garamond|palatino|cambria|libertin|charter|minion|baskerville|computer modern|latin modern|cmu/.test(n)) return SERIF_FALLBACK;
+  return dflt === 'serif' ? SERIF_FALLBACK : dflt === 'mono' ? MONO_FALLBACK : SANS_FALLBACK;
+}
+
+/** `"Name", fallbacks`: the named font if installed, else a close system font. */
+export function fontStack(name: unknown, dflt: 'serif' | 'sans' | 'mono', fallbackDefault: string): string {
+  const raw = Array.isArray(name) ? str(name[0]) : str(name);
+  const n = cleanFont(raw);
+  if (!n) return fallbackDefault;
+  return `"${n}", ${genericFor(n, dflt)}`;
+}
+
+function flagsOf(v: unknown): string[] {
+  if (Array.isArray(v)) return v.flatMap(flagsOf);
+  if (typeof v === 'string') return v.split(',').map((x) => x.trim()).filter(Boolean);
+  return [];
+}
+
+export interface Geometry {
+  margins: Partial<Margins>;
+  paper?: string;
+  landscape: boolean;
+}
+
+/** LaTeX `geometry`: "margin=2.5cm", "left=3cm,right=2cm", ["top=30mm","landscape","a4paper"]. */
+export function parseGeometry(v: unknown, fontPt = 11): Geometry {
+  const g: Geometry = { margins: {}, landscape: false };
+  const ctx = { fontPt, bare: 'pt' as const };
+  for (const tok of flagsOf(v)) {
+    const eq = tok.indexOf('=');
+    const key = (eq < 0 ? tok : tok.slice(0, eq)).trim().toLowerCase();
+    const val = eq < 0 ? '' : tok.slice(eq + 1).trim();
+    const len = parseLength(val, ctx);
+    if (eq < 0) {
+      if (key === 'landscape') g.landscape = true;
+      else if (/paper$/.test(key)) g.paper = key;
+      continue;
+    }
+    if (key === 'paper' || key === 'papername') g.paper = val;
+    else if (key === 'margin' && len != null) g.margins = { top: len, right: len, bottom: len, left: len };
+    else if (key === 'hmargin' && len != null) g.margins = { ...g.margins, left: len, right: len };
+    else if (key === 'vmargin' && len != null) g.margins = { ...g.margins, top: len, bottom: len };
+    else if ((key === 'left' || key === 'lmargin' || key === 'inner') && len != null) g.margins.left = len;
+    else if ((key === 'right' || key === 'rmargin' || key === 'outer') && len != null) g.margins.right = len;
+    else if ((key === 'top' || key === 'tmargin') && len != null) g.margins.top = len;
+    else if ((key === 'bottom' || key === 'bmargin') && len != null) g.margins.bottom = len;
+  }
+  return g;
+}
+
+/** Typst/Quarto `margin: {x, y, top, ...}` (also accepts a single length). */
+function typstMargins(v: unknown, paper: Paper, fontPt: number): Partial<Margins> {
+  const ctxX = { fontPt, basisMm: paper.widthMm, bare: 'pt' as const };
+  const ctxY = { fontPt, basisMm: paper.heightMm, bare: 'pt' as const };
+  const out: Partial<Margins> = {};
+  if (!isObj(v)) {
+    const all = parseLength(v, ctxX);
+    return all == null ? out : { top: all, right: all, bottom: all, left: all };
+  }
+  const x = parseLength(v.x, ctxX);
+  const y = parseLength(v.y, ctxY);
+  const rest = parseLength(v.rest, ctxX);
+  if (rest != null) Object.assign(out, { top: rest, right: rest, bottom: rest, left: rest });
+  if (x != null) Object.assign(out, { left: x, right: x });
+  if (y != null) Object.assign(out, { top: y, bottom: y });
+  const inside = parseLength(v.inside, ctxX);
+  const outside = parseLength(v.outside, ctxX);
+  if (inside != null) out.left = inside;
+  if (outside != null) out.right = outside;
+  for (const k of ['top', 'right', 'bottom', 'left'] as const) {
+    const n = parseLength(v[k], k === 'top' || k === 'bottom' ? ctxY : ctxX);
+    if (n != null) out[k] = n;
+  }
+  return out;
+}
+
+/** KOMA-Script scrartcl with DIV=11 on the given paper (approximate; see header). */
+function komaMargins(p: Paper): Margins {
+  const div = 11;
+  const side = p.widthMm / div;
+  return { left: side, right: side, top: p.heightMm / div, bottom: (2 * p.heightMm) / div };
+}
+
+const inch = 25.4;
+
+export function derivePageStyle(metaIn: Meta | null | undefined, target: PreviewTarget): PageStyle {
+  const meta = isObj(metaIn) ? metaIn : {};
+  const s = scopeFor(meta, target);
+  const engine = s.engine;
+
+  // --- font size ---------------------------------------------------------
+  const defPt = engine === 'docx' || engine === 'html' ? 12 : 11;
+  let fontSizePt = parseFontSize(opt(s, 'fontsize'), defPt) ?? defPt;
+  if (engine === 'latex') {
+    // LaTeX classes only offer a few sizes.
+    fontSizePt = [10, 11, 12].reduce((a, b) => (Math.abs(b - fontSizePt) < Math.abs(a - fontSizePt) ? b : a));
+  }
+
+  // --- paper, orientation, margins ---------------------------------------
+  const geom = engine === 'latex' ? parseGeometry(opt(s, 'geometry'), fontSizePt) : null;
+  const classOpts = flagsOf(opt(s, 'classoption'));
+  const fixedPaper = engine === 'docx' || engine === 'html';
+  const landscape = fixedPaper ? false : truthy(opt(s, 'landscape')) || !!geom?.landscape || classOpts.includes('landscape');
+  const paperName = fixedPaper ? 'letter' : (opt(s, 'papersize') ?? geom?.paper);
+  const paper = paperSize(paperName, landscape) ?? paperSize('letter', landscape)!;
+
+  let margins: Margins;
+  if (engine === 'html') {
+    margins = { top: 16, right: 16, bottom: 16, left: 16 };
+  } else if (engine === 'docx') {
+    margins = { top: inch, right: inch, bottom: inch, left: inch };
+  } else if (engine === 'typst') {
+    const m = typstMargins(opt(s, 'margin'), paper, fontSizePt);
+    margins = { top: 1.25 * inch, right: 1.25 * inch, bottom: 1.25 * inch, left: 1.25 * inch, ...m };
+  } else {
+    margins = { ...komaMargins(paper), ...(geom?.margins ?? {}) };
+  }
+  // Never let margins swallow the sheet.
+  const maxX = paper.widthMm * 0.4;
+  const maxY = paper.heightMm * 0.4;
+  margins.left = Math.min(Math.max(margins.left, 0), maxX);
+  margins.right = Math.min(Math.max(margins.right, 0), maxX);
+  margins.top = Math.min(Math.max(margins.top, 0), maxY);
+  margins.bottom = Math.min(Math.max(margins.bottom, 0), maxY);
+
+  // --- fonts -------------------------------------------------------------
+  const serifish = engine === 'typst' || engine === 'latex';
+  const mainfont = opt(s, 'mainfont');
+  const heading = opt(s, 'heading-family') ?? (engine === 'latex' ? opt(s, 'sansfont') : undefined);
+  const bodyDefault = serifish ? `"Libertinus Serif", "Linux Libertine O", ${SERIF_FALLBACK}` : SANS_FALLBACK;
+  const bodyFont = mainfont ? fontStack(mainfont, serifish ? 'serif' : 'sans', bodyDefault) : bodyDefault;
+  let headingDefault: string;
+  if (engine === 'latex') headingDefault = `"Latin Modern Sans", "CMU Sans Serif", ${SANS_FALLBACK}`;
+  else if (engine === 'docx') headingDefault = `"Aptos Display", ${SANS_FALLBACK}`;
+  else headingDefault = bodyFont;
+  const headingFont = heading ? fontStack(heading, 'sans', headingDefault) : headingDefault;
+  const monoFont = fontStack(opt(s, 'monofont'), 'mono', MONO_FALLBACK);
+
+  // --- spacing / alignment -----------------------------------------------
+  const stretch = Number(opt(s, 'linestretch'));
+  const k = Number.isFinite(stretch) && stretch > 0.5 && stretch < 4 ? stretch : 1;
+  const base = { typst: 1.31, latex: 1.236, docx: 1.2, html: 1.5 }[engine];
+  const lineHeight = base * k;
+  const justify = serifish;
+  const indent = engine === 'latex' && truthy(opt(s, 'indent')) ? 1.5 : 0;
+  const paragraphGapEm = { typst: 0.55, latex: indent ? 0 : 0.62, docx: 0.75, html: 1 }[engine];
+
+  const headings =
+    engine === 'typst'
+      ? { scale: [1.4, 1.2, 1, 1, 1, 1], weight: 700, color: null, italicFrom: 99, marginTopEm: 0.75, marginBottomEm: 0.6 }
+      : engine === 'latex'
+        ? { scale: [1.31, 1.09, 1, 1, 1, 1], weight: 700, color: null, italicFrom: 99, marginTopEm: 1.4, marginBottomEm: 0.6 }
+        : engine === 'docx'
+          ? { scale: [20 / 12, 16 / 12, 14 / 12, 1, 1, 1], weight: 400, color: '#0F4761', italicFrom: 4, marginTopEm: 1.2, marginBottomEm: 0.35 }
+          : { scale: [2, 1.5, 1.25, 1, 0.9, 0.85], weight: 500, color: null, italicFrom: 99, marginTopEm: 1.2, marginBottomEm: 0.5 };
+
+  // --- numbering, toc, columns, lang --------------------------------------
+  const depthRaw = Number(opt(s, 'number-depth'));
+  const sectionNumbers = {
+    enabled: truthy(opt(s, 'number-sections')),
+    depth: Number.isFinite(depthRaw) && depthRaw >= 1 ? Math.min(6, Math.floor(depthRaw)) : 6,
+  };
+  const tdRaw = Number(opt(s, 'toc-depth'));
+  const toc = {
+    enabled: truthy(opt(s, 'toc')),
+    depth: Number.isFinite(tdRaw) && tdRaw >= 1 ? Math.min(6, Math.floor(tdRaw)) : 3,
+    title: str(opt(s, 'toc-title')) || 'Table of contents',
+  };
+  let columns = 1;
+  if (engine === 'typst') {
+    const c = Number(opt(s, 'columns'));
+    if (Number.isFinite(c) && c >= 2) columns = Math.min(4, Math.floor(c));
+  } else if (engine === 'latex' && classOpts.includes('twocolumn')) columns = 2;
+  const lang = str(opt(s, 'lang')) || 'en';
+
+  return {
+    target,
+    engine,
+    paged: engine !== 'html',
+    paper,
+    margins,
+    fontSizePt,
+    bodyFont,
+    headingFont,
+    monoFont,
+    lineHeight,
+    justify,
+    paragraphGapEm,
+    paragraphIndentEm: indent,
+    headings,
+    sectionNumbers,
+    toc,
+    columns,
+    lang,
+    titleStyle: engine === 'html' ? 'left' : 'center',
+  };
+}

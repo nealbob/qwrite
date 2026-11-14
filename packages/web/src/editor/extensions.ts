@@ -20,6 +20,9 @@ import { FigureView } from './nodeviews/FigureView';
 import { CalloutView, DivView, LockedView, TableView } from './nodeviews/BlockViews';
 import { stringify } from '../pandoc/text';
 import { reviewPlugin } from '../review/plugin';
+import { pagePlugin } from '../page/plugin';
+import { TableCaptionView } from '../table/TableUI';
+import { TableBehaviour } from '../table/plugin';
 
 type ViewComponent = Parameters<typeof ReactNodeViewRenderer>[0];
 
@@ -33,6 +36,7 @@ const REACT_VIEWS: Record<string, ViewComponent> = {
   callout: CalloutView,
   div: DivView,
   tableBlock: TableView,
+  tableCaption: TableCaptionView,
   rawBlock: LockedView,
   opaqueBlock: LockedView,
   lockedBlock: LockedView,
@@ -133,9 +137,10 @@ export function editorExtensions(c: DocController): AnyExtension[] {
           },
         }),
         reviewPlugin(c),
+        pagePlugin(c),
       ];
     },
   });
 
-  return [...exts, UndoRedo, Dropcursor, Gapcursor, ListKeymap, behaviour];
+  return [...exts, UndoRedo, Dropcursor, Gapcursor, ListKeymap, behaviour, TableBehaviour];
 }

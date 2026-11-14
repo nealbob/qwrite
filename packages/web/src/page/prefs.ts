@@ -1,0 +1,60 @@
+/** Page-view preferences, persisted in localStorage per document path. */
+import { Store, useStore } from '../state/store';
+import type { PreviewTarget } from './style';
+
+export type Zoom = 'fit' | 0.75 | 1 | 1.25 | 1.5;
+export const ZOOMS: Zoom[] = ['fit', 0.75, 1, 1.25, 1.5];
+
+export interface PagePrefs {
+  /** 'auto' = the first format listed in the front matter. */
+  target: PreviewTarget | 'auto';
+  zoom: Zoom;
+  pageBreaks: boolean;
+  titleBlock: boolean;
+}
+
+export const DEFAULT_PREFS: PagePrefs = { target: 'auto', zoom: 'fit', pageBreaks: true, titleBlock: false };
+const PREFIX = 'qwrite.page.prefs:';
+
+export function sanitizePrefs(j: any): PagePrefs {
+  const d = DEFAULT_PREFS;
+  return {
+    target: j?.target === 'pdf' || j?.target === 'docx' || j?.target === 'html' ? j.target : d.target,
+    zoom: ZOOMS.includes(j?.zoom) ? j.zoom : d.zoom,
+    pageBreaks: typeof j?.pageBreaks === 'boolean' ? j.pageBreaks : d.pageBreaks,
+    titleBlock: typeof j?.titleBlock === 'boolean' ? j.titleBlock : d.titleBlock,
+  };
+}
+
+const cache = new Map<string, PagePrefs>();
+/** Bumped on every change so React subscribers re-read. */
+const version = new Store<{ v: number }>({ v: 0 });
+
+export function getPagePrefs(path: string): PagePrefs {
+  let p = cache.get(path);
+  if (!p) {
+    try {
+      p = sanitizePrefs(JSON.parse(localStorage.getItem(PREFIX + path) ?? '{}'));
+    } catch {
+      p = { ...DEFAULT_PREFS };
+    }
+    cache.set(path, p);
+  }
+  return p;
+}
+
+export function setPagePrefs(path: string, patch: Partial<PagePrefs>): void {
+  const next = sanitizePrefs({ ...getPagePrefs(path), ...patch });
+  cache.set(path, next);
+  try {
+    localStorage.setItem(PREFIX + path, JSON.stringify(next));
+  } catch {
+    /* storage unavailable: keep the choice for this session */
+  }
+  version.set((s) => ({ v: s.v + 1 }));
+}
+
+export function usePagePrefs(path: string): PagePrefs {
+  useStore(version, (s) => s.v);
+  return getPagePrefs(path);
+}

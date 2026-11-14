@@ -6,6 +6,7 @@ import type { Node as PMNode } from '@tiptap/pm/model';
 import type { PandocInline } from '@qwrite/core/types';
 import { citeRawText } from './schema';
 import { stringify } from '../pandoc/text';
+import { qwTableLabel } from '../table/pandoc';
 
 export type XrefKind = 'fig' | 'tbl' | 'eq' | 'sec' | 'lst';
 export const XREF_PREFIXES: XrefKind[] = ['fig', 'tbl', 'sec', 'eq', 'lst'];
@@ -124,6 +125,9 @@ export function computeDerived(doc: PMNode): Derived {
         if (k === 'fig' || k === 'tbl') add(id, k, pos, node.textContent.slice(0, 80));
         break;
       }
+      case 'qwTable':
+        add(qwTableLabel(node), 'tbl', pos, node.firstChild?.type.name === 'tableCaption' ? node.firstChild.textContent : '');
+        break;
       case 'tableBlock':
         add(tableLabel(a.json), 'tbl', pos, stringify(a.json?.c?.[1]?.[1]?.[0]?.c ?? []).replace(TBL_LABEL_RE, '').trim());
         break;

@@ -308,6 +308,7 @@ export class DocController {
         this.sourceView?.setText(res.doc.text, true);
         return res;
       }
+      await this.saveIfDirty();
       return (await this.roundTrip(req as unknown as () => Promise<SaveResponse>)) as unknown as R;
     });
   }
@@ -345,7 +346,25 @@ export class DocController {
       return;
     }
     if (this.dirty) return this.flush();
-    await this.exclusive(() => this.roundTrip(() => api.getDoc()));
+    await this.exclusive(async () => {
+      // The user may have typed while this waited for the chain: save that instead of reloading over it.
+      if (await this.saveIfDirty()) return;
+      await this.roundTrip(() => api.getDoc());
+    });
+  }
+
+  /**
+   * Inside `exclusive`: save unsaved visual edits first. A round trip that is not a save (reload,
+   * reject, reply, front matter) must never start with unsaved edits in the editor: `syncWithServer`
+   * treats everything in the sent document as known to the server, so an edit made before the
+   * request (but after the last save) would be replaced by the server's older text and lost.
+   * Returns true if it saved.
+   */
+  private async saveIfDirty(): Promise<boolean> {
+    if (!this.dirty || this.store.get().mode !== 'visual') return false;
+    clearTimeout(this.saveTimer);
+    for (let i = 0; i < 5 && this.dirty; i++) await this.saveBlocks();
+    return true;
   }
 
   // -------------------------------------------------------------------------
@@ -453,7 +472,9 @@ export class DocController {
           this.sourceText = res.doc.text;
           this.sourceView?.setText(res.doc.text, true);
         } else {
-          await this.roundTrip(() => api.patchFrontmatter({ baseVersion: payload.version, set, unset }));
+          await this.saveIfDirty();
+          const base = this.store.get().payload ?? payload;
+          await this.roundTrip(() => api.patchFrontmatter({ baseVersion: base.version, set, unset }));
         }
         this.store.set({ saveState: this.dirty ? 'unsaved' : 'saved', saveError: null });
       } catch (e) {

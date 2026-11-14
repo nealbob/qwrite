@@ -61,11 +61,13 @@ export class PandocService {
     return (await this.parseDoc(markdown)).blocks;
   }
 
-  async write(blocks: PandocBlock[]): Promise<string> {
+  /** Markdown for `blocks`; `columns` wraps paragraphs at that width instead of preserving breaks. */
+  async write(blocks: PandocBlock[], opts: { columns?: number } = {}): Promise<string> {
     if (blocks.length === 0) return '';
     await this.detect();
     const doc = { 'pandoc-api-version': this.apiVersion, meta: {}, blocks };
-    return restoreShortcodes(restoreChunks(await this.exec(['-f', 'json', '-t', 'markdown-smart', '--wrap=preserve'], JSON.stringify(doc))));
+    const wrap = opts.columns ? ['--wrap=auto', `--columns=${opts.columns}`] : ['--wrap=preserve'];
+    return restoreShortcodes(restoreChunks(await this.exec(['-f', 'json', '-t', 'markdown-smart', ...wrap], JSON.stringify(doc))));
   }
 }
 

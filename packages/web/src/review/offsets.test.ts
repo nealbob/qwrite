@@ -81,10 +81,12 @@ describe('offset map: report-review.qmd', () => {
     expect(doc.nodeAt(m.atoms[0].pos)!.type.name).toBe('mathInline');
   });
 
-  it('treats tables and display equations as atomic blocks', () => {
+  it('maps table cells to their text and treats display equations as atoms', () => {
     const tbl = map.blockAt(at('| Variable             | Mean'))!;
-    expect(tbl.atomic).toBe(true);
-    expect(tbl.nodes[0].node.type.name).toBe('tableBlock');
+    expect(tbl.atomic).toBe(false);
+    expect(tbl.nodes[0].node.type.name).toBe('qwTable');
+    const v = at('184.2');
+    expect(doc.textBetween(map.startPos(v)!, map.endPos(v + 5)!)).toBe('184.2');
     const eq = map.blockAt(at('\\ln A_{it}'))!;
     expect(eq.nodes.some((n) => n.node.type.name === 'equation')).toBe(true);
   });

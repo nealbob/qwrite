@@ -6,6 +6,7 @@ import type { Node as PMNode, Schema } from '@tiptap/pm/model';
 import type { PandocAttr, PandocBlock, PandocInline } from '@qwrite/core/types';
 import { inlinesToPM, pmToInlines } from './inlines';
 import { autoIdentifier } from './text';
+import { pmToTable, tableToPM, type Converters } from '../table/pandoc';
 
 const CALLOUT_RE = /^callout(-(note|tip|warning|important|caution))?$/;
 const EQ_LABEL_RE = /^\{#(eq-[^}\s]*)\}$/;
@@ -97,7 +98,8 @@ export function blockToPM(b: PandocBlock, schema: Schema): PMNode {
       );
     }
     case 'Table':
-      return N.tableBlock.create({ json: b });
+      // Editable when it maps exactly (see ../table/pandoc.ts), else a read-only preview.
+      return tableToPM(b, schema, tableConverters) ?? N.tableBlock.create({ json: b });
     case 'RawBlock':
       return N.rawBlock.create({ format: b.c[0], text: b.c[1] });
     default:
@@ -182,6 +184,8 @@ export function pmToBlocks(n: PMNode, ctx: Ctx = {}): PandocBlock[] {
       const math = { t: 'Math', c: [{ t: 'DisplayMath' }, a.tex] };
       return [{ t: 'Para', c: a.label ? [math, { t: a.sep ?? 'Space' }, { t: 'Str', c: `{#${a.label}}` }] : [math] }];
     }
+    case 'qwTable':
+      return [pmToTable(n, tableConverters)];
     case 'tableBlock':
     case 'opaqueBlock':
       return a.json ? [a.json] : [];
@@ -194,3 +198,10 @@ export function pmToBlocks(n: PMNode, ctx: Ctx = {}): PandocBlock[] {
       return [];
   }
 }
+
+const tableConverters: Converters = {
+  blockToPM: (b, schema) => blockToPM(b, schema),
+  inlinesToPM: (inl, schema) => inlinesToPM(inl, schema),
+  pmToBlocks: (n, tight) => pmToBlocks(n, { tight }),
+  pmToInlines: (n) => pmToInlines(n),
+};

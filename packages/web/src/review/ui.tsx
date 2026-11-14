@@ -13,6 +13,7 @@ import type { SidePanelTab } from '../ui/SidePanel';
 import { cleanMarkdown } from './plan';
 import { isAiHandle } from './comments';
 import { rationale, relTime, showMine, threadForAi, threadIsAi, waitingForAi, type ReviewState, type ReviewView } from './review';
+import { PageStatus } from '../ui/Page';
 import './review.css';
 
 export function useReview<S>(select: (s: ReviewState) => S): S {
@@ -611,6 +612,7 @@ export function StatusBar({ editor }: { editor: Editor | null }) {
   return (
     <footer className="qw-status">
       <span>{loaded ? `${words.toLocaleString()} words` : ''}</span>
+      {loaded && <PageStatus editor={editor} />}
       {showMine(trackHuman, changes) && (
         <button className="qw-status-btn" onClick={() => go('changes', 'human')} title="Your pending changes">
           <span className="qw-dot qw-by-human" /> {mine} mine

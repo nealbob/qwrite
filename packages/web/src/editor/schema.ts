@@ -22,6 +22,7 @@ import Code from '@tiptap/extension-code';
 import { BulletList, OrderedList, ListItem } from '@tiptap/extension-list';
 import type { PandocAttr } from '@qwrite/core/types';
 import { COMMENT_SPAN_ATTR, COMMENT_SPAN_CLASS } from '@qwrite/core/types';
+import { tableSchemaExtensions } from '../table/schema';
 
 export const EMPTY_ATTR: PandocAttr = ['', [], []];
 
@@ -39,6 +40,7 @@ export const TOP_LEVEL_TYPES = [
   'figure',
   'equation',
   'tableBlock',
+  'qwTable',
   'rawBlock',
   'opaqueBlock',
   'lockedBlock',
@@ -433,6 +435,7 @@ export const schemaExtensions = [
   Figure,
   Equation,
   TableBlock,
+  ...tableSchemaExtensions,
   RawBlock,
   OpaqueBlock,
   LockedBlock,

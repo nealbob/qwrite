@@ -6,6 +6,8 @@ import { api } from '../api';
 import { useAppState, useController } from './context';
 import { CALLOUT_TYPES } from '../editor/nodeviews/BlockViews';
 import { ReviewToolbar } from '../review/ui';
+import { TableMenu, openInsertTable } from '../table/TableUI';
+import { PageMenuItems } from './Page';
 import { insertLink, indent, outdent, setHeading, toggleList, toggleQuote, wrapInline, type InlineKind } from '../source/commands';
 import { useSourceFmt } from '../source/state';
 import { setSourcePrefs, useSourcePrefs } from '../source/prefs';
@@ -195,9 +197,10 @@ function ViewMenu() {
   const numbers = useSourcePrefs((p) => p.lineNumbers);
   const wrap = useSourcePrefs((p) => p.wrap);
   return (
-    <Menu label="View" title="Source view options">
+    <Menu label="View" title="Page and source view options">
       {() => (
         <>
+          <PageMenuItems />
           <div className="qw-menu-head">Source colour scheme</div>
           {SCHEMES.map((s) => (
             <button key={s.id} role="menuitemradio" aria-checked={scheme === s.id} onMouseDown={(e) => e.preventDefault()} onClick={() => setSourcePrefs({ scheme: s.id })}>
@@ -351,6 +354,7 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
                 {item('Inline math', () => c.insertMath(false))}
                 {item('Display equation', () => c.insertMath(true))}
                 {item('Image / figure…', () => c.store.set({ dialog: 'figure' }))}
+                {item('Table…', openInsertTable)}
                 <Sub label="Document field…" disabled={!fields.length}>
                   {fields.map((k) => (
                     <button
@@ -375,6 +379,7 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
             );
           }}
         </Menu>
+        <TableMenu editor={editor} />
       </div>
       <ReviewToolbar />
       <div className="qw-tb-spacer" />

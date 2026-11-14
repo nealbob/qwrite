@@ -88,9 +88,30 @@ function changeDecorations(doc: PMNode, specs: DecoSpec[], byId: Map<string, Cha
     flagged.add(key);
     out.push(Decoration.widget(at, () => flagDom(kind, c?.author ?? '', id), { side: -2, key: `flag-${key}-${c?.author}`, ignoreSelection: true }));
   };
+  // A change inside a table cell also tints that cell in the author's colour.
+  const tinted = new Set<number>();
+  const tintCell = (pos: number, kind: AuthorKind, id: string) => {
+    let $p;
+    try {
+      $p = doc.resolve(pos);
+    } catch {
+      return;
+    }
+    for (let d = $p.depth; d > 0; d--) {
+      const n = $p.node(d);
+      if (n.type.name !== 'tableCell' && n.type.name !== 'tableHeader') continue;
+      const at = $p.before(d);
+      if (tinted.has(at)) return;
+      tinted.add(at);
+      out.push(Decoration.node(at, at + n.nodeSize, { class: `qw-cell-changed qw-by-${kind}`, 'data-change': id }));
+      return;
+    }
+  };
   for (const s of specs) {
     const c = byId.get(s.change);
     const author = c?.author ?? '';
+    if (s.t === 'inline' || s.t === 'node') tintCell(s.from, s.kind, s.change);
+    else tintCell(s.pos, s.kind, s.change);
     if (s.t === 'inline') {
       out.push(Decoration.inline(s.from, s.to, { class: `qw-ins qw-by-${s.kind}`, 'data-change': s.change }));
       flagAt(s.from, s.kind, s.change);

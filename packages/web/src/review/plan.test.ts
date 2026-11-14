@@ -89,14 +89,17 @@ describe('planChanges', () => {
     expect(r.doc.resolve(s[0].pos).depth).toBe(0);
   });
 
-  it('edit inside a table -> the table node is marked modified', () => {
+  it('edit inside a table -> marked inside the edited cell', () => {
     const r = edit((t) => t.replace('|  184.2 |', '|  185.0 |'));
     expect(r.changes.length).toBeGreaterThan(0);
     const s = r.plan.specs;
     expect(s.length).toBeGreaterThan(0);
     for (const x of s) {
-      expect(x).toMatchObject({ t: 'node', cls: 'modified' });
-      if (x.t === 'node') expect(r.doc.nodeAt(x.from)!.type.name).toBe('tableBlock');
+      const pos = x.t === 'inline' || x.t === 'node' ? x.from : x.pos;
+      const $p = r.doc.resolve(pos);
+      const names = Array.from({ length: $p.depth + 1 }, (_v, d) => $p.node(d).type.name);
+      expect(names).toContain('tableCell');
+      expect($p.node(names.indexOf('tableCell')).textContent).toBe('185.0');
     }
   });
 

@@ -142,7 +142,7 @@ describe('Pandoc AST <-> ProseMirror', () => {
     expect(types).toContain('figure');
     expect(types).toContain('callout');
     expect(types).toContain('div');
-    expect(types).toContain('tableBlock');
+    expect(types).toContain('qwTable');
     expect(types).toContain('rawBlock');
     expect(types).toContain('opaqueBlock');
     const json = JSON.stringify(blocks.map((b) => blockToPM(b, schema).toJSON()));

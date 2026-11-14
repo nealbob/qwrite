@@ -1,0 +1,106 @@
+/* Page view: the sheet is styled from the document's front matter (see src/page/style.ts).
+   Variables --pv-* are set inline on the sheet by PageSheet. Sizes are physical (mm / pt). */
+
+.qw-zoom { margin: 0 auto; }
+
+.qw-page.qw-pv {
+  position: relative;
+  width: var(--pv-w);
+  max-width: none;
+  min-height: var(--pv-h);
+  padding: var(--pv-mt) var(--pv-mr) calc(var(--pv-mb) + var(--pv-trail, 0px)) var(--pv-ml);
+  font-family: var(--pv-body);
+  font-size: var(--pv-fs);
+  line-height: var(--pv-lh);
+  text-align: var(--pv-align);
+  hyphens: auto;
+  -webkit-hyphens: auto;
+  font-variant-ligatures: common-ligatures;
+  overflow-wrap: break-word;
+}
+.qw-pv .qw-doc { min-height: 2em; font: inherit; }
+.qw-pv .qw-doc > :first-child { margin-top: 0; }
+
+/* paragraphs */
+.qw-pv .qw-doc p { margin: 0 0 var(--pv-pgap); }
+.qw-pv .qw-doc p + p { text-indent: var(--pv-indent); }
+.qw-pv .qw-doc li > p { margin-bottom: calc(var(--pv-pgap) * 0.4); text-indent: 0; }
+.qw-pv .qw-doc ul, .qw-pv .qw-doc ol { margin: 0 0 var(--pv-pgap); }
+.qw-pv .qw-doc blockquote { margin: 0 0 var(--pv-pgap); }
+.qw-pv .qw-doc pre, .qw-pv .qw-doc code, .qw-pv .qw-doc kbd { font-family: var(--pv-mono); }
+.qw-pv .qw-doc pre { font-size: 0.85em; text-align: left; hyphens: none; }
+.qw-pv .qw-doc code { font-size: 0.88em; }
+
+/* headings */
+.qw-pv .qw-doc h1, .qw-pv .qw-doc h2, .qw-pv .qw-doc h3, .qw-pv .qw-doc h4, .qw-pv .qw-doc h5, .qw-pv .qw-doc h6 {
+  font-family: var(--pv-head); font-weight: var(--pv-hweight); color: var(--pv-hcolor);
+  line-height: 1.2; margin: var(--pv-hmt) 0 var(--pv-hmb); font-style: normal; text-align: left; hyphens: none;
+}
+.qw-pv .qw-doc h1 { font-size: var(--pv-h1); }
+.qw-pv .qw-doc h2 { font-size: var(--pv-h2); }
+.qw-pv .qw-doc h3 { font-size: var(--pv-h3); }
+.qw-pv .qw-doc h4 { font-size: var(--pv-h4); }
+.qw-pv .qw-doc h5 { font-size: var(--pv-h5); }
+.qw-pv .qw-doc h6 { font-size: var(--pv-h6); }
+.qw-pv-docx .qw-doc h4, .qw-pv-docx .qw-doc h5, .qw-pv-docx .qw-doc h6 { font-style: italic; }
+.qw-pv .qw-doc [data-secnum]::before { content: attr(data-secnum); margin-right: 0.6em; }
+.qw-pv-html .qw-doc h1, .qw-pv-html .qw-doc h2 { padding-bottom: 0.2em; }
+
+/* figures, captions, references follow the body text */
+.qw-pv .qw-doc .qw-figure figcaption { font-size: 0.92em; }
+.qw-pv .qw-references { font-size: inherit; text-align: left; border-top: 0; margin-top: 1.4em; padding-top: 0; }
+.qw-pv .qw-references h2 { font-family: var(--pv-head); font-weight: var(--pv-hweight); color: var(--pv-hcolor); font-size: var(--pv-h2); margin: var(--pv-hmt) 0 var(--pv-hmb); line-height: 1.2; }
+.qw-pv .qw-references .csl-entry { font-size: inherit; margin: 0 0 0.5em; }
+
+/* columns (typst `columns: n`): shown continuous, without page breaks */
+.qw-pv.is-columns .qw-doc { column-count: var(--pv-cols); column-gap: 1.5em; }
+
+/* generated title block (only when the user turns it on) */
+.qw-titleblock { margin-bottom: 1.6em; text-align: center; user-select: none; opacity: 0.95; }
+.qw-titleblock .qw-tb-title { font-family: var(--pv-head); font-weight: 700; font-size: 1.5em; line-height: 1.25; }
+.qw-titleblock .qw-tb-subtitle { font-family: var(--pv-head); font-weight: 700; font-size: 1.25em; margin-top: 0.3em; }
+.qw-titleblock .qw-tb-authors { display: flex; justify-content: center; flex-wrap: wrap; gap: 0.8em 2.5em; margin-top: 1.2em; }
+.qw-titleblock .qw-tb-aff { font-size: 0.9em; }
+.qw-titleblock .qw-tb-date { margin-top: 1em; }
+.qw-titleblock .qw-tb-abstract { margin: 1.6em 2em 0; text-align: justify; font-size: 0.95em; }
+.qw-pv-docx .qw-titleblock .qw-tb-title { font-weight: 400; font-size: 28pt; }
+.qw-pv-docx .qw-titleblock .qw-tb-subtitle { font-weight: 400; font-size: 15pt; color: #595959; }
+.qw-pv-docx .qw-titleblock .qw-tb-abstract { font-size: 10pt; text-align: left; margin: 1em 0 0; }
+.qw-pv-html .qw-titleblock { text-align: left; }
+.qw-pv-html .qw-titleblock .qw-tb-title { font-size: 2.2em; font-weight: 500; }
+.qw-pv-html .qw-titleblock .qw-tb-subtitle { font-weight: 400; color: #555; }
+.qw-pv-html .qw-titleblock .qw-tb-authors { justify-content: flex-start; }
+.qw-pv-html .qw-titleblock .qw-tb-abstract { margin-left: 0; margin-right: 0; text-align: left; }
+
+/* generated table of contents (non-editable) */
+.qw-toc { margin: 0 0 1.6em; padding: 0.2em 0; text-align: left; user-select: none; }
+.qw-toc-title { font-family: var(--pv-head); font-weight: 700; font-size: var(--pv-h2); margin-bottom: 0.6em; }
+.qw-toc ul { list-style: none; margin: 0; padding: 0; }
+.qw-toc li { margin: 0.15em 0; }
+.qw-toc a { display: flex; justify-content: space-between; gap: 1em; color: inherit; text-decoration: none; }
+.qw-toc a:hover { color: var(--qw-accent); }
+.qw-toc-page { margin-left: auto; color: #555; }
+.qw-toc::after { content: 'generated from the headings'; display: block; margin-top: 0.4em; font: 10px var(--qw-sans); color: var(--qw-muted); }
+
+/* page gaps: bottom margin + footer of one sheet, the gap, top margin of the next */
+.qw-pgbreak {
+  margin: 0 calc(var(--pv-mr) * -1) 0 calc(var(--pv-ml) * -1);
+  user-select: none; pointer-events: none; text-indent: 0; text-align: left;
+}
+.qw-pgb-end { position: relative; height: calc(var(--fill) + var(--pv-mb)); background: var(--qw-page); }
+.qw-pgb-gap {
+  position: relative; z-index: 1; height: var(--gap); margin: 0 -20px; background: var(--qw-desk);
+  box-shadow: inset 0 7px 6px -6px rgba(0, 0, 0, 0.28), inset 0 -7px 6px -6px rgba(0, 0, 0, 0.28);
+}
+.qw-pgb-top { height: var(--pv-mt); background: var(--qw-page); }
+.qw-pgb-num, .qw-pgb-last .qw-pgb-num {
+  position: absolute; left: 0; right: 0; bottom: calc(var(--pv-mb) * 0.3); text-align: center;
+  font: 11px var(--qw-sans); color: #8a8f96; line-height: 1;
+}
+.qw-pgb-last { position: absolute; left: 0; right: 0; bottom: 0; height: var(--pv-mb); pointer-events: none; }
+.qw-pv .qw-pgbreak + * { margin-top: 0 !important; }
+.qw-pv-html .qw-pgb-last { display: none; }
+
+@media print {
+  .qw-pgbreak, .qw-pgb-last { display: none; }
+}

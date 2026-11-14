@@ -146,7 +146,93 @@ reference no longer exists are dropped.
 **Concurrent edits.** Every save carries `baseVersion`. If the disk no longer
 matches it, the server does `merge3(base, ours, theirs)` and returns the merged
 document. The file watcher pushes `doc-changed` over the websocket; the editor
-then saves any pending edits (which merges) and reloads.
+then saves any pending edits (which merges) and reloads. Any round trip that
+is not a save (reload, reject, reply, front matter) first saves unsaved visual
+edits, inside the same serialised chain: `syncWithServer` treats the sent
+document as known to the server, so an edit made after the last save but
+before such a request would otherwise be replaced by the server's older text.
+
+**Verification.** After an edited block is written (reconciled, tables by the
+table writer) the server parses it again, with the footnote definitions it
+refers to, and compares the AST with the one the editor sent
+(`server/src/verify.ts`: Str/Space/SoftBreak runs compared as text, edge
+spaces of paragraphs, citation note numbers and table ColSpec widths ignored,
+comment spans unwrapped). If they differ it falls back to the unreconciled
+rendering, then (for blocks with tables) to tables written from scratch; the
+counts are in `DocService.verifyStats` and a warning is logged.
+
+## Tables
+
+Pandoc `Table` blocks are edited as tables (`packages/web/src/table/`), on
+Tiptap's MIT table extension (prosemirror-tables: cell selection, merge/split,
+column resizing). Node `qwTable` holds an optional `tableCaption` (inline,
+shown above the table as "Table N: …" like Quarto) and the `table`; cells hold
+blocks (Plain vs Para kept). `table/pandoc.ts` maps losslessly: Table/row/cell
+attrs, cell alignment, head/body/foot attrs and rowHeadColumns are node attrs;
+column specs live on the cells (`colspec`, one [alignment, width] per covered
+column) so they follow every row/column operation; head rows are the leading
+rows of header cells, foot rows carry `foot`. The caption's trailing Quarto
+attribute (` {#tbl-x tbl-colwidths="[30,70]"}`, plain Str tokens in Pandoc
+3.6) is cut into `capTail` and re-attached verbatim; the label is edited there.
+A table that cannot be held exactly (several bodies, intermediate head rows,
+ragged spans, an empty Plain in a cell, a caption that is not one Plain/Para)
+stays the read-only `tableBlock` preview, always `keep`. A conversion back
+must equal the loaded AST (SoftBreak as Space) or the table is shown
+read-only.
+
+**Widths.** Pandoc does not round-trip ColSpec widths through markdown (pipe
+tables get widths from dash counts only when a line exceeds 72 columns; grid
+tables always get them from dashes, approximately). So: column widths in the
+editor are px on the cells; unchanged widths emit the loaded AST unchanged; a
+resize of a table that a pipe table can hold writes `tbl-colwidths` (integer
+percentages, sum 100) into the caption attribute, which round-trips exactly
+and which Quarto applies (HTML, DOCX, Typst). Quarto's `tbl-colwidths`
+handling rebuilds tables as simple tables, dropping colspans and extra header
+rows, so a table that needs a grid table gets its widths as ColSpec widths
+instead, written as the grid's column widths (round trip: approximate, by
+dash counts). "Auto widths" clears both.
+
+**Writing** (`server/src/tables.ts`). Pandoc 3.6's writer prefers simple
+tables, drops spans and wraps narrow grid cells mid-word, so tables are
+written by qwrite: a pipe table when possible (one header row or none, no
+spans, single-Plain cells, no foot), else a grid table (spans, several header
+rows, foot, block content, alignment colons on the header separator). Cell
+contents are rendered by Pandoc in batches (footnotes inside cells get real
+labels). In an edited block, each table is replaced by a placeholder before
+the token reconcile, so the merge only sees prose; the table's text comes
+from the writer, which matches rows and columns with the original source (LCS,
+then equal gaps paired) and keeps every unchanged cell's bytes: a cell edit in
+a pipe table rewrites one line, a row add adds one line, an alignment change
+rewrites the separator, a caption/label change rewrites the caption line, a
+cell edit in a grid table rewrites that row's lines (all lines if a column must
+widen). Simple and multiline tables are rewritten as pipe/grid tables on their
+first edit. Caption: `: Caption {#tbl-x}` after the table (an original
+`Table:` prefix or caption-before position is kept).
+
+**Editing.** Insert > Table… (grid picker, header row, caption, label); Table
+menu (top bar, enabled in a table) and right-click menu: insert/delete
+rows and columns, delete table, merge/split, header rows (rows 0..n),
+"header column" (bold first column: markdown has no row headers), column
+alignment, move rows/columns, equal/auto widths, caption, label, notes. Tab /
+Shift+Tab move between cells (Tab in the last cell adds a row); in a table
+without spans or multi-block cells Enter moves down (adding a row at the
+bottom), Shift+Enter makes a new paragraph in the cell (the table then needs a
+grid table). Hover handles at the edges select a row/column or add one. Paste:
+tab-separated text (spreadsheets) outside a table makes a table (header row
+guessed; numeric columns right-aligned); inside a table it fills the cells from
+the cursor/selection, extending the table; HTML tables likewise (numeric
+columns right-aligned). Per-cell alignment overrides are kept when loaded but
+not offered: markdown cannot write them.
+
+**Notes under a table** ("Add note/source below") are ordinary paragraphs
+right after the table starting with *Source:* / Note:, styled smaller in the
+editor. They render as normal paragraphs below the table in HTML, DOCX and
+Typst; Quarto has no table-notes syntax, and putting them in the caption would
+place them above the table.
+
+**Review.** Changes inside a table map to the cells' text like any prose;
+the cell holding a change is also tinted in the author's colour. The
+read-only preview keeps the whole-node "modified" decoration.
 
 ## Git model
 
@@ -325,3 +411,46 @@ creates `.qmd` / `.md` files; the Host/Origin checks apply as everywhere.
 the running app's HTTP API, for clients that only launch stdio servers).
 
 Writing memory (`get_memory`, `propose_memory_update`) is planned for v0.5.
+
+## Page view
+
+There is one view: the editor itself, drawn as a page styled from the
+document's front matter. Code: `packages/web/src/page/` (pure style and
+pagination, one ProseMirror decoration plugin, `page.css`) and
+`ui/Page.tsx` (sheet, title block, table of contents, menu, status item).
+
+- `derivePageStyle(meta, target)` follows Quarto's option names: top-level
+  options, overridden by `format.typst` / `format.pdf` / `format.docx` /
+  `format.html`. View > "Preview as" picks PDF / Word / HTML (default: the
+  first format listed). Preferences (target, zoom, page breaks, title block)
+  are stored in localStorage per document path.
+- **Matched**: paper size and orientation, margins (`margin: {x,y,...}`,
+  `geometry`), font size, line height and `linestretch`, paragraph spacing and
+  indent, justified vs ragged text, heading sizes, section numbers (the same
+  numbers as the outline and cross-references: `derived.outline`), table of
+  contents (`toc`, `toc-depth`, `toc-title`), `columns` (shown continuous),
+  `{{< pagebreak >}}`. The title block is hidden unless View > "Show title
+  block (as exported)" is on.
+- **Approximate**: fonts (Libertinus, Aptos, Computer Modern are rarely
+  installed; a metrically close system font is used and nothing is
+  downloaded), pagination (blocks are measured and never split, headings
+  keep with the next block, so a page can end earlier than in the export;
+  blocks taller than a page overflow; the reference list is paginated
+  per entry), LaTeX margins (KOMA defaults, unchecked), Word headers/footers,
+  Quarto's table-of-contents page numbers. Page numbers are drawn on screen
+  even when the export has none.
+- **Pagination**: on idle (220 ms after the last edit, ResizeObserver, font
+  load) the plugin measures the top-level blocks, runs the pure `paginate()`,
+  and renders each break as a widget decoration before the first block of the
+  next page (decorations only: the document and the saved file are never
+  touched). Widgets are mapped through edits in between. Zoom is CSS `zoom`
+  on the sheet wrapper; the layout pass divides measurements by the effective
+  zoom.
+- **Compared with real exports** (fixtures/report-basic.qmd, a4, 2.5 cm
+  margins, `quarto render --to typst`, DOCX through LibreOffice): Typst PDF
+  6 pages / ~98 characters per line / 14.4 pt line pitch at 11 pt; the page
+  view gives 6 pages, 14.4 pt line pitch and ~97 characters per line with
+  Cambria in place of Libertinus; page 1 holds 398 words against 395, the
+  first break falls before "Data" as in the PDF, later breaks differ by up
+  to a paragraph because Typst splits paragraphs across pages and the view
+  does not.
