@@ -122,7 +122,9 @@ function ChangeCard({ ch, text }: { ch: Change; text: string }) {
 export function TrackSwitch() {
   const c = useController();
   const on = useReview((s) => s.trackHuman);
-  const label = on
+  const label = on === null
+    ? 'Unavailable: the running qwrite server is older than this window. Stop qwrite and start it again.'
+    : on
     ? 'Your edits show as tracked changes for review. AI edits are always tracked.'
     : 'Your edits are saved to history but not marked up or awaiting approval. AI edits are always tracked.';
   return (
@@ -157,9 +159,6 @@ export function ChangesTab() {
   const set = (p: Partial<ReviewState>) => c.review.store.set(p);
   return (
     <div className="qw-review-tab">
-      <div className="qw-review-bar">
-        <TrackSwitch />
-      </div>
       <div className="qw-review-bar">
         <div className="qw-seg" role="group" aria-label="Filter by author">
           {(
@@ -566,6 +565,7 @@ export function ReviewToolbar() {
           </option>
         ))}
       </select>
+      <TrackSwitch />
     </div>
   );
 }
@@ -622,7 +622,7 @@ export function StatusBar({ editor }: { editor: Editor | null }) {
         <button
           className="qw-status-btn qw-muted"
           onClick={() => go('changes')}
-          title={trackHuman ? 'Your edits are tracked for review (switch in the Changes tab)' : 'Your edits are saved but not tracked (switch in the Changes tab)'}
+          title={trackHuman ? 'Your edits are tracked for review (switch in the toolbar)' : 'Your edits are saved but not tracked (switch in the toolbar)'}
         >
           {trackHuman ? 'Tracking my changes' : 'Not tracking my changes'}
         </button>

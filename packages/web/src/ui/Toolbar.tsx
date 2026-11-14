@@ -261,6 +261,16 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
         {name || 'qwrite'}
       </span>
       <div className="qw-tb-group">
+        <div className="qw-mode-toggle" role="group" aria-label="Editing mode">
+          <button className={mode === 'visual' ? 'is-active' : ''} disabled={!ready} onClick={() => void c.setMode('visual')}>
+            Visual
+          </button>
+          <button className={mode === 'source' ? 'is-active' : ''} disabled={!ready} onClick={() => void c.setMode('source')}>
+            Source
+          </button>
+        </div>
+      </div>
+      <div className="qw-tb-group">
         <Btn title="Undo (Ctrl+Z)" disabled={!on || !(source ? sf.canUndo : f?.canUndo)} onClick={() => (source ? c.sourceView?.undo() : chain().undo().run())}>
           ↶
         </Btn>
@@ -384,14 +394,6 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
       <ReviewToolbar />
       <div className="qw-tb-spacer" />
       <div className="qw-tb-group qw-tb-right">
-        <div className="qw-mode-toggle" role="group" aria-label="Editing mode">
-          <button className={mode === 'visual' ? 'is-active' : ''} disabled={!ready} onClick={() => void c.setMode('visual')}>
-            Visual
-          </button>
-          <button className={mode === 'source' ? 'is-active' : ''} disabled={!ready} onClick={() => void c.setMode('source')}>
-            Source
-          </button>
-        </div>
         <SaveIndicator />
       </div>
     </div>

@@ -149,11 +149,19 @@ export class ReviewController {
 
   // ---------------------------------------------------------------- settings
 
+  private warnedStale = false;
+
   async loadSettings(): Promise<void> {
     try {
       const s = await api.getSettings();
       this.store.set({ trackHuman: s.trackHuman });
-    } catch {
+    } catch (e) {
+      // A 404 means the server predates this UI build (it serves the UI from disk, so a
+      // rebuild without a restart leaves an old server behind a new window).
+      if (e instanceof ApiError && e.status === 404 && !this.warnedStale) {
+        this.warnedStale = true;
+        this.doc.toast('qwrite was updated but the running server is the old one. Stop it (Ctrl+C) and start it again.');
+      }
       /* no document open / offline: keep what we have */
     }
   }
