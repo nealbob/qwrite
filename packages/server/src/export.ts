@@ -74,7 +74,8 @@ interface Edit {
  * Build the markdown used for a tracked-changes Word export: pending changes inside prose become
  * `.insertion` / `.deletion` spans and comments become `.comment-start` / `.comment-end` spans.
  */
-export function buildTrackedMarkdown(text: string, set: ChangeSet): string {
+export function buildTrackedMarkdown(text: string, set: ChangeSet, /** comment handle -> display name (e.g. claude-code -> Claude Code) */ names: Map<string, string> = new Map()): string {
+  const who = (h: string | undefined) => (h ? (names.get(h) ?? h) : 'unknown');
   const threads = parseComments(text);
   const blocks = splitBlocks(text);
   const edits: Edit[] = [];
@@ -110,13 +111,13 @@ export function buildTrackedMarkdown(text: string, set: ChangeSet): string {
   let cid = 1000;
   for (const t of threads) {
     const first = t.entries[0];
-    const body = t.entries.map((e, i) => (i === 0 ? e.body : `${e.author}: ${e.body}`)).join('\n\n');
+    const body = t.entries.map((e, i) => (i === 0 ? e.body : `${who(e.author)}: ${e.body}`)).join('\n\n');
     const id = cid++;
     edits.push({
       start: t.start,
       end: t.end,
       text:
-        `[${esc(body)}]{.comment-start id="${id}" author="${attr(first?.author ?? 'unknown')}" date="${attr(first?.date ?? now)}"}` +
+        `[${esc(body)}]{.comment-start id="${id}" author="${attr(who(first?.author))}" date="${attr(first?.date ?? now)}"}` +
         t.anchor +
         `[]{.comment-end id="${id}"}`,
     });
@@ -163,7 +164,7 @@ export class ExportService {
     const text = await this.doc.currentText();
     if (req.format === 'docx' && req.trackChanges) {
       const c = await this.review.compute();
-      return buildTrackedMarkdown(text, c.set);
+      return buildTrackedMarkdown(text, c.set, new Map(c.authors.map((a) => [a.handle, a.name])));
     }
     return stripComments(text);
   }

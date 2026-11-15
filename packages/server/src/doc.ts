@@ -28,7 +28,7 @@ import {
   type ServerEvent,
   type SourceBlock,
 } from '@qwrite/core';
-import { AI_IDENTITY, GitService, aiIdentity, type Identity } from './git.js';
+import { GitService, OUTSIDE_IDENTITY, aiIdentity, type Identity } from './git.js';
 import { PandocService } from './pandoc.js';
 import { CellRenderer, TableWriter, findTableRegions, matchSeq, splitTableSource, type Region } from './tables.js';
 import { astEquivalent, canonJson, mapTables, tablesIn, unwrapComments } from './verify.js';
@@ -53,7 +53,7 @@ export interface Snapshot {
   blocks: DocBlock[];
 }
 
-function handleOf(name: string): string {
+export function handleOf(name: string): string {
   return name.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^\p{L}\p{N}_.-]/gu, '') || 'user';
 }
 
@@ -283,10 +283,18 @@ export class DocService {
     this.watcher.on('change', handler).on('add', handler);
   }
 
-  /** Detect an edit made outside the server and commit it as the AI author. Returns true if one was found. */
+  /**
+   * Detect an edit made outside the server and commit it. A file write carries no identity, so:
+   * content HEAD already holds (someone committed it themselves) keeps that commit's author; anything
+   * else is credited to `outsideAuthor()` (the document's outsideEditAuthor setting, by default the
+   * neutral "Outside edit", which the web app then asks about). Returns true if an edit was found.
+   */
   checkExternal(): Promise<boolean> {
     return this.io.run(() => this.sync());
   }
+
+  /** Who an outside edit is credited to; `ask` = tell the clients so the user can say who it was. Set by the review service. */
+  outsideAuthor?: () => Promise<{ author: Identity; ask: boolean }>;
 
   private async sync(): Promise<boolean> {
     let raw: string;
@@ -298,10 +306,31 @@ export class DocService {
     const disk = normalizeEol(raw);
     this.eol = detectEol(raw);
     if (disk === this.known) return false;
+    const prev = this.known;
     this.known = disk;
-    await this.git.commitDoc({ author: AI_IDENTITY, message: 'External edit' });
-    this.emit({ type: 'doc-changed', version: hashText(disk), source: 'external' });
+    const head = await this.git.headSha();
+    const committed = !!head && (await this.git.readAt(head)) === disk;
+    let who: { author: Identity; ask: boolean } = { author: OUTSIDE_IDENTITY, ask: false };
+    if (!committed && this.outsideAuthor) {
+      try {
+        who = await this.outsideAuthor();
+      } catch {
+        /* settings unreadable: neutral author */
+      }
+    }
+    const sha = committed ? null : await this.git.commitDoc({ author: who.author, message: 'External edit' });
+    // An outside edit credited to the human (setting 'me', or the user's own git commit) follows
+    // "Track my changes" like the human's own edits.
+    let human = !committed && who.author.email === this.git.human.email;
+    if (committed) {
+      const a = await this.git.commitAuthor(head!);
+      human = this.git.kindOf(a.name, a.email) === 'human';
+    }
+    if (human && this.onWrite) await this.onWrite({ prev, next: disk, author: this.git.human, source: 'external' });
+    const version = hashText(disk);
+    this.emit({ type: 'doc-changed', version, source: 'external' });
     this.emit({ type: 'changes-updated' });
+    if (sha && who.ask) this.emit({ type: 'outside-edit', sha, author: who.author.name, version });
     return true;
   }
 

@@ -18,10 +18,14 @@ import {
   type ChangesResponse,
   type DocPayload,
   type QwriteSettings,
+  type AttributeRequest,
+  type AuthorInfo,
+  type Version,
+  OUTSIDE_EDIT_AUTHOR,
 } from '@qwrite/core';
-import type { DocService, WriteSource } from './doc.js';
-import type { Identity } from './git.js';
-import { SettingsService } from './settings.js';
+import { handleOf, type DocService, type WriteSource } from './doc.js';
+import { OUTSIDE_IDENTITY, aiIdentity, type Identity } from './git.js';
+import { AttributionStore, SettingsService, cleanAuthorName } from './settings.js';
 import { HttpError, Mutex } from './util.js';
 
 export interface Computed {
@@ -35,6 +39,9 @@ export interface Computed {
   fellBack: boolean;
   /** Stripped -> real offsets of the current text. */
   toReal: (offset: number, bias: 'start' | 'end') => number;
+  /** The version chain the changes were computed from (overrides applied). */
+  versions: Version[];
+  authors: AuthorInfo[];
 }
 
 /**
@@ -117,10 +124,24 @@ function spliceReject(real: string, ms: number, me: number, deleted: string): st
 export class ReviewService {
   private lock = new Mutex();
   readonly settings: SettingsService;
+  readonly attribution: AttributionStore;
 
   constructor(private doc: DocService) {
     this.settings = new SettingsService(doc.dir, doc.name);
+    this.attribution = new AttributionStore(doc.dir);
     doc.onWrite = (w) => this.afterWrite(w);
+    doc.outsideAuthor = () => this.outsideAuthor();
+    // A re-attributed commit must keep its sha: never squash the next autosave into it.
+    doc.git.pinned = async (sha) => sha in (await this.attribution.get());
+  }
+
+  /** Who an outside edit is credited to, from the document's outsideEditAuthor setting. */
+  private async outsideAuthor(): Promise<{ author: Identity; ask: boolean }> {
+    const v = (await this.settings.get()).outsideEditAuthor;
+    const human = this.doc.git.human;
+    if (v === 'me' || v === human.name) return { author: human, ask: false };
+    if (v === 'ask') return { author: OUTSIDE_IDENTITY, ask: true };
+    return { author: aiIdentity(v), ask: false };
   }
 
   get logPath(): string {
@@ -145,23 +166,33 @@ export class ReviewService {
    * editor (blocks, source text, front matter, comment actions) is folded into
    * the baseline as it is committed, so it never shows as a pending change.
    * Pending changes it touches stay pending (see foldEdit). Review actions
-   * (reject) and AI / external edits are never folded.
+   * (reject) and AI edits are never folded; an outside edit is folded only
+   * when it is credited to the human (outsideEditAuthor 'me').
    */
   private async afterWrite(w: { prev: string; next: string; author: Identity; source: WriteSource }): Promise<void> {
-    if (w.source !== 'editor') return;
+    if (w.source !== 'editor' && w.source !== 'external') return;
     const git = this.doc.git;
     if (w.author.email !== git.human.email) return;
     if ((await this.settings.get()).trackHuman) return;
-    const prev = stripCommentsWithMap(w.prev).text;
-    const next = stripCommentsWithMap(w.next).text;
-    if (prev === next) return;
+    await this.fold([{ prev: w.prev, next: w.next }], true);
+  }
+
+  /** Fold untracked human edits (prev -> next, in order) into the baseline. */
+  private async fold(edits: Array<{ prev: string; next: string }>, moveHead: boolean): Promise<void> {
+    const git = this.doc.git;
     await git.exclusive(async () => {
       const b = await git.readBaseline();
       if (!b) return;
-      const folded = foldEdit(b.text, prev, next);
+      let folded = b.text;
+      let last = '';
+      for (const e of edits) {
+        const prev = stripCommentsWithMap(e.prev).text;
+        last = stripCommentsWithMap(e.next).text;
+        if (prev !== last) folded = foldEdit(folded, prev, last);
+      }
       if (folded === b.text) return;
       // Nothing left pending: also move Qwrite-Head up, so the version chain stays short.
-      const head = folded === next ? await git.squashSafeHead() : b.head;
+      const head = moveHead && folded === last ? await git.squashSafeHead() : b.head;
       await git.writeBaseline(folded, head);
     });
   }
@@ -176,7 +207,7 @@ export class ReviewService {
   /** Same, for a caller that holds the document lock. */
   private async computeHeld(): Promise<Computed> {
     const text = this.doc.text;
-    const chain = await this.doc.git.versionChain(text);
+    const chain = await this.doc.git.versionChain(text, await this.attribution.get());
     const { trackHuman } = await this.settings.get();
     // Comments are not edits: every version is compared with its comment markup removed.
     const r = computeChanges(
@@ -210,7 +241,42 @@ export class ReviewService {
       baselineHead: chain.baseline.head,
       fellBack: chain.fellBack,
       toReal: (o, bias) => map.toOriginal(o, bias),
+      versions: chain.versions,
+      authors: await this.authorsFor(chain.versions, text),
     };
+  }
+
+  /**
+   * Every author of this document with a stable colour: the human, then the non-human authors of the
+   * version chain and of comments (a comment handle that matches no known name is its own author), in
+   * order of first appearance; slots are persisted so they never shuffle. The neutral "Outside edit"
+   * has its own colour, outside the palette.
+   */
+  private async authorsFor(versions: Version[], text: string): Promise<AuthorInfo[]> {
+    const human = this.doc.git.human.name;
+    const humanHandle = handleOf(human);
+    const seen: string[] = [];
+    let outside = false;
+    for (const v of versions.slice(1)) {
+      if (v.authorKind !== 'ai') continue;
+      if (v.author === OUTSIDE_EDIT_AUTHOR) outside = true;
+      else if (!seen.includes(v.author)) seen.push(v.author);
+    }
+    const prior = (await this.settings.get()).authorColors;
+    const handles = new Set([...seen, ...Object.keys(prior)].map(handleOf));
+    for (const t of parseComments(text))
+      for (const e of t.entries) {
+        const h = e.author;
+        if (!h || h === 'unknown' || h === humanHandle || handles.has(h)) continue;
+        handles.add(h);
+        seen.push(h);
+      }
+    const { colors } = await this.settings.ensureColors(seen);
+    const out: AuthorInfo[] = [{ name: human, kind: 'human', handle: humanHandle, color: 'human' }];
+    if (outside) out.push({ name: OUTSIDE_EDIT_AUTHOR, kind: 'ai', handle: handleOf(OUTSIDE_EDIT_AUTHOR), color: 'outside' });
+    for (const [name, slot] of Object.entries(colors).sort((a, b) => a[1] - b[1]))
+      if (name !== human && name !== OUTSIDE_EDIT_AUTHOR) out.push({ name, kind: 'ai', handle: handleOf(name), color: `c${slot}` });
+    return out;
   }
 
   /**
@@ -243,6 +309,7 @@ export class ReviewService {
       changes: c.set.changes,
       authorship: c.authorship,
       version: hashText(c.set.curText),
+      authors: c.authors,
     };
   }
 
@@ -431,6 +498,57 @@ export class ReviewService {
         await this.log('reject', c.set.changes);
         await this.tidyHeld();
         return { doc: res.doc, changes: this.toResponse(await this.computeHeld()) };
+      }),
+    );
+  }
+
+  // ------------------------------------------------------------------ attribution
+
+  /**
+   * Re-attribute commits without rewriting history: the override is stored in `.qwrite/attribution.json`
+   * and applied when the version chain is built. `id` names a change (all the commits it came from);
+   * null means `req.shas`. Credited to the human while "Track my changes" is off, the commits' edits
+   * are folded into the baseline as if the human had typed them (they stop being pending).
+   */
+  attribute(id: string | null, req: AttributeRequest = {}): Promise<ChangesResponse> {
+    return this.lock.run(() =>
+      this.doc.locked(async () => {
+        const git = this.doc.git;
+        const kind = req.authorKind === 'human' ? 'human' : 'ai';
+        const name = kind === 'human' ? git.human.name : cleanAuthorName(req.author);
+        if (!name) throw new HttpError(400, '`author` is required');
+        if (kind === 'ai' && name === git.human.name) throw new HttpError(400, 'to credit yourself, send authorKind "human"');
+        const c = await this.computeHeld();
+        let shas: string[];
+        if (id !== null) {
+          const t = this.target(c, id, req, 'reject');
+          shas = c.inner.changes[t.index]?.shas ?? [];
+          if (!shas.length) throw new HttpError(409, 'that change is not committed yet; try again in a moment');
+        } else {
+          if (!Array.isArray(req.shas) || !req.shas.length) throw new HttpError(400, '`shas` must be a non-empty array');
+          shas = [];
+          for (const s of req.shas) {
+            if (typeof s !== 'string' || !/^[0-9a-f]{40}$/.test(s)) throw new HttpError(400, `not a commit sha: ${String(s)}`);
+            if ((await git.gitRaw(['cat-file', '-e', `${s}^{commit}`])).code !== 0) throw new HttpError(404, `unknown commit ${s}`);
+            if (!shas.includes(s)) shas.push(s);
+          }
+        }
+        await this.attribution.set(shas, { author: name, authorKind: kind });
+        const settings = await this.settings.get();
+        if (kind === 'human' && !settings.trackHuman) {
+          // Oldest first, as the edits happened; only commits still in the pending chain matter.
+          const order = c.versions.map((v) => v.sha).filter((s): s is string => !!s && shas.includes(s));
+          const edits = [];
+          for (const s of order) edits.push({ prev: await git.readParent(s), next: (await git.readAt(s)) ?? '' });
+          await this.fold(edits, false);
+        }
+        if (req.always) {
+          await this.settings.patch({ outsideEditAuthor: kind === 'human' ? 'me' : name });
+          this.doc.emit({ type: 'settings-changed' });
+        }
+        await this.tidyHeld();
+        this.doc.emit({ type: 'changes-updated' });
+        return this.toResponse(await this.computeHeld());
       }),
     );
   }

@@ -13,25 +13,32 @@ import { useSourceFmt } from '../source/state';
 import { setSourcePrefs, useSourcePrefs } from '../source/prefs';
 import { SCHEMES } from '../source/themes';
 import { lookupMeta, metaKeys } from '../pandoc/shortcode';
+import { MenuPanel } from './MenuPanel';
 import { closeDocument, openFileDialog, openPath, revealDocument } from '../files/store';
 
 function Menu({ label, title, children, disabled }: { label: React.ReactNode; title?: string; disabled?: boolean; children: (close: () => void) => React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
     const h = (e: MouseEvent) => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false);
     };
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
     window.addEventListener('mousedown', h);
-    return () => window.removeEventListener('mousedown', h);
+    window.addEventListener('keydown', k);
+    return () => {
+      window.removeEventListener('mousedown', h);
+      window.removeEventListener('keydown', k);
+    };
   }, [open]);
   return (
     <div className="qw-menu" ref={ref}>
-      <button className="qw-tb-btn" title={title} disabled={disabled} onMouseDown={(e) => e.preventDefault()} onClick={() => setOpen(!open)}>
+      <button ref={btn} className="qw-tb-btn" title={title} disabled={disabled} onMouseDown={(e) => e.preventDefault()} onClick={() => setOpen(!open)}>
         {label} <span className="qw-caret">▾</span>
       </button>
-      {open && <div className="qw-menu-list">{children(() => setOpen(false))}</div>}
+      {open && <MenuPanel anchor={btn}>{children(() => setOpen(false))}</MenuPanel>}
     </div>
   );
 }
@@ -201,7 +208,7 @@ function ViewMenu() {
       {() => (
         <>
           <PageMenuItems />
-          <div className="qw-menu-head">Source colour scheme</div>
+          <div className="qw-menu-head">Source mode colours</div>
           {SCHEMES.map((s) => (
             <button key={s.id} role="menuitemradio" aria-checked={scheme === s.id} onMouseDown={(e) => e.preventDefault()} onClick={() => setSourcePrefs({ scheme: s.id })}>
               <span className="qw-menu-check">{scheme === s.id ? '●' : ''}</span>
@@ -385,6 +392,9 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
                 <div className="qw-menu-sep" />
                 {item('Code block', () => c.insertCodeBlock())}
                 {item('Horizontal rule', () => c.insertRule())}
+                <div className="qw-menu-sep" />
+                {item('Line block (verse, addresses)', () => c.insertLineBlock())}
+                {item('Definition list', () => c.insertDefinitionList())}
               </>
             );
           }}

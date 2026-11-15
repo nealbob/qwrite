@@ -8,10 +8,11 @@ import { Extension } from '@tiptap/core';
 import { Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
-import { CellSelection, TableMap, __pastedCells, __insertCells, __clipCells, addRowAfter, addColumnAfter, columnResizingPluginKey, isInTable, selectedRect } from '@tiptap/pm/tables';
+import { CellSelection, TableMap, __pastedCells, __insertCells, __clipCells, addRowAfter, addColumnAfter, isInTable, selectedRect } from '@tiptap/pm/tables';
 import { columnSpecs, columnPx, layoutTable, type ColSpecCell } from './pandoc';
 import { alignPastedTable, findQwTable, guessHeader, insertTable, numericAligns, parseTsv, pasteCellsInTable, selectLine } from './commands';
 import { tableStore } from './store';
+import { columnResizePlugin } from './resize';
 
 const isCell = (n: PMNode) => n.type.name === 'tableCell' || n.type.name === 'tableHeader';
 
@@ -57,8 +58,6 @@ function enterDown(state: EditorState, dispatch?: (tr: Transaction) => void): bo
 // ---------------------------------------------------------------------------
 // Consistency of cell attrs
 
-let measured: { tableStart: number; px: number[] } | null = null;
-
 function fixTables(state: EditorState): Transaction | null {
   const tr = state.tr;
   const captions: number[] = [];
@@ -71,8 +70,6 @@ function fixTables(state: EditorState): Transaction | null {
       const tpos = pos + 1 + off;
       const layout = layoutTable(ch);
       const specs = columnSpecs(ch, layout);
-      const px = columnPx(ch, layout);
-      const fill = px.some((x) => x != null) && px.some((x) => x == null) && measured && measured.px.length === layout.width ? measured.px : null;
       let rpos = tpos + 1;
       ch.forEach((row, _ro, ri) => {
         let cpos = rpos + 1;
@@ -82,45 +79,16 @@ function fixTables(state: EditorState): Transaction | null {
           const cur = cell.attrs.colspec as ColSpecCell[] | null;
           let attrs: Record<string, unknown> | null = null;
           if (!cur || cur.length !== cs) attrs = { ...cell.attrs, colspec: specs.slice(col, col + cs) };
-          if (fill) {
-            const w = Array.from({ length: cs }, (_x, k) => px[col + k] ?? fill[col + k]);
-            if (JSON.stringify(w) !== JSON.stringify(cell.attrs.colwidth)) attrs = { ...(attrs ?? cell.attrs), colwidth: w };
-          }
           if (attrs) tr.setNodeMarkup(cpos, undefined, attrs);
           cpos += cell.nodeSize;
         });
         rpos += row.nodeSize;
       });
-      if (fill) measured = null;
     });
     return false;
   });
   for (const p of captions.reverse()) tr.insert(p, state.schema.nodes.tableCaption.create());
   return tr.docChanged ? tr.setMeta('addToHistory', true) : null;
-}
-
-/** Measure the rendered column widths of the table whose resize handle is active. */
-function captureWidths(view: EditorView): void {
-  const rs = columnResizingPluginKey.getState(view.state) as { activeHandle: number } | undefined;
-  if (!rs || rs.activeHandle < 0) return;
-  const $cell = view.state.doc.resolve(rs.activeHandle);
-  const table = $cell.node(-1);
-  const tableStart = $cell.start(-1);
-  if (!table || table.type.name !== 'table') return;
-  const map = TableMap.get(table);
-  const px: number[] = [];
-  for (let c = 0; c < map.width; c++) {
-    let w = 0;
-    for (let r = 0; r < map.height && !w; r++) {
-      const off = map.map[r * map.width + c];
-      const cell = table.nodeAt(off)!;
-      if (cell.attrs.colspan !== 1) continue;
-      const dom = view.nodeDOM(tableStart + off) as HTMLElement | null;
-      if (dom?.offsetWidth) w = dom.offsetWidth;
-    }
-    px.push(w || 80);
-  }
-  measured = { tableStart, px };
 }
 
 // ---------------------------------------------------------------------------
@@ -369,10 +337,6 @@ export const TableBehaviour = Extension.create({
           handlePaste,
           transformPasted,
           handleDOMEvents: {
-            mousedown: (view, e) => {
-              if (e.button === 0) captureWidths(view);
-              return false;
-            },
             contextmenu: (view, e) => {
               const cell = (e.target as HTMLElement).closest?.('td, th, .qw-tcap');
               if (!cell || !view.dom.contains(cell)) return false;
@@ -389,6 +353,7 @@ export const TableBehaviour = Extension.create({
         },
         view: (view) => new Handles(view),
       }),
+      columnResizePlugin(),
       new Plugin<DecorationSet>({
         key: notesKey,
         state: {

@@ -4,6 +4,7 @@ import type { PandocAttr } from '@qwrite/core/types';
 import { useAppState, useController } from '../../ui/context';
 import { fileUrl } from '../schema';
 import { openFor } from './common';
+import { LabelChip } from '../../ui/LabelChip';
 
 function getKv(attr: PandocAttr, key: string): string | undefined {
   return attr[2].find(([k]) => k === key)?.[1];
@@ -55,17 +56,13 @@ export function FigureView(props: NodeViewProps) {
   return (
     <NodeViewWrapper as="figure" className={`qw-figure${props.selected ? ' is-selected' : ''}`}>
       <div className="qw-figure-img" ref={boxRef} contentEditable={false} style={{ width: width || undefined }}>
-        <img src={fileUrl(src)} alt="" draggable={false} />
+        <img src={fileUrl(src)} alt="" draggable={false} title="Click to change the image or its width" onClick={(e) => openFor(c, 'figureLabel', props, e.currentTarget)} />
         <span className="qw-resize" title="Drag to resize" onMouseDown={startResize} />
         {dragWidth !== null && <span className="qw-resize-label">{dragWidth}%</span>}
       </div>
+      <LabelChip label={label} props={props} />
       <figcaption>
-        <span
-          className="qw-figure-num"
-          contentEditable={false}
-          title={label ? `@${label} — click to change the label` : 'Click to add a label'}
-          onClick={(e) => openFor(c, 'figureLabel', props, e.currentTarget)}
-        >
+        <span className="qw-figure-num" contentEditable={false}>
           {label ? `Figure ${num ?? '?'}:` : 'Figure:'}
         </span>{' '}
         <NodeViewContent<'span'> as="span" className="qw-caption" />

@@ -34,7 +34,7 @@ async function setup(opts: { trackHuman?: boolean; doc?: string } = {}) {
   /** A visual/source-mode autosave by the human. */
   const save = async (next: string) => svc.saveText({ baseVersion: hashText(await text()), text: next });
   const edit = async (fn: (t: string) => string) => save(fn(await text()));
-  const ai = (next: string, message = 'AI edit') => svc.writeAs(next, { actor: svc.aiActor(), message, source: 'mcp' });
+  const ai = (next: string, message = 'AI edit') => svc.writeAs(next, { actor: svc.aiActor('Claude'), message, source: 'mcp' });
   const commits = () => Number(git(r.dir, 'rev-list', '--count', 'HEAD').trim());
   return { ...r, svc, review, text, save, edit, ai, commits };
 }
@@ -166,10 +166,10 @@ describe('accept / reject while autosaves continue (trackHuman on)', () => {
 describe('trackHuman setting', () => {
   it('defaults to off, persists per document in .qwrite/settings.json and validates', async () => {
     const { review, dir } = await setup();
-    expect(await review.getSettings()).toEqual({ trackHuman: false });
-    expect(await review.patchSettings({ trackHuman: true })).toEqual({ trackHuman: true });
+    expect(await review.getSettings()).toEqual({ trackHuman: false, outsideEditAuthor: 'ask', authorColors: {} });
+    expect(await review.patchSettings({ trackHuman: true })).toEqual({ trackHuman: true, outsideEditAuthor: 'ask', authorColors: {} });
     const file = JSON.parse(await fs.readFile(path.join(dir, '.qwrite', 'settings.json'), 'utf8'));
-    expect(file.documents['paper.qmd']).toEqual({ trackHuman: true });
+    expect(file.documents['paper.qmd']).toEqual({ trackHuman: true, outsideEditAuthor: 'ask', authorColors: {} });
     await expect(review.patchSettings({ trackHuman: 'yes' as unknown as boolean })).rejects.toMatchObject({ status: 400 });
     await expect(review.patchSettings({ other: 1 } as never)).rejects.toMatchObject({ status: 400 });
   });

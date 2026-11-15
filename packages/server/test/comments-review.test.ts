@@ -28,7 +28,7 @@ async function setup(doc = DOC) {
   open.push(svc);
   const review = new ReviewService(svc);
   const read = () => fs.readFile(r.docPath, 'utf8');
-  const ai = (text: string, message = 'edit') => svc.writeAs(text, { actor: svc.aiActor(), message, source: 'mcp' });
+  const ai = (text: string, message = 'edit') => svc.writeAs(text, { actor: svc.aiActor('Claude'), message, source: 'mcp' });
   return { ...r, svc, review, read, ai };
 }
 
@@ -50,8 +50,8 @@ describe('comments are not tracked changes', () => {
     let ch = await review.changes();
     expect(ch.changes).toEqual([]);
     expect(ch.baseText).toBe(DOC);
-    await svc.addComment({ anchorText: 'Second', body: 'another', actor: svc.aiActor() });
-    await svc.replyComment('c1', 'done', svc.aiActor());
+    await svc.addComment({ anchorText: 'Second', body: 'another', actor: svc.aiActor('Claude') });
+    await svc.replyComment('c1', 'done', svc.aiActor('Claude'));
     ch = await review.changes();
     expect(ch.changes).toEqual([]);
     await svc.resolveComment('c1', svc.humanActor());
@@ -200,7 +200,7 @@ describe('comments are not tracked changes', () => {
     let ch = await review.changes();
     expect(ch.changes).toEqual([]);
     expect(ch.baseText).toBe(DOC);
-    await svc.replyComment('c1', 'reply', svc.aiActor());
+    await svc.replyComment('c1', 'reply', svc.aiActor('Claude'));
     await ai((await read()).replace('Second', 'Third'));
     ch = await review.changes();
     expect(ch.changes).toHaveLength(1);

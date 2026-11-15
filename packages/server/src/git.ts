@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { stripCommentsWithMap, type AuthorKind, type Version } from '@qwrite/core';
+import { OUTSIDE_EDIT_AUTHOR, stripCommentsWithMap, type AuthorKind, type Version } from '@qwrite/core';
 import { HttpError, Mutex, normalizeEol, run, slugify, type RunResult } from './util.js';
 
 export interface Identity {
@@ -10,20 +10,34 @@ export interface Identity {
 
 export const AI_EMAIL_DOMAIN = '@qwrite.local';
 export const AI_IDENTITY: Identity = { name: 'Claude', email: 'claude@qwrite.local' };
+/** An edit made outside qwrite by nobody known (see QwriteSettings.outsideEditAuthor). */
+export const OUTSIDE_IDENTITY: Identity = { name: OUTSIDE_EDIT_AUTHOR, email: `outside-edit${AI_EMAIL_DOMAIN}` };
+/** The AI author when an MCP client gave no name at all. */
+export const DEFAULT_AI_NAME = 'AI';
 export const AUTOSAVE_TRAILER = 'Qwrite-Autosave: true';
 
+/** Git identity for a non-human author name: `<slug>@qwrite.local`. */
 export function aiIdentity(name?: string): Identity {
-  if (!name || name.toLowerCase() === 'claude') return AI_IDENTITY;
+  const n = (name ?? '').trim() || DEFAULT_AI_NAME;
+  if (n.toLowerCase() === 'claude') return AI_IDENTITY;
+  if (n === OUTSIDE_EDIT_AUTHOR) return OUTSIDE_IDENTITY;
   const slug =
-    name
+    n
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '') || 'ai';
-  return { name, email: `${slug}${AI_EMAIL_DOMAIN}` };
+  return { name: n, email: `${slug}${AI_EMAIL_DOMAIN}` };
 }
 
+/** Commits by qwrite's own AI identities are 'ai'; anything else is 'human' (see GitService.kindOf for the per-repo rule). */
 export function kindOfEmail(email: string): AuthorKind {
   return email.toLowerCase().endsWith(AI_EMAIL_DOMAIN) ? 'ai' : 'human';
+}
+
+/** Per-commit author override (`.qwrite/attribution.json`), applied when building the version chain. */
+export interface AuthorOverride {
+  author: string;
+  authorKind: AuthorKind;
 }
 
 export interface BaselineInfo {
@@ -60,12 +74,39 @@ export class GitService {
   relPath = '';
   repoRoot = '';
   human: Identity = { name: 'Qwrite User', email: 'user@localhost' };
+  /** Commits that must keep their sha (re-attributed ones): never amended by an autosave squash. */
+  pinned?: (sha: string) => Promise<boolean>;
   private lock = new Mutex();
 
   constructor(public docPath: string) {
     this.docPath = path.resolve(docPath);
     this.dir = path.dirname(this.docPath);
     this.file = path.basename(this.docPath);
+  }
+
+  /**
+   * 'human' only for the user's own git identity (email, or name when the email differs only by
+   * being unset); every other author, an AI identity or someone else committing to the repo, is 'ai':
+   * tracked for review and never folded into the baseline.
+   */
+  kindOf(name: string, email: string): AuthorKind {
+    if (kindOfEmail(email) === 'ai') return 'ai';
+    const e = email.trim().toLowerCase();
+    if (e && e === this.human.email.toLowerCase()) return 'human';
+    return name.trim() === this.human.name ? 'human' : 'ai';
+  }
+
+  /** Author of a commit. */
+  async commitAuthor(sha: string): Promise<Identity> {
+    const [name, email] = (await this.git(['log', '-1', '--format=%an%x1f%ae', sha])).trim().split('\x1f');
+    return { name: name ?? '', email: email ?? '' };
+  }
+
+  /** The parent's text of the document at a commit's first parent ('' when it did not exist). */
+  async readParent(sha: string): Promise<string> {
+    const p = await this.gitRaw(['rev-parse', '--verify', '-q', `${sha}^`]);
+    if (p.code !== 0) return '';
+    return (await this.readAt(p.stdout.toString().trim())) ?? '';
   }
 
   get baselineRef(): string {
@@ -176,7 +217,8 @@ export class GitService {
           msg[0].includes(AUTOSAVE_TRAILER) &&
           msg[1].trim() === opts.author.email &&
           base?.head !== head &&
-          !(await this.onRemote(head))
+          !(await this.onRemote(head)) &&
+          !(await this.pinned?.(head))
         ) {
           amend = true;
           // Squashing must not produce an empty commit (the edit went back to the parent's text).
@@ -246,8 +288,11 @@ export class GitService {
 
   // ---------------------------------------------------------------------- versions
 
-  /** The chain of versions for computeChanges: [baseline, commits since Qwrite-Head..., working]. */
-  async versionChain(workingText: string): Promise<VersionChain> {
+  /**
+   * The chain of versions for computeChanges: [baseline, commits since Qwrite-Head..., working].
+   * `overrides` re-attribute commits by sha (history itself is never rewritten).
+   */
+  async versionChain(workingText: string, overrides: Record<string, AuthorOverride> = {}): Promise<VersionChain> {
     let baseline = await this.readBaseline();
     if (!baseline) {
       await this.exclusive(async () => {
@@ -281,7 +326,8 @@ export class GitService {
             .filter((l) => !/^Qwrite-[A-Za-z-]+:/.test(l))
             .join('\n')
             .trim();
-          versions.push({ text, author: name, authorKind: kindOfEmail(email), sha, message, date });
+          const o = overrides[sha];
+          versions.push({ text, author: o?.author ?? name, authorKind: o?.authorKind ?? this.kindOf(name, email), sha, message, date });
         }
       }
     } else {
@@ -289,13 +335,13 @@ export class GitService {
     }
     const last = versions[versions.length - 1];
     if (last.text !== workingText || versions.length === 1) {
-      // Uncommitted content: the watcher would commit it as the AI author, so credit it to the AI.
-      const ai = !fellBack && last.text !== workingText;
+      // Uncommitted content: an edit outside qwrite the watcher has not committed yet. Nobody is known.
+      const outside = !fellBack && last.text !== workingText;
       versions.push({
         text: workingText,
-        author: ai ? AI_IDENTITY.name : this.human.name,
-        authorKind: ai ? 'ai' : 'human',
-        message: ai ? 'External edit' : undefined,
+        author: outside ? OUTSIDE_IDENTITY.name : this.human.name,
+        authorKind: outside ? 'ai' : 'human',
+        message: outside ? 'External edit' : undefined,
       });
     }
     return { versions, baseline, fellBack };

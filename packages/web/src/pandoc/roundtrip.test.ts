@@ -144,7 +144,9 @@ describe('Pandoc AST <-> ProseMirror', () => {
     expect(types).toContain('div');
     expect(types).toContain('qwTable');
     expect(types).toContain('rawBlock');
-    expect(types).toContain('opaqueBlock');
+    expect(types).toContain('lineBlock');
+    expect(types).toContain('definitionList');
+    expect(types).not.toContain('opaqueBlock');
     const json = JSON.stringify(blocks.map((b) => blockToPM(b, schema).toJSON()));
     for (const t of ['cite', 'footnote', 'mathInline', 'rawInline', 'commentPoint', 'image', 'opaqueInline', 'hardBreak'])
       expect(json, t).toContain(`"type":"${t}"`);
@@ -175,6 +177,59 @@ describe('Pandoc AST <-> ProseMirror', () => {
     // Via JSON (as the editor stores it) too.
     const doc2 = schema.nodeFromJSON(doc.toJSON());
     expect(fromPM(doc2, bk)).toEqual(docBlocks.map((b) => ({ keep: b.id })));
+  });
+});
+
+describe('LineBlock and DefinitionList are editable', () => {
+  const MD = [
+    '| The limerick packs laughs anatomical',
+    '| In space that is quite *economical*.',
+    '|    But the good ones I have seen',
+    '|',
+    '| So **seldom** are clean [@smith2020] and $x^2$',
+    '',
+    'Term one',
+    ':   Definition one',
+    ':   Def two',
+    '',
+    'Term *two*',
+    '',
+    ':   Another',
+    '',
+    '    second para',
+    '',
+  ].join('\n');
+
+  it('round-trips exactly, as one textblock / nested nodes', () => {
+    const blocks = pandoc(MD);
+    expect(blocks.map((b) => b.t)).toEqual(['LineBlock', 'DefinitionList']);
+    for (const b of blocks) {
+      const n = blockToPM(b, schema);
+      n.check();
+      expect(n.type.name).not.toBe('opaqueBlock');
+      expect(normalize(pmToBlocks(n))).toEqual([normalize(b)]);
+    }
+    const lb = blockToPM(blocks[0], schema);
+    expect(lb.type.name).toBe('lineBlock');
+    expect(lb.content.childCount).toBeGreaterThan(5);
+  });
+
+  it('typed leading spaces become no-break spaces; lines split at hard breaks', () => {
+    const lb = schema.nodes.lineBlock.create(null, [
+      schema.text('first'),
+      schema.nodes.hardBreak.create(),
+      schema.text('  indented ', [schema.marks.italic.create()]),
+      schema.text('line'),
+      schema.nodes.hardBreak.create(),
+      schema.nodes.hardBreak.create(),
+      schema.text('after blank'),
+    ]);
+    const [b] = pmToBlocks(lb);
+    expect(b.t).toBe('LineBlock');
+    expect(b.c).toHaveLength(4);
+    expect(b.c[1][0].t).toBe('Emph');
+    expect(b.c[1][0].c[0].c).toBe('\u00a0\u00a0indented');
+    expect(b.c[2]).toEqual([]);
   });
 });
 

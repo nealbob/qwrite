@@ -7,6 +7,7 @@ import { renderTex } from '../katex';
 import { fileUrl } from '../schema';
 import { tableLabel } from '../derived';
 import { setKv } from './FigureView';
+import { LabelChip } from '../../ui/LabelChip';
 
 export const CALLOUT_TYPES = ['note', 'tip', 'warning', 'important', 'caution'];
 const htmlOpts = { math: renderTex, image: fileUrl };
@@ -30,6 +31,7 @@ export function CalloutView(props: NodeViewProps) {
   const setTitle = (t: string) => props.updateAttributes({ pattr: setKv(pattr, 'title', t ? t : null) });
   return (
     <NodeViewWrapper className={`qw-callout qw-callout-${type}`}>
+      {pattr[0] && <LabelChip label={pattr[0]} props={props} />}
       <div className="qw-callout-head" contentEditable={false}>
         <select value={type} onChange={(e) => setType(e.target.value)} title="Callout type">
           {CALLOUT_TYPES.map((t) => (
@@ -46,12 +48,13 @@ export function CalloutView(props: NodeViewProps) {
 }
 
 function attrLabel(a: PandocAttr): string {
-  return [a[0] ? `#${a[0]}` : '', ...a[1].map((c) => `.${c}`), ...a[2].map(([k, v]) => `${k}="${v}"`)].filter(Boolean).join(' ');
+  return [...a[1].map((c) => `.${c}`), ...a[2].map(([k, v]) => `${k}="${v}"`)].filter(Boolean).join(' ');
 }
 
 export function DivView(props: NodeViewProps) {
   return (
     <NodeViewWrapper className="qw-div">
+      {props.node.attrs.pattr[0] && <LabelChip label={props.node.attrs.pattr[0]} props={props} />}
       <div className="qw-div-label" contentEditable={false}>
         {attrLabel(props.node.attrs.pattr) || 'div'}
       </div>

@@ -238,16 +238,61 @@ read-only preview keeps the whole-node "modified" decoration.
 
 - The document must be inside a git repository; if it is not, the server runs
   `git init` in its folder on first open.
-- **Authors.** The human is `git config user.name/email`. The AI author is
-  `Claude <claude@qwrite.local>` (overridable per MCP call via `author`).
+- **Authors.** The human is `git config user.name/email`; a commit is
+  `authorKind: 'human'` only when it carries that identity, every other author
+  is `'ai'` (tracked, never folded). Non-human authors are named, never a
+  generic "AI": an MCP edit is committed as `<Name> <slug@qwrite.local>`
+  where the name is, in order, the tool call's `author` argument, the
+  request's `X-Qwrite-Author` header (URI-encoded) or `?author=` on the
+  `/mcp` URL, the display name of the MCP client (`clientDisplayName` in
+  `mcp.ts`: `claude-ai` / "Claude Desktop" → `Claude`, `claude-code` →
+  `Claude Code`, a few other known clients, else the client's title or name
+  title-cased), and only then `AI`. The HTTP endpoint stays stateless (a new
+  server per request); to know the client per request, `initialize` is
+  answered with an `Mcp-Session-Id` under which its `clientInfo` is
+  remembered (`McpClients`, also persisted to `~/.qwrite/mcp-clients.json` so a
+  restarted app still knows connected clients); clients send the id back on
+  every request. `qwrite mcp [--author X]` (stdio) sets `X-Qwrite-Author` on
+  every forwarded request: `--author`, else its own client's clientInfo name.
 - **Auto-commit.** Each editor save commits the document (that path only) as
   the human. Consecutive autosave commits by the same author are squashed
-  (amend) when HEAD carries the trailer `Qwrite-Autosave: true` and is not on
-  any remote branch. An edit made outside the app (file watcher sees content
-  the server did not write) is committed as the AI author with message
-  `External edit`. MCP `propose_edit` commits as the AI author with the
-  rationale as the commit message. AI commits are never squashed together, so
-  each keeps its rationale.
+  (amend) when HEAD carries the trailer `Qwrite-Autosave: true`, is not on
+  any remote branch and has no author override. MCP `propose_edit` commits as
+  the MCP author with the rationale as the commit message. AI commits are
+  never squashed together, so each keeps its rationale.
+- **Outside edits** (the file watcher, or any locked operation, sees content
+  the server did not write). A file write carries no identity. If HEAD
+  already holds exactly that text (someone ran `git commit`), nothing is
+  committed and the chain uses that commit's author. Otherwise it is
+  committed with message `External edit` as the document's
+  `outsideEditAuthor` setting says: `ask` (default) → the neutral
+  `Outside edit <outside-edit@qwrite.local>` (`OUTSIDE_EDIT_AUTHOR`, tracked
+  like an AI change, own neutral colour) plus a `{type:'outside-edit', sha}`
+  event so the web app asks who made it; `me` → the human (then folded like
+  the human's own edits when "Track my changes" is off); any other text → an
+  AI author of that name. A user's own `git commit` seen this way is the
+  human's and follows the same fold rule.
+- **Re-attribution** never rewrites history: overrides
+  `{ "<sha>": { author, authorKind } }` live in `.qwrite/attribution.json`
+  beside the document and are applied in `versionChain`. `Change.shas` lists
+  the commits a change came from; `POST /api/changes/:id/attribute` (with the
+  `ChangeActionRequest` hint, resolved like accept/reject) overrides all of
+  them, `POST /api/attribute {shas}` overrides given commits (the outside-edit
+  prompt). Credited to the human while "Track my changes" is off, each
+  commit's edit (parent text → commit text, oldest first) is folded into the
+  baseline, so it stops being pending exactly as if the human had typed it;
+  `always: true` also sets `outsideEditAuthor`. An overridden commit is pinned:
+  the next autosave is never squashed into it (its sha must stay).
+- **Author colours.** `ChangesResponse.authors` lists the human (`color:
+  'human'`), `Outside edit` (`'outside'`) when present, and every other author
+  of the version chain or of comments (a comment handle matching no known
+  name is its own author) with a slot `c0`, `c1`, … assigned by first
+  appearance and persisted per document as `authorColors` in
+  `.qwrite/settings.json` (read-only through the API), so colours never
+  shuffle. The web palette (`.qw-col-cN`, six colour-blind-safe colours,
+  wrapping) is used for redlines, change cards, author chips, comment
+  authors, the authorship legend and the status bar; logic (tracking,
+  folding, "Mine") keeps using `authorKind`.
 - **Baseline.** `refs/qwrite/reviewed/<slug-of-doc-path>` points to a
   *synthetic* commit, built with git plumbing, whose tree holds only the
   document at its last reviewed state, with trailer `Qwrite-Head: <sha>`
@@ -285,7 +330,8 @@ read-only preview keeps the whole-node "modified" decoration.
   included; authorship view still shows who typed what). Reject / accept,
   AI edits (MCP, external) and edits while the setting is on are never folded.
   Turning it off does not accept the human's pending changes; turning it on
-  tracks from that moment.
+  tracks from that moment. The same settings entry holds `outsideEditAuthor`
+  and `authorColors` (see above).
 - **Stable accept / reject.** Change ids hash position and content, so they
   move whenever the text is edited (e.g. autosaves while the user types). The
   client sends `ChangeActionRequest { change, baseline }` (the change as it saw
@@ -331,6 +377,8 @@ All JSON. Types in `@qwrite/core`.
 | `GET /api/changes` | | `ChangesResponse` |
 | `POST /api/changes/:id/accept` | `ChangeActionRequest` (optional) | `ChangesResponse` |
 | `POST /api/changes/:id/reject` | `ChangeActionRequest` (optional) | `{ doc: DocPayload, changes: ChangesResponse }` |
+| `POST /api/changes/:id/attribute` | `AttributeRequest` (`author`, `authorKind`, `change`/`baseline` hint) | `ChangesResponse` |
+| `POST /api/attribute` | `AttributeRequest` with `shas` (and `always?`) | `ChangesResponse` |
 | `GET /api/settings` | | `QwriteSettings` |
 | `PATCH /api/settings` | `Partial<QwriteSettings>` | `QwriteSettings` |
 | `POST /api/changes/accept-all` | | `ChangesResponse` |
@@ -357,11 +405,11 @@ All JSON. Types in `@qwrite/core`.
 | `POST /api/fs/close` | | `{ ok }`; no document open afterwards |
 | `GET /files/*` | | Static files from the document's folder (images) |
 | `GET /exports/*` | | Rendered export files |
-| `WS /ws` | | `ServerEvent` messages (`doc-changed`, `changes-updated`, `bib-changed`, `doc-switched`) |
-| `POST/GET/DELETE /mcp` | | MCP Streamable HTTP endpoint |
+| `WS /ws` | | `ServerEvent` messages (`doc-changed`, `changes-updated`, `bib-changed`, `settings-changed`, `outside-edit`, `doc-switched`) |
+| `POST/GET/DELETE /mcp` | | MCP Streamable HTTP endpoint (`?author=` / `X-Qwrite-Author` name the author) |
 
 Comment endpoints called from the editor act as the human author; the same
-operations through MCP act as the AI author.
+operations through MCP act as the MCP author.
 
 ## Active document, no-file start
 

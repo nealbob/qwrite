@@ -11,9 +11,10 @@ export function SuggestMenu() {
   if (!s.active || !s.rect || mode !== 'visual') return null;
   const items = suggestItems(s.query, bib, xrefs);
   if (!items.length) return null;
-  const top = s.rect.bottom + 4;
+  const height = items.length * 27 + 10;
+  const top = s.rect.bottom + 4 + height > window.innerHeight - 8 && s.rect.top - 4 - height > 8 ? s.rect.top - 4 - height : s.rect.bottom + 4;
   return (
-    <ul className="qw-suggest" style={{ left: Math.min(s.rect.left, window.innerWidth - 380), top }} onMouseDown={(e) => e.preventDefault()}>
+    <ul className="qw-suggest" style={{ left: Math.max(8, Math.min(s.rect.left, window.innerWidth - 380)), top }} onMouseDown={(e) => e.preventDefault()}>
       {items.map((it, i) => (
         <li key={it.kind + it.key} className={i === s.index ? 'is-active' : ''} onClick={() => c.pickSuggestion(it.key)}>
           <span className={`qw-suggest-kind qw-suggest-${it.kind}`}>{it.kind === 'xref' ? 'ref' : 'cite'}</span>

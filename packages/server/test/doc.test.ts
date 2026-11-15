@@ -177,7 +177,7 @@ describe('document service', () => {
     const blk = res.doc.blocks.find((b) => b.source.includes('Second paragraph'))!;
     expect(JSON.stringify(blk.ast)).toContain('qw-comment');
 
-    res = await svc.replyComment(id, 'Done', svc.aiActor());
+    res = await svc.replyComment(id, 'Done', svc.aiActor('Claude'));
     expect(res.doc.threads[id].entries.map((e) => e.author)).toEqual(['tester', 'claude']);
     expect(git(dir, 'log', '-1', '--format=%an')).toContain('Claude');
 
@@ -189,15 +189,15 @@ describe('document service', () => {
     await expect(svc.addComment({ anchorText: 'no such text', body: 'x', actor: svc.humanActor() })).rejects.toThrow();
   });
 
-  it('commits an external edit as the AI and shows it as a tracked change', async () => {
+  it('commits an outside edit as the neutral "Outside edit" author and shows it as a tracked change', async () => {
     const { svc, docPath, dir, review } = await setup();
     expect((await review.changes()).changes).toHaveLength(0);
     await fs.writeFile(docPath, SAMPLE.replace('Last paragraph here.', 'Final paragraph, rewritten here.'));
     expect(await svc.checkExternal()).toBe(true);
-    expect(git(dir, 'log', '-1', '--format=%an|%ae|%s')).toBe('Claude|claude@qwrite.local|External edit\n');
+    expect(git(dir, 'log', '-1', '--format=%an|%ae|%s')).toBe('Outside edit|outside-edit@qwrite.local|External edit\n');
     const ch = await review.changes();
     expect(ch.changes.length).toBeGreaterThan(0);
-    expect(ch.changes.every((c) => c.authorKind === 'ai' && c.author === 'Claude')).toBe(true);
+    expect(ch.changes.every((c) => c.authorKind === 'ai' && c.author === 'Outside edit')).toBe(true);
     expect(ch.baseText).toBe(SAMPLE);
     expect(await svc.checkExternal()).toBe(false);
   });
@@ -206,8 +206,8 @@ describe('document service', () => {
     const { svc, docPath, dir, review } = await setup();
     const v1 = SAMPLE.replace('# Intro', '# Introduction');
     const v2 = v1.replace('Last paragraph', 'Closing paragraph');
-    await svc.writeAs(v1, { actor: svc.aiActor(), message: 'longer title', source: 'mcp' });
-    await svc.writeAs(v2, { actor: svc.aiActor(), message: 'rename last', source: 'mcp' });
+    await svc.writeAs(v1, { actor: svc.aiActor('Claude'), message: 'longer title', source: 'mcp' });
+    await svc.writeAs(v2, { actor: svc.aiActor('Claude'), message: 'rename last', source: 'mcp' });
     let ch = await review.changes();
     expect(ch.changes.length).toBe(2);
     const first = ch.changes.find((c) => c.message === 'longer title')!;
@@ -231,12 +231,12 @@ describe('document service', () => {
     expect(log[0].author).toBe('Claude');
     expect(log[1].rationale).toBe('rename last');
 
-    await svc.writeAs(v1 + 'extra\n', { actor: svc.aiActor(), message: 'more', source: 'mcp' });
+    await svc.writeAs(v1 + 'extra\n', { actor: svc.aiActor('Claude'), message: 'more', source: 'mcp' });
     expect((await review.changes()).changes.length).toBeGreaterThan(0);
     const out = await review.rejectAll();
     expect(out.changes.changes).toHaveLength(0);
     expect(out.doc.text).toBe(v1);
-    await svc.writeAs(v1 + 'extra\n', { actor: svc.aiActor(), message: 'more', source: 'mcp' });
+    await svc.writeAs(v1 + 'extra\n', { actor: svc.aiActor('Claude'), message: 'more', source: 'mcp' });
     const acc = await review.acceptAll();
     expect(acc.changes).toHaveLength(0);
     expect(acc.baseText).toBe(v1 + 'extra\n');

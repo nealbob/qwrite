@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, type CrossrefResult } from '../api';
-import { XREF_NAMES } from '../editor/derived';
+import { XREF_NAMES, XREF_PREFIXES, type XrefTarget } from '../editor/derived';
+import { matchXref } from '../editor/suggest';
 import { useAppState, useController } from './context';
 import { bibAuthorYear, bibTitle } from './bibFormat';
 
@@ -33,6 +34,7 @@ function CitePicker({ onClose }: { onClose: () => void }) {
   const [locator, setLocator] = useState('');
   const ql = q.toLowerCase();
   const list = bib.filter((e) => !ql || `${e.id} ${bibAuthorYear(e)} ${bibTitle(e)}`.toLowerCase().includes(ql));
+  const [hi, setHi] = useState(0);
   const toggle = (id: string) => setSel(sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]);
   const insert = () => {
     c.insertCite(sel, locator);
@@ -41,7 +43,27 @@ function CitePicker({ onClose }: { onClose: () => void }) {
   return (
     <Modal title="Insert citation" onClose={onClose} wide>
       <div className="qw-row">
-        <input className="qw-input" autoFocus placeholder="Search author, year, title or key" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input
+          className="qw-input"
+          autoFocus
+          placeholder="Search author, year, title or key"
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setHi(0);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              setHi((h) => (list.length ? (h + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length : 0));
+            } else if (e.key === 'Enter') {
+              e.preventDefault();
+              if (e.ctrlKey || e.metaKey || (sel.length && !list[hi])) {
+                if (sel.length) insert();
+              } else if (list[hi]) toggle(list[hi].id);
+            }
+          }}
+        />
         <button
           className="qw-btn"
           onClick={() => {
@@ -53,8 +75,10 @@ function CitePicker({ onClose }: { onClose: () => void }) {
         </button>
       </div>
       <ul className="qw-picklist">
-        {list.map((e) => (
-          <li key={e.id} className={sel.includes(e.id) ? 'is-selected' : ''} onClick={() => toggle(e.id)} onDoubleClick={() => (c.insertCite([e.id], locator), onClose())}>
+        {list.map((e, i) => (
+          <li key={e.id} ref={(el) => {
+ if (i === hi) el?.scrollIntoView({ block: 'nearest' });
+ }} className={`${sel.includes(e.id) ? 'is-selected' : ''}${i === hi ? ' is-active' : ''}`} onClick={() => toggle(e.id)} onDoubleClick={() => (c.insertCite([e.id], locator), onClose())}>
             <input type="checkbox" readOnly checked={sel.includes(e.id)} />
             <div>
               <div>
@@ -72,37 +96,77 @@ function CitePicker({ onClose }: { onClose: () => void }) {
           Insert {sel.length > 1 ? `${sel.length} citations` : 'citation'}
         </button>
       </div>
+      <p className="qw-muted qw-small">Arrow keys move, Enter ticks the highlighted reference, Ctrl+Enter inserts.</p>
     </Modal>
   );
 }
 
+const GROUP_ORDER = XREF_PREFIXES;
+
 function XrefPicker({ onClose }: { onClose: () => void }) {
   const c = useController();
   const xrefs = useAppState((s) => s.derived.xrefs);
-  const list = Object.values(xrefs);
+  const [q, setQ] = useState('');
+  const [hi, setHi] = useState(0);
+  const all = Object.values(xrefs);
+  // grouped by type, in document order within a group
+  const groups = GROUP_ORDER.map((k) => ({ kind: k, items: all.filter((x) => x.kind === k && matchXref(x, q)).sort((a, b) => a.pos - b.pos) })).filter((g) => g.items.length);
+  const flat: XrefTarget[] = groups.flatMap((g) => g.items);
+  const pick = (x: XrefTarget) => {
+    c.insertInText(x.label);
+    onClose();
+  };
   return (
     <Modal title="Insert cross-reference" onClose={onClose}>
-      {!list.length && <p className="qw-muted">No labelled figures, tables, equations or sections yet. Give one a label (e.g. fig-results) first.</p>}
-      <ul className="qw-picklist">
-        {list.map((x) => (
-          <li
-            key={x.label}
-            onClick={() => {
-              c.insertInText(x.label);
-              onClose();
-            }}
-          >
-            <div>
-              <div>
-                <strong>
-                  {XREF_NAMES[x.kind]} {x.number}
-                </strong>{' '}
-                <span className="qw-muted">@{x.label}</span>
-              </div>
-              {x.text && <div className="qw-small">{x.text}</div>}
-            </div>
+      {!all.length && <p className="qw-muted">No labelled figures, tables, equations or sections yet. Hover one and click its label chip (or add + label) first.</p>}
+      {all.length > 0 && (
+        <input
+          className="qw-input"
+          autoFocus
+          placeholder="Search label, type, number or caption"
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setHi(0);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              setHi((h) => (flat.length ? (h + (e.key === 'ArrowDown' ? 1 : -1) + flat.length) % flat.length : 0));
+            } else if (e.key === 'Enter') {
+              e.preventDefault();
+              if (flat[hi]) pick(flat[hi]);
+            }
+          }}
+        />
+      )}
+      <ul className="qw-picklist" role="listbox">
+        {groups.map((g) => (
+          <li key={g.kind} className="qw-pick-group" role="presentation">
+            <div className="qw-pick-head">{XREF_NAMES[g.kind]}s</div>
+            <ul>
+              {g.items.map((x) => {
+                const i = flat.indexOf(x);
+                return (
+                  <li key={x.label} role="option" aria-selected={i === hi} ref={(el) => {
+ if (i === hi) el?.scrollIntoView({ block: 'nearest' });
+ }} className={i === hi ? 'is-active' : ''} onMouseEnter={() => setHi(i)} onClick={() => pick(x)}>
+                    <div>
+                      <div>
+                        <strong>
+                          {XREF_NAMES[x.kind]} {x.number}
+                        </strong>{' '}
+                        <span className="qw-muted">@{x.label}</span>
+                      </div>
+                      {x.text && <div className="qw-small">{x.text}</div>}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
           </li>
         ))}
+        {all.length > 0 && !flat.length && <li className="qw-muted">No matches.</li>}
       </ul>
     </Modal>
   );

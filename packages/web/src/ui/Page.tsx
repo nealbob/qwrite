@@ -197,6 +197,15 @@ export function PageStatus({ editor }: { editor: Editor | null }) {
 
 const TARGET_LABEL: Record<PreviewTarget, string> = { pdf: 'PDF', docx: 'Word', html: 'HTML' };
 
+/**
+ * Plain-language hint under a "Preview as" choice: the format the document is set up for first is
+ * its default; formats the front matter does not declare can still be previewed.
+ */
+export function targetHint(t: PreviewTarget, auto: PreviewTarget, listed: PreviewTarget[]): string {
+  if (t === auto) return listed.includes(t) ? 'default for this document' : 'default (no output format set in this document)';
+  return listed.includes(t) ? 'also set up in this document' : 'not set up in this document';
+}
+
 /** View-menu entries for the page view (rendered inside the View menu). */
 export function PageMenuItems() {
   const path = useAppState((s) => s.payload?.path ?? '');
@@ -210,21 +219,23 @@ export function PageMenuItems() {
   const paged = target !== 'html';
   return (
     <>
-      <div className="qw-menu-head">Preview as</div>
-      {(['pdf', 'docx', 'html'] as PreviewTarget[]).map((t) => (
-        <button key={t} role="menuitemradio" aria-checked={target === t} onMouseDown={keep} onClick={() => set({ target: t === auto && prefs.target === 'auto' ? 'auto' : t })}>
-          <span className="qw-menu-check">{target === t ? '●' : ''}</span>
-          {TARGET_LABEL[t]}
-          {t === auto && <span className="qw-menu-hint">first listed</span>}
-          {t !== auto && !listed.includes(t) && <span className="qw-menu-hint">not in format:</span>}
-        </button>
-      ))}
+      <div className="qw-menu-head">Preview page layout as</div>
+      {(['pdf', 'docx', 'html'] as PreviewTarget[]).map((t) => {
+        const hint = targetHint(t, auto, listed);
+        return (
+          <button key={t} role="menuitemradio" aria-checked={target === t} title={hint ? `${TARGET_LABEL[t]}: ${hint}` : undefined} onMouseDown={keep} onClick={() => set({ target: t === auto && prefs.target === 'auto' ? 'auto' : t })}>
+            <span className="qw-menu-check">{target === t ? '●' : ''}</span>
+            {TARGET_LABEL[t]}
+            {hint && <span className="qw-menu-hint">— {hint}</span>}
+          </button>
+        );
+      })}
       <div className="qw-menu-sep" />
-      <button role="menuitemcheckbox" aria-checked={prefs.pageBreaks && paged} disabled={!paged} onMouseDown={keep} onClick={() => set({ pageBreaks: !prefs.pageBreaks })}>
-        <span className="qw-menu-check">{prefs.pageBreaks && paged ? '✓' : ''}</span>Page breaks
+      <button role="menuitemcheckbox" aria-checked={prefs.pageBreaks && paged} disabled={!paged} title={paged ? undefined : 'HTML is one continuous page: no page breaks'} onMouseDown={keep} onClick={() => set({ pageBreaks: !prefs.pageBreaks })}>
+        <span className="qw-menu-check">{prefs.pageBreaks && paged ? '✓' : ''}</span>Show page breaks
       </button>
       <button role="menuitemcheckbox" aria-checked={prefs.titleBlock} onMouseDown={keep} onClick={() => set({ titleBlock: !prefs.titleBlock })}>
-        <span className="qw-menu-check">{prefs.titleBlock ? '✓' : ''}</span>Show title block (as exported)
+        <span className="qw-menu-check">{prefs.titleBlock ? '✓' : ''}</span>Show title block (as printed)
       </button>
       <div className="qw-menu-head">Zoom</div>
       {ZOOMS.map((z: Zoom) => (

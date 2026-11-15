@@ -37,16 +37,27 @@ export function findSuggestMatch(state: EditorState): SuggestMatch | null {
   return { query, from: sel.from - query.length - 1, to: sel.from };
 }
 
+/**
+ * Does a cross-reference target match the search text? Every word of the query must occur in the
+ * label, the kind ("figure"), the number ("2.1", "Figure 2") or the caption / heading text.
+ */
+export function matchXref(x: XrefTarget, query: string): boolean {
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return true;
+  const hay = `${x.label} ${XREF_NAMES[x.kind]} ${x.kind} ${x.number} ${XREF_NAMES[x.kind]} ${x.number} ${x.text}`.toLowerCase();
+  return terms.every((t) => hay.includes(t.replace(/^@/, '')));
+}
+
 export function suggestItems(query: string, bib: BibEntry[], xrefs: Record<string, XrefTarget>, limit = 12): SuggestItem[] {
   const q = query.toLowerCase();
   const out: SuggestItem[] = [];
   for (const x of Object.values(xrefs)) {
-    if (x.label.toLowerCase().includes(q))
+    if (matchXref(x, query))
       out.push({ key: x.label, kind: 'xref', label: x.label, detail: `${XREF_NAMES[x.kind]} ${x.number}${x.text ? ' · ' + x.text : ''}` });
   }
   for (const e of bib) {
     const hay = `${e.id} ${bibAuthorYear(e)} ${bibTitle(e)}`.toLowerCase();
-    if (hay.includes(q)) out.push({ key: e.id, kind: 'cite', label: e.id, detail: `${bibAuthorYear(e)} — ${bibTitle(e)}` });
+    if (q.split(/\s+/).filter(Boolean).every((t) => hay.includes(t))) out.push({ key: e.id, kind: 'cite', label: e.id, detail: `${bibAuthorYear(e)} — ${bibTitle(e)}` });
   }
   out.sort((a, b) => Number(!a.key.toLowerCase().startsWith(q)) - Number(!b.key.toLowerCase().startsWith(q)));
   return out.slice(0, limit);

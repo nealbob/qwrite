@@ -97,6 +97,10 @@ export function blockToPM(b: PandocBlock, schema: Schema): PMNode {
         inlinesToPM(f.caption, schema),
       );
     }
+    case 'LineBlock':
+      return lineBlockToPM(b, schema) ?? opaque();
+    case 'DefinitionList':
+      return definitionListToPM(b, schema) ?? opaque();
     case 'Table':
       // Editable when it maps exactly (see ../table/pandoc.ts), else a read-only preview.
       return tableToPM(b, schema, tableConverters) ?? N.tableBlock.create({ json: b });
@@ -184,6 +188,21 @@ export function pmToBlocks(n: PMNode, ctx: Ctx = {}): PandocBlock[] {
       const math = { t: 'Math', c: [{ t: 'DisplayMath' }, a.tex] };
       return [{ t: 'Para', c: a.label ? [math, { t: a.sep ?? 'Space' }, { t: 'Str', c: `{#${a.label}}` }] : [math] }];
     }
+    case 'lineBlock':
+      return [{ t: 'LineBlock', c: pmToLines(n) }];
+    case 'definitionList': {
+      const items: Array<[PandocInline[], PandocBlock[][]]> = [];
+      n.forEach((item) => {
+        let term: PandocInline[] = [];
+        const defs: PandocBlock[][] = [];
+        item.forEach((ch) => {
+          if (ch.type.name === 'definitionTerm') term = pmToInlines(ch);
+          else defs.push(childBlocks(ch, { tight: defsTight(item) }));
+        });
+        items.push([term, defs]);
+      });
+      return [{ t: 'DefinitionList', c: items }];
+    }
     case 'qwTable':
       return [pmToTable(n, tableConverters)];
     case 'tableBlock':
@@ -197,6 +216,74 @@ export function pmToBlocks(n: PMNode, ctx: Ctx = {}): PandocBlock[] {
     default:
       return [];
   }
+}
+
+// ---------------------------------------------------------------------------
+// LineBlock
+
+const NBSP = '\u00a0';
+
+/** A LineBlock as one textblock: lines joined by hard breaks. Null if a line cannot be held exactly. */
+function lineBlockToPM(b: PandocBlock, schema: Schema): PMNode | null {
+  const lines = b.c as PandocInline[][];
+  if (!lines.length || JSON.stringify(lines).includes('"t":"LineBreak"')) return null;
+  const content: PMNode[] = [];
+  lines.forEach((line, i) => {
+    if (i > 0) content.push(schema.nodes.hardBreak.create());
+    content.push(...inlinesToPM(line, schema));
+  });
+  return schema.nodes.lineBlock.create(null, content);
+}
+
+/** Split a lineBlock's inline content at hard breaks; leading spaces of a line become no-break spaces. */
+function pmToLines(n: PMNode): PandocInline[][] {
+  const lines: PMNode[][] = [[]];
+  n.forEach((c) => {
+    if (c.type.name === 'hardBreak') lines.push([]);
+    else lines[lines.length - 1].push(c);
+  });
+  return lines.map((nodes) => {
+    const first = nodes[0];
+    if (first?.isText && /^[ \u00a0]/.test(first.text!)) {
+      const lead = /^[ \u00a0]+/.exec(first.text!)![0];
+      nodes = [first.type.schema.text(NBSP.repeat(lead.length) + first.text!.slice(lead.length), first.marks), ...nodes.slice(1)];
+    }
+    return pmToInlines(nodes);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// DefinitionList
+
+function definitionListToPM(b: PandocBlock, schema: Schema): PMNode | null {
+  const N = schema.nodes;
+  const items = b.c as Array<[PandocInline[], PandocBlock[][]]>;
+  if (!items.length) return null;
+  const out: PMNode[] = [];
+  for (const [term, defs] of items) {
+    if (!defs.length) return null;
+    out.push(
+      N.definitionItem.create(null, [
+        N.definitionTerm.create(null, inlinesToPM(term, schema)),
+        ...defs.map((blocks) => N.definitionDescription.create(null, blocksToPM(blocks, schema))),
+      ]),
+    );
+  }
+  return N.definitionList.create(null, out);
+}
+
+/** Definitions made of Plain paragraphs are tight; a paragraph of unknown kind follows the item. */
+function defsTight(item: PMNode): boolean {
+  let known: boolean | null = null;
+  let single = true;
+  item.forEach((d) => {
+    if (d.type.name !== 'definitionDescription') return;
+    if (d.childCount > 1) single = false;
+    d.forEach((c) => {
+      if (known === null && c.type.name === 'paragraph' && c.attrs.plain !== null && c.childCount > 0) known = c.attrs.plain;
+    });
+  });
+  return known ?? single;
 }
 
 const tableConverters: Converters = {

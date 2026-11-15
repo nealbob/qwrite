@@ -338,6 +338,12 @@ export function computeChanges(versions: Version[], opts: ComputeOptions = {}): 
     };
     if (msgs.length) ch.message = msgs.join('\n');
     if (versions[v0].date) ch.date = versions[v0].date;
+    const shas: string[] = [];
+    for (const v of vers) {
+      const s = versions[v].sha;
+      if (v > 0 && s && !shas.includes(s)) shas.push(s);
+    }
+    if (shas.length) ch.shas = shas;
     return ch;
   });
 

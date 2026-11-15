@@ -17,7 +17,7 @@ afterEach(async () => {
 async function start(doc = SAMPLE) {
   const r = await makeRepo({ doc });
   dirs.push(r.dir);
-  const qw = await createQwriteApp(r.docPath, { watch: false, webDist: path.join(r.dir, 'no-dist') });
+  const qw = await createQwriteApp(r.docPath, { watch: false, webDist: path.join(r.dir, 'no-dist'), home: path.join(r.dir, 'home') });
   apps.push(qw);
   const port = await qw.listen(0);
   const base = `http://127.0.0.1:${port}`;
@@ -36,15 +36,16 @@ async function start(doc = SAMPLE) {
     }
     return { status: res.status, json };
   };
-  const mcp = async (method: string, params: unknown = {}) => {
-    const res = await fetch(base + '/mcp', {
+  const mcpRaw = async (method: string, params: unknown = {}, headers: Record<string, string> = {}, url = '/mcp') => {
+    const res = await fetch(base + url, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
     });
-    return (await res.json()) as any;
+    return { json: (await res.json()) as any, session: res.headers.get('mcp-session-id') };
   };
-  return { ...r, qw, base, port, call, mcp };
+  const mcp = async (method: string, params: unknown = {}, headers: Record<string, string> = {}, url = '/mcp') => (await mcpRaw(method, params, headers, url)).json;
+  return { ...r, qw, base, port, call, mcp, mcpRaw };
 }
 
 describe('HTTP API', () => {
@@ -180,7 +181,7 @@ describe('MCP', () => {
         'search_references', 'update_reference',
       ].sort(),
     );
-    const call = (name: string, args: unknown) => mcp('tools/call', { name, arguments: args });
+    const call = (name: string, args: unknown) => mcp('tools/call', { name, arguments: args }, { 'X-Qwrite-Author': 'Claude' });
 
     const doc = await call('get_document', { section: 'Intro' });
     expect(doc.result.content[0].text).toContain('# Intro');
@@ -225,6 +226,81 @@ describe('MCP', () => {
     await call('POST', '/api/selection', { text: 'hello', blockId: 'b1' });
     const r = await mcp('tools/call', { name: 'get_selection', arguments: {} });
     expect(JSON.parse(r.result.content[0].text).text).toBe('hello');
+  });
+
+  it('names the author after the MCP client (initialize clientInfo, per session), unless told otherwise', async () => {
+    const { mcp, mcpRaw, dir, call } = await start();
+    const init = (name: string, title?: string) =>
+      mcpRaw('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name, version: '1.0', ...(title ? { title } : {}) } });
+    const code = await init('claude-code');
+    expect(code.json.result.serverInfo.name).toBe('qwrite');
+    expect(code.session).toMatch(/^[0-9a-f-]{36}$/);
+    const cursor = await init('cursor-vscode');
+    const other = await init('my-cool_agent');
+    const edit = (session: string | null, find: string, replace: string, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}, url?: string) =>
+      mcp('tools/call', { name: 'propose_edit', arguments: { find, replace, rationale: `edit ${replace}`, ...extra } }, { ...(session ? { 'mcp-session-id': session } : {}), ...headers }, url);
+    const last = () => git(dir, 'log', '-1', '--format=%an|%ae').trim();
+
+    expect((await edit(code.session, 'Intro', 'Introduction')).result.isError).toBeFalsy();
+    expect(last()).toBe('Claude Code|claude-code@qwrite.local');
+    await edit(cursor.session, 'Second paragraph.', 'Second para.');
+    expect(last()).toBe('Cursor|cursor@qwrite.local');
+    await edit(other.session, 'Last paragraph here.', 'Last one.');
+    expect(last()).toBe('My Cool Agent|my-cool-agent@qwrite.local');
+    // explicit author argument > X-Qwrite-Author header / ?author= > session clientInfo > "AI"
+    await edit(code.session, 'item one', 'item 1', { author: 'Gemini' });
+    expect(last()).toBe('Gemini|gemini@qwrite.local');
+    await edit(code.session, 'item two', 'item 2', {}, { 'X-Qwrite-Author': encodeURIComponent('Zoë Bot') });
+    expect(last()).toBe('Zoë Bot|zo-bot@qwrite.local');
+    await edit(null, 'A note.', 'A short note.', {}, {}, '/mcp?author=Copilot');
+    expect(last()).toBe('Copilot|copilot@qwrite.local');
+    await edit(null, 'x <- 1', 'x <- 2');
+    expect(last()).toBe('AI|ai@qwrite.local');
+    // a comment through MCP carries the client's handle; every one of them is a distinct author with its own colour
+    await mcp('tools/call', { name: 'add_comment', arguments: { anchorText: 'emphasis', body: 'ok?' } }, { 'mcp-session-id': cursor.session! });
+    const ch = (await call('GET', '/api/changes')).json;
+    expect(ch.changes.map((c: any) => c.author)).toEqual(expect.arrayContaining(['Claude Code', 'Cursor', 'My Cool Agent', 'Gemini', 'Zoë Bot', 'Copilot', 'AI']));
+    expect(ch.changes.every((c: any) => c.authorKind === 'ai')).toBe(true);
+    expect(ch.authors[0]).toEqual({ name: 'Tester', kind: 'human', handle: 'tester', color: 'human' });
+    const colors = Object.fromEntries(ch.authors.slice(1).map((a: any) => [a.name, a.color]));
+    expect(colors).toEqual({ 'Claude Code': 'c0', Cursor: 'c1', 'My Cool Agent': 'c2', Gemini: 'c3', 'Zoë Bot': 'c4', Copilot: 'c5', AI: 'c6' });
+    expect((await call('GET', '/api/doc')).json.text).toContain('{>>@cursor (');
+  });
+
+  it('the session survives a restart of the app (client names are remembered)', async () => {
+    const { mcpRaw, qw, dir, docPath } = await start();
+    const s = (await mcpRaw('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'claude-ai', version: '1' } })).session!;
+    await qw.close();
+    apps.pop();
+    const qw2 = await createQwriteApp(docPath, { watch: false, webDist: path.join(dir, 'no-dist'), home: path.join(dir, 'home') });
+    apps.push(qw2);
+    const port = await qw2.listen(0);
+    const res = await fetch(`http://127.0.0.1:${port}/mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-session-id': s },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'propose_edit', arguments: { find: 'Intro', replace: 'Start', rationale: 'r' } } }),
+    });
+    expect(((await res.json()) as any).result.isError).toBeFalsy();
+    expect(git(dir, 'log', '-1', '--format=%an').trim()).toBe('Claude');
+  });
+});
+
+describe('client display names', () => {
+  it('maps known MCP clients and title-cases the rest', async () => {
+    const { clientDisplayName, requestAuthor } = await import('../src/mcp.js');
+    expect(clientDisplayName({ name: 'claude-ai' })).toBe('Claude');
+    expect(clientDisplayName({ name: 'Claude Desktop' })).toBe('Claude');
+    expect(clientDisplayName({ name: 'claude-code' })).toBe('Claude Code');
+    expect(clientDisplayName({ name: 'cursor-vscode' })).toBe('Cursor');
+    expect(clientDisplayName({ name: 'gemini-cli-mcp-client' })).toBe('Gemini CLI');
+    expect(clientDisplayName({ name: 'acme_writer-mcp-client' })).toBe('Acme Writer');
+    expect(clientDisplayName({ name: 'x', title: 'Fancy Agent' })).toBe('Fancy Agent');
+    expect(clientDisplayName({ name: 'qwrite-stdio-forwarder' })).toBeUndefined();
+    expect(clientDisplayName({ name: 'mcp-remote' })).toBeUndefined();
+    expect(clientDisplayName(undefined)).toBeUndefined();
+    expect(requestAuthor(encodeURIComponent('Zoë'), undefined)).toBe('Zoë');
+    expect(requestAuthor(undefined, '  Codex ')).toBe('Codex');
+    expect(requestAuthor('', '')).toBeUndefined();
   });
 });
 

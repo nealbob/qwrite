@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PandocAttr } from '@qwrite/core/types';
 import { api } from '../api';
 import { renderTex } from '../editor/katex';
 import { EMPTY_ATTR } from '../editor/schema';
 import { setKv } from '../editor/nodeviews/FigureView';
+import { KIND_NAME, KIND_PREFIX, collectLabels, labelKind, labelOf, referencesTo, renameReferences, setLabelOn, validateLabel, withPrefix } from '../editor/labels';
 import type { DocController } from '../editor/controller';
 import type { PopoverTarget } from '../state/app';
 import { useAppState, useController } from './context';
+import { placeBox } from './placement';
 
 function nodeAt(c: DocController, pos: number, type: string) {
   const n = c.editor?.state.doc.nodeAt(pos);
@@ -27,6 +29,10 @@ function deleteNode(c: DocController, pos: number, type: string) {
   editor.view.dispatch(editor.state.tr.delete(pos, pos + n.nodeSize));
 }
 
+/**
+ * Floating panel next to its anchor, kept inside the viewport (shifted, flipped, scrolling).
+ * Closed by Escape or a click outside (closing also discards a new, still empty equation or footnote).
+ */
 function Shell({ target, children, wide }: { target: PopoverTarget; children: React.ReactNode; wide?: boolean }) {
   const c = useController();
   const ref = useRef<HTMLDivElement>(null);
@@ -35,7 +41,10 @@ function Shell({ target, children, wide }: { target: PopoverTarget; children: Re
       if (!ref.current?.contains(e.target as Node)) c.openPopover(null);
     };
     const k = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') c.openPopover(null);
+      if (e.key === 'Escape') {
+        c.openPopover(null);
+        c.editor?.commands.focus();
+      }
     };
     const t = setTimeout(() => window.addEventListener('mousedown', h), 0);
     window.addEventListener('keydown', k);
@@ -45,17 +54,26 @@ function Shell({ target, children, wide }: { target: PopoverTarget; children: Re
       window.removeEventListener('keydown', k);
     };
   }, [c]);
-  const width = wide ? 440 : 340;
-  const left = Math.max(8, Math.min(target.rect.left, window.innerWidth - width - 8));
-  const below = target.rect.bottom + 6;
-  const top = below + 260 > window.innerHeight ? Math.max(8, target.rect.top - 266) : below;
+  const place = () => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.maxHeight = 'none';
+    const p = placeBox(target.rect, { width: el.offsetWidth, height: el.scrollHeight + 2 }, { width: window.innerWidth, height: window.innerHeight }, 8, 6);
+    el.style.left = `${p.left}px`;
+    el.style.top = `${p.top}px`;
+    el.style.maxHeight = `${p.maxHeight}px`;
+    el.style.visibility = 'visible';
+  };
+  useLayoutEffect(place);
+  const width = Math.min(wide ? 440 : 340, window.innerWidth - 16);
   return (
-    <div className="qw-popover" ref={ref} style={{ left, top, width }}>
+    <div className="qw-popover" ref={ref} role="dialog" style={{ left: 8, top: 8, width, visibility: 'hidden', overflowY: 'auto' }}>
       {children}
     </div>
   );
 }
 
+/** Close after a successful edit and give the focus back to the document. */
 function close(c: DocController) {
   c.openPopover(null);
   c.editor?.commands.focus();
@@ -66,39 +84,44 @@ function MathPopover({ target, display }: { target: PopoverTarget; display: bool
   const type = display ? 'equation' : 'mathInline';
   const node = nodeAt(c, target.pos, type);
   const [tex, setTex] = useState<string>(node?.attrs.tex ?? '');
-  const [label, setLabel] = useState<string>(node?.attrs.label ?? '');
+  const ta = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    ta.current?.focus();
+    ta.current?.select();
+  }, []);
   if (!node) return null;
   const done = () => {
-    if (!tex.trim() && !display) deleteNode(c, target.pos, type);
-    else {
-      const l = label.trim();
-      updateNode(c, target.pos, type, display ? { tex, label: l ? (l.startsWith('eq-') ? l : `eq-${l}`) : null } : { tex });
+    if (!tex.trim()) {
+      // nothing typed: a new equation is dropped, an existing one keeps its TeX
+      if (!node.attrs.tex) c.openPopover(null);
+      else close(c);
+      return;
     }
+    updateNode(c, target.pos, type, { tex: tex.trim() });
     close(c);
   };
   return (
     <Shell target={target} wide={display}>
       <div className="qw-pop-title">{display ? 'Display equation' : 'Inline math'} (TeX)</div>
       <textarea
+        ref={ta}
         className="qw-input qw-mono"
         autoFocus
         rows={display ? 4 : 2}
+        placeholder={display ? '\\int_0^1 x^2\\,dx' : 'x^2 + y^2'}
         value={tex}
         onChange={(e) => setTex(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || !display)) {
             e.preventDefault();
             done();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            c.openPopover(null);
           }
         }}
       />
-      <div className="qw-math-preview" dangerouslySetInnerHTML={{ __html: renderTex(tex, display) }} />
-      {display && (
-        <label className="qw-inline-label">
-          Label
-          <input className="qw-input" placeholder="eq-name (optional, for cross-references)" value={label} onChange={(e) => setLabel(e.target.value)} />
-        </label>
-      )}
+      <div className="qw-math-preview" dangerouslySetInnerHTML={{ __html: tex.trim() ? renderTex(tex, display) : '<span class="qw-muted">preview</span>' }} />
       <div className="qw-row">
         <button className="qw-btn qw-btn-primary" onClick={done}>
           Done
@@ -106,12 +129,16 @@ function MathPopover({ target, display }: { target: PopoverTarget; display: bool
         <button
           className="qw-btn"
           onClick={() => {
-            deleteNode(c, target.pos, type);
-            close(c);
+            // Emptied, then discarded as the popover closes (an empty paragraph goes back where
+            // the equation replaced one).
+            updateNode(c, target.pos, type, { tex: '' });
+            c.openPopover(null);
+            c.editor?.commands.focus();
           }}
         >
           Delete
         </button>
+        <span className="qw-muted qw-small">{display ? 'Ctrl+Enter applies' : 'Enter applies'} · Esc cancels</span>
       </div>
     </Shell>
   );
@@ -145,7 +172,8 @@ function FootnotePopover({ target }: { target: PopoverTarget }) {
     try {
       const blocks = md.trim() ? (await api.parse(md)).blocks : [];
       updateNode(c, target.pos, 'footnote', { blocks });
-      close(c);
+      if (blocks.length) close(c);
+      else c.openPopover(null);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -186,39 +214,30 @@ function FootnotePopover({ target }: { target: PopoverTarget }) {
         >
           Delete footnote
         </button>
+        <span className="qw-muted qw-small">Ctrl+Enter applies</span>
       </div>
     </Shell>
   );
 }
 
-function FigureLabelPopover({ target }: { target: PopoverTarget }) {
+/** Image path and width of a figure (the label has its own chip). */
+function FigurePopover({ target }: { target: PopoverTarget }) {
   const c = useController();
   const node = nodeAt(c, target.pos, 'figure');
-  const pattr = (node?.attrs.pattr ?? EMPTY_ATTR) as PandocAttr;
   const imgAttr = (node?.attrs.imgAttr ?? EMPTY_ATTR) as PandocAttr;
-  const [label, setLabel] = useState(pattr[0]);
   const [src, setSrc] = useState<string>(node?.attrs.src ?? '');
   const [width, setWidth] = useState(imgAttr[2].find(([k]) => k === 'width')?.[1] ?? '');
   if (!node) return null;
   const done = () => {
-    const l = label.trim();
-    updateNode(c, target.pos, 'figure', {
-      pattr: [l ? (l.startsWith('fig-') ? l : `fig-${l}`) : '', pattr[1], pattr[2]],
-      src: src.trim(),
-      imgAttr: setKv(imgAttr, 'width', width.trim() || null),
-    });
+    updateNode(c, target.pos, 'figure', { src: src.trim(), imgAttr: setKv(imgAttr, 'width', width.trim() || null) });
     close(c);
   };
   return (
     <Shell target={target}>
-      <div className="qw-pop-title">Figure</div>
-      <label className="qw-inline-label">
-        Label
-        <input className="qw-input" autoFocus placeholder="fig-name" value={label} onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && done()} />
-      </label>
+      <div className="qw-pop-title">Figure image</div>
       <label className="qw-inline-label">
         Image
-        <input className="qw-input" value={src} onChange={(e) => setSrc(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && done()} />
+        <input className="qw-input" autoFocus value={src} onChange={(e) => setSrc(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && done()} />
       </label>
       <label className="qw-inline-label">
         Width
@@ -227,6 +246,93 @@ function FigureLabelPopover({ target }: { target: PopoverTarget }) {
       <div className="qw-row">
         <button className="qw-btn qw-btn-primary" onClick={done}>
           Done
+        </button>
+      </div>
+    </Shell>
+  );
+}
+
+/**
+ * Set, rename or remove the label of a heading, figure, table, equation or labelled div. The
+ * prefix for the kind is suggested, the name is validated (characters, uniqueness), and a rename
+ * can carry the cross-references in the text along.
+ */
+function LabelPopover({ target }: { target: PopoverTarget }) {
+  const c = useController();
+  const editor = c.editor;
+  const node = editor?.state.doc.nodeAt(target.pos) ?? null;
+  const kind = labelKind(node);
+  const current = node ? labelOf(node) : '';
+  const prefix = kind ? KIND_PREFIX[kind] : '';
+  const [v, setV] = useState(current || (prefix ? `${prefix}-` : ''));
+  const [rename, setRename] = useState(true);
+  const others = useMemo(() => (editor ? collectLabels(editor.state.doc) : []), [editor]);
+  const refs = useMemo(() => (editor && current ? referencesTo(editor.state.doc, current).length : 0), [editor, current]);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, []);
+  if (!editor || !node || !kind) return null;
+  const typed = v.trim() === `${prefix}-` && !current ? '' : withPrefix(v, kind);
+  const error = validateLabel(typed, kind, others, target.pos);
+  const unchanged = typed === current;
+  const apply = () => {
+    if (error || unchanged) return;
+    const tr = editor.state.tr;
+    setLabelOn(tr, target.pos, typed);
+    if (current && typed && rename && refs) renameReferences(tr, current, typed);
+    editor.view.dispatch(tr);
+    close(c);
+  };
+  const remove = () => {
+    const tr = editor.state.tr;
+    setLabelOn(tr, target.pos, '');
+    editor.view.dispatch(tr);
+    close(c);
+  };
+  return (
+    <Shell target={target}>
+      <div className="qw-pop-title">{KIND_NAME[kind]} label</div>
+      <input
+        ref={input}
+        className="qw-input qw-mono"
+        aria-label="Label"
+        placeholder={prefix ? `${prefix}-name` : 'label'}
+        value={v}
+        spellCheck={false}
+        onChange={(e) => setV(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            apply();
+          }
+        }}
+      />
+      {error ? (
+        <p className="qw-error-text">{error}</p>
+      ) : (
+        <p className="qw-muted qw-small">{typed ? `Refer to it with @${typed}` : prefix ? `Starts with ${prefix}-, then a name (letters, digits, - _)` : 'Letters, digits, - _ . :'}</p>
+      )}
+      {current && typed && !unchanged && refs > 0 && (
+        <label className="qw-small qw-check">
+          <input type="checkbox" checked={rename} onChange={(e) => setRename(e.target.checked)} /> Also update {refs} cross-reference{refs > 1 ? 's' : ''} to @{current}
+        </label>
+      )}
+      {current && !typed && refs > 0 && <p className="qw-small qw-muted">{refs} cross-reference{refs > 1 ? 's' : ''} to @{current} will show as missing.</p>}
+      <div className="qw-row">
+        <button className="qw-btn qw-btn-primary" disabled={!!error || unchanged || (!current && !typed)} onClick={apply}>
+          {current ? (typed ? 'Rename' : 'Remove label') : 'Add label'}
+        </button>
+        {current && typed && (
+          <button className="qw-btn" onClick={remove}>
+            Remove label
+          </button>
+        )}
+        <button className="qw-btn" onClick={() => c.openPopover(null)}>
+          Cancel
         </button>
       </div>
     </Shell>
@@ -296,7 +402,9 @@ export function Popovers() {
     case 'footnote':
       return <FootnotePopover key={key} target={p} />;
     case 'figureLabel':
-      return <FigureLabelPopover key={key} target={p} />;
+      return <FigurePopover key={key} target={p} />;
+    case 'label':
+      return <LabelPopover key={key} target={p} />;
     case 'link':
       return <LinkPopover key={key} target={p} />;
   }

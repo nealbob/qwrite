@@ -11,7 +11,10 @@ import { useStore } from '../state/store';
 import { inserts } from '../source/commands';
 import { tableStore } from './store';
 import './table.css';
-import { qwTableLabel, setTailId } from './pandoc';
+import { qwTableLabel } from './pandoc';
+import { LabelChip } from '../ui/LabelChip';
+import { MenuPanel } from '../ui/MenuPanel';
+import type { DocController } from '../editor/controller';
 import {
   addNote,
   autoWidths,
@@ -52,8 +55,6 @@ export function TableCaptionView(props: NodeViewProps) {
     }
   }
   const num = useAppState((s) => (label ? s.derived.xrefs[label]?.number : undefined));
-  const popFor = useStore(tableStore, (s) => s.labelPop);
-  const open = popFor !== null && popFor === tablePos;
   const empty = props.node.childCount === 0;
   return (
     <NodeViewWrapper className={`qw-tcap${empty ? ' is-empty' : ''}`}>
@@ -63,60 +64,8 @@ export function TableCaptionView(props: NodeViewProps) {
         </span>
       )}
       <NodeViewContent<"span"> as="span" className="qw-tcap-text" />
-      <span className="qw-tcap-tools" contentEditable={false}>
-        <button
-          className="qw-tcap-label"
-          title="Cross-reference label"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => tableStore.set({ labelPop: open ? null : tablePos })}
-        >
-          {label ? `#${label}` : '+ label'}
-        </button>
-        {open && <LabelPopover editor={props.editor} tablePos={tablePos} label={label ?? ''} />}
-      </span>
+      {tablePos >= 0 && <LabelChip label={label ?? ''} props={props} tablePos={tablePos} />}
     </NodeViewWrapper>
-  );
-}
-
-function LabelPopover({ editor, tablePos, label }: { editor: Editor; tablePos: number; label: string }) {
-  const [v, setV] = useState(label);
-  const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => ref.current?.focus(), []);
-  const apply = () => {
-    const node = editor.state.doc.nodeAt(tablePos);
-    if (node?.type.name === 'qwTable') {
-      const l = normalizeLabel(v);
-      const tr = editor.state.tr;
-      const pattr = node.attrs.pattr;
-      if (pattr?.[0]) tr.setNodeAttribute(tablePos, 'pattr', [l, pattr[1], pattr[2]]);
-      else tr.setNodeAttribute(tablePos, 'capTail', setTailId(node.attrs.capTail ?? [], l));
-      editor.view.dispatch(tr);
-    }
-    tableStore.set({ labelPop: null });
-    editor.view.focus();
-  };
-  return (
-    <span className="qw-tcap-pop" onMouseDown={(e) => e.stopPropagation()}>
-      <span className="qw-muted">#</span>
-      <input
-        ref={ref}
-        className="qw-input"
-        aria-label="Table label"
-        placeholder="tbl-label"
-        value={v}
-        onChange={(e) => setV(e.target.value)}
-        onKeyDown={(e) => {
-          e.stopPropagation();
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            apply();
-          } else if (e.key === 'Escape') tableStore.set({ labelPop: null });
-        }}
-      />
-      <button className="qw-btn qw-btn-primary" onClick={apply}>
-        Set
-      </button>
-    </span>
   );
 }
 
@@ -130,16 +79,16 @@ interface Item {
 }
 type Entry = Item | 'sep';
 
-function items(editor: Editor): Entry[] {
+function items(editor: Editor, c: DocController): Entry[] {
   const align = currentColumnAlign(editor.state);
   const sel = editor.state.selection;
   const openLabel: Cmd = (state, dispatch) => {
     const t = findQwTable(state);
     if (!t) return false;
     if (dispatch) {
-      editCaption(state, dispatch);
-      const t2 = findQwTable(editor.state);
-      setTimeout(() => tableStore.set({ labelPop: t2?.pos ?? t.pos }), 0);
+      const dom = editor.view.nodeDOM(t.pos) as HTMLElement | null;
+      const r = (dom?.querySelector('.qw-label-chip') ?? dom ?? editor.view.dom).getBoundingClientRect();
+      setTimeout(() => c.openPopover({ kind: 'label', pos: t.pos, rect: { left: r.left, top: r.top, bottom: r.bottom, right: r.right } }), 0);
     }
     return true;
   };
@@ -180,7 +129,8 @@ function items(editor: Editor): Entry[] {
 }
 
 function MenuItems({ editor, close }: { editor: Editor; close: () => void }) {
-  const list = items(editor);
+  const c = useController();
+  const list = items(editor, c);
   return (
     <>
       {list.map((it, i) =>
@@ -213,24 +163,30 @@ export function TableMenu({ editor }: { editor: Editor | null }) {
   const mode = useAppState((s) => s.mode);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
     const h = (e: MouseEvent) => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false);
     };
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
     window.addEventListener('mousedown', h);
-    return () => window.removeEventListener('mousedown', h);
+    window.addEventListener('keydown', k);
+    return () => {
+      window.removeEventListener('mousedown', h);
+      window.removeEventListener('keydown', k);
+    };
   }, [open]);
   const on = !!editor && enabled && mode === 'visual';
   return (
     <div className="qw-menu" ref={ref}>
-      <button className="qw-tb-btn" title="Table (cursor in a table)" disabled={!on} onMouseDown={(e) => e.preventDefault()} onClick={() => setOpen(!open)}>
+      <button ref={btn} className="qw-tb-btn" title="Table (cursor in a table)" disabled={!on} onMouseDown={(e) => e.preventDefault()} onClick={() => setOpen(!open)}>
         Table <span className="qw-caret">▾</span>
       </button>
       {open && on && editor && (
-        <div className="qw-menu-list qw-table-menu">
+        <MenuPanel anchor={btn} className="qw-table-menu">
           <MenuItems editor={editor} close={() => setOpen(false)} />
-        </div>
+        </MenuPanel>
       )}
     </div>
   );

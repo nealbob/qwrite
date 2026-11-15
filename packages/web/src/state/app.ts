@@ -6,11 +6,13 @@ export type SaveState = 'saved' | 'saving' | 'unsaved' | 'error';
 export type Mode = 'visual' | 'source';
 
 export interface PopoverTarget {
-  kind: 'math' | 'equation' | 'footnote' | 'figureLabel' | 'link';
+  kind: 'math' | 'equation' | 'footnote' | 'figureLabel' | 'link' | 'label';
   /** Document position of the node (or selection start for links). */
   pos: number;
   /** Viewport rectangle to anchor to. */
   rect: { left: number; top: number; bottom: number; right: number };
+  /** An equation that replaced a paragraph: if cancelled empty, an empty paragraph goes back. */
+  restore?: boolean;
 }
 
 export interface SuggestState {

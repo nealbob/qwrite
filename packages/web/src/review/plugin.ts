@@ -12,11 +12,18 @@ import type { Node as PMNode } from '@tiptap/pm/model';
 import type { AuthorKind, Change } from '@qwrite/core/types';
 import type { DocController } from '../editor/controller';
 import { buildOffsetMap } from './offsets';
+import { responseMatches } from './review';
 import { planAuthorship, planChanges, type DecoSpec } from './plan';
 
 export interface ReviewPluginState {
   deco: DecorationSet;
   anchors: Map<string, number>;
+  /**
+   * False for the state a fresh EditorState starts with (EditorState.create in
+   * loadIntoEditor: mode switch, File > Open, ...): nothing has been planned
+   * for it yet, so the plugin view asks for a plan as soon as it sees one.
+   */
+  planned: boolean;
 }
 
 export const reviewKey = new PluginKey<ReviewPluginState>('qwReview');
@@ -31,9 +38,10 @@ function initial(name: string): string {
   return (name.trim()[0] ?? '?').toUpperCase();
 }
 
-function widgetDom(text: string, block: boolean, kind: AuthorKind, change: Change | undefined, id: string): HTMLElement {
+/** `au` = the author's colour classes (AuthorBook.cls: qw-by-human, or qw-by-ai qw-col-cN). */
+function widgetDom(text: string, block: boolean, au: string, kind: AuthorKind, change: Change | undefined, id: string): HTMLElement {
   const el = document.createElement(block ? 'div' : 'span');
-  el.className = `qw-del${block ? ' qw-del-block' : ''} qw-by-${kind}${text.length > LONG ? ' is-long' : ''}`;
+  el.className = `qw-del${block ? ' qw-del-block' : ''} ${au}${text.length > LONG ? ' is-long' : ''}`;
   el.dataset.change = id;
   el.contentEditable = 'false';
   if (block) {
@@ -49,9 +57,9 @@ function widgetDom(text: string, block: boolean, kind: AuthorKind, change: Chang
   return el;
 }
 
-function flagDom(kind: AuthorKind, author: string, id: string): HTMLElement {
+function flagDom(au: string, author: string, id: string): HTMLElement {
   const el = document.createElement('span');
-  el.className = `qw-ch-flag qw-by-${kind}`;
+  el.className = `qw-ch-flag ${au}`;
   el.textContent = initial(author);
   el.dataset.change = id;
   el.contentEditable = 'false';
@@ -59,19 +67,19 @@ function flagDom(kind: AuthorKind, author: string, id: string): HTMLElement {
   return el;
 }
 
-function markerDom(kind: AuthorKind, id: string): HTMLElement {
+function markerDom(au: string, id: string): HTMLElement {
   const el = document.createElement('span');
-  el.className = `qw-ch-marker qw-by-${kind}`;
+  el.className = `qw-ch-marker ${au}`;
   el.dataset.change = id;
   el.contentEditable = 'false';
   el.title = 'Formatting or markup changed';
   return el;
 }
 
-function changeDecorations(doc: PMNode, specs: DecoSpec[], byId: Map<string, Change>): Decoration[] {
+function changeDecorations(doc: PMNode, specs: DecoSpec[], byId: Map<string, Change>, clsOf: (author: string, kind: AuthorKind) => string): Decoration[] {
   const out: Decoration[] = [];
   const flagged = new Set<string>();
-  const flagAt = (pos: number, kind: AuthorKind, id: string) => {
+  const flagAt = (pos: number, au: string, id: string) => {
     const c = byId.get(id);
     let block: number;
     try {
@@ -81,16 +89,15 @@ function changeDecorations(doc: PMNode, specs: DecoSpec[], byId: Map<string, Cha
     } catch {
       return;
     }
-    // One flag per paragraph and author kind, on the line of its first change.
-    const key = `${block}:${kind}`;
-    const at = pos;
+    // One flag per paragraph and author, on the line of their first change.
+    const key = `${block}:${au}:${c?.author}`;
     if (flagged.has(key)) return;
     flagged.add(key);
-    out.push(Decoration.widget(at, () => flagDom(kind, c?.author ?? '', id), { side: -2, key: `flag-${key}-${c?.author}`, ignoreSelection: true }));
+    out.push(Decoration.widget(pos, () => flagDom(au, c?.author ?? '', id), { side: -2, key: `flag-${key}`, ignoreSelection: true }));
   };
   // A change inside a table cell also tints that cell in the author's colour.
   const tinted = new Set<number>();
-  const tintCell = (pos: number, kind: AuthorKind, id: string) => {
+  const tintCell = (pos: number, au: string, id: string) => {
     let $p;
     try {
       $p = doc.resolve(pos);
@@ -103,37 +110,38 @@ function changeDecorations(doc: PMNode, specs: DecoSpec[], byId: Map<string, Cha
       const at = $p.before(d);
       if (tinted.has(at)) return;
       tinted.add(at);
-      out.push(Decoration.node(at, at + n.nodeSize, { class: `qw-cell-changed qw-by-${kind}`, 'data-change': id }));
+      out.push(Decoration.node(at, at + n.nodeSize, { class: `qw-cell-changed ${au}`, 'data-change': id }));
       return;
     }
   };
   for (const s of specs) {
     const c = byId.get(s.change);
     const author = c?.author ?? '';
-    if (s.t === 'inline' || s.t === 'node') tintCell(s.from, s.kind, s.change);
-    else tintCell(s.pos, s.kind, s.change);
+    const au = clsOf(author, s.kind);
+    if (s.t === 'inline' || s.t === 'node') tintCell(s.from, au, s.change);
+    else tintCell(s.pos, au, s.change);
     if (s.t === 'inline') {
-      out.push(Decoration.inline(s.from, s.to, { class: `qw-ins qw-by-${s.kind}`, 'data-change': s.change }));
-      flagAt(s.from, s.kind, s.change);
+      out.push(Decoration.inline(s.from, s.to, { class: `qw-ins ${au}`, 'data-change': s.change }));
+      flagAt(s.from, au, s.change);
     } else if (s.t === 'node') {
       const cls = s.cls === 'block-ins' ? 'qw-block-ins' : 'qw-modified';
       const node = doc.nodeAt(s.from);
       if (!node || s.from + node.nodeSize !== s.to) continue;
-      out.push(Decoration.node(s.from, s.to, { class: `${cls} qw-by-${s.kind}`, 'data-change': s.change, 'data-initial': initial(author), title: s.cls === 'modified' ? `Changed by ${author}` : `Inserted by ${author}` }));
-      if (node.isInline) flagAt(s.from, s.kind, s.change);
+      out.push(Decoration.node(s.from, s.to, { class: `${cls} ${au}`, 'data-change': s.change, 'data-initial': initial(author), title: s.cls === 'modified' ? `Changed by ${author}` : `Inserted by ${author}` }));
+      if (node.isInline) flagAt(s.from, au, s.change);
     } else if (s.t === 'widget') {
       out.push(
-        Decoration.widget(s.pos, () => widgetDom(s.text, s.block, s.kind, c, s.change), {
+        Decoration.widget(s.pos, () => widgetDom(s.text, s.block, au, s.kind, c, s.change), {
           side: s.side,
-          key: `del-${s.change}-${s.block}`,
+          key: `del-${s.change}-${s.block}-${au}`,
           ignoreSelection: true,
           marks: [],
         }),
       );
-      if (!s.block) flagAt(s.pos, s.kind, s.change);
+      if (!s.block) flagAt(s.pos, au, s.change);
     } else {
-      out.push(Decoration.widget(s.pos, () => markerDom(s.kind, s.change), { side: -1, key: `mk-${s.change}`, ignoreSelection: true, marks: [] }));
-      flagAt(s.pos, s.kind, s.change);
+      out.push(Decoration.widget(s.pos, () => markerDom(au, s.change), { side: -1, key: `mk-${s.change}-${au}`, ignoreSelection: true, marks: [] }));
+      flagAt(s.pos, au, s.change);
     }
   }
   return out;
@@ -143,29 +151,37 @@ function compute(c: DocController, state: EditorState): ReviewPluginState | null
   const rv = c.review.store.get();
   const payload = c.store.get().payload;
   const res = rv.response;
-  if (!payload || !res || !c.inSync()) return null;
+  // Plan only from a response computed for exactly the saved text the editor shows; otherwise keep
+  // the previous decorations (mapped through edits) until a matching response arrives.
+  if (!payload || !res || !responseMatches(res, payload) || !c.inSync()) return null;
   const map = buildOffsetMap(state.doc, c.bk.blocks);
   const plan = planChanges(map, rv.changes, payload.text);
   queueMicrotask(() => c.review.setHidden(plan.hidden));
   let decos: Decoration[] = [];
   if (rv.view === 'markup') {
     const byId = new Map(rv.changes.map((x) => [x.id, x]));
-    decos = changeDecorations(state.doc, plan.specs, byId);
+    decos = changeDecorations(state.doc, plan.specs, byId, (a, k) => c.review.authorClass(a, k));
   } else if (rv.view === 'authorship') {
     decos = planAuthorship(map, res.authorship).map((s) =>
-      Decoration.inline(s.from, s.to, { class: `qw-auth qw-by-${s.kind}`, title: s.author }),
+      Decoration.inline(s.from, s.to, { class: `qw-auth ${c.review.authorClass(s.author, s.kind)}`, title: s.author }),
     );
   }
-  return { deco: DecorationSet.create(state.doc, decos), anchors: plan.anchors };
+  return { deco: DecorationSet.create(state.doc, decos), anchors: plan.anchors, planned: true };
 }
 
 export function reviewPlugin(c: DocController): Plugin<ReviewPluginState> {
   let hideTimer: ReturnType<typeof setTimeout> | undefined;
   const changeEl = (t: EventTarget | null) => (t as HTMLElement | null)?.closest?.('[data-change]') as HTMLElement | null;
+  /** Plugin states made by `init` (a new EditorState), not yet planned. */
+  const fresh = new WeakSet<ReviewPluginState>();
   return new Plugin<ReviewPluginState>({
     key: reviewKey,
     state: {
-      init: () => ({ deco: DecorationSet.empty, anchors: new Map() }),
+      init: () => {
+        const st: ReviewPluginState = { deco: DecorationSet.empty, anchors: new Map(), planned: false };
+        fresh.add(st);
+        return st;
+      },
       apply(tr, prev, _old, next) {
         if (tr.getMeta(reviewKey)?.recompute) {
           const r = compute(c, next);
@@ -174,8 +190,24 @@ export function reviewPlugin(c: DocController): Plugin<ReviewPluginState> {
         if (!tr.docChanged) return prev;
         const anchors = new Map<string, number>();
         prev.anchors.forEach((p, id) => anchors.set(id, tr.mapping.map(p)));
-        return { deco: prev.deco.map(tr.mapping, tr.doc), anchors };
+        return { deco: prev.deco.map(tr.mapping, tr.doc), anchors, planned: prev.planned };
       },
+    },
+    // A replaced EditorState (view.updateState) re-runs `init`, dropping every decoration; nothing in
+    // the review store changes then, so nobody would ask for a new plan. Ask here, once per new state.
+    // (Only the init state itself: when that plan fails because the editor is not in sync or the
+    // response is stale, the next save / changes response asks again anyway.)
+    view: (view) => {
+      let asked: ReviewPluginState | undefined;
+      const check = () => {
+        const st = reviewKey.getState(view.state);
+        if (st && fresh.has(st) && st !== asked) {
+          asked = st;
+          c.review.recompute();
+        }
+      };
+      check();
+      return { update: check };
     },
     props: {
       decorations: (state) => reviewKey.getState(state)?.deco,

@@ -12,7 +12,7 @@ app; you edit through the MCP tools or by editing the file directly.
 
 - **The file is the truth.** Tracked changes are derived from git and are
   never stored in the file. The app shows your edits as a redline attributed
-  to the AI.
+  to you by name, in your own colour (see "Who you are" below).
 - **Never write change markup.** No CriticMarkup insertions, deletions or
   substitutions (`{++ ++}`, `{-- --}`, `{~~ ~> ~~}`). Just edit the text.
 - **Make minimal edits.** Change only the words that need changing. Never
@@ -44,6 +44,18 @@ app; you edit through the MCP tools or by editing the file directly.
 | `remove_reference` | Delete an entry by key. |
 | `search_references` | Search Crossref for works; returns BibTeX you can add. |
 
+## Who you are
+
+Several assistants may work on one document, and the human sees which edits
+and comments came from which. Through MCP you are named after your MCP
+client: Claude Desktop / claude.ai is `Claude`, Claude Code is `Claude Code`,
+other clients appear under their own name (Cursor, Codex, Gemini CLI, ...).
+If that name does not say who you are (for example a generic client), pass
+`author` with your display name (e.g. `"author": "Claude Code"`) on
+`propose_edit`, `add_comment`, `reply_comment` and `resolve_comment`, and use
+the same name every time. Your comment handle follows from it
+(`Claude Code` -> `@claude-code`).
+
 ## Using `propose_edit`
 
 - Quote the smallest unique span that changes. Do not send whole paragraphs
@@ -69,8 +81,9 @@ by one or more adjacent entries:
   example `{==the *dry spring* effect [@abare2021]==}`.
 - Markup inside code spans and fenced code is not a comment. Ignore it.
 - Prefer the tools (`add_comment`, `reply_comment`) over typing markup. If you
-  edit the file directly, copy the format exactly, use author `claude`, a
-  current timestamp, and the next free id (`c1`, `c2`, ...).
+  edit the file directly, copy the format exactly, use your handle as the
+  author (your name in lower case with `-` for spaces: `claude`,
+  `claude-code`), a current timestamp, and the next free id (`c1`, `c2`, ...).
 
 ## Finding comments addressed to you
 
@@ -130,7 +143,11 @@ anchor, via direct editing) only when nothing in the text can be anchored.
 - Edit the file in place with your normal edit tools; keep the diff to the
   lines you meant to change.
 - **Commit nothing yourself.** The app watches the file and auto-commits
-  outside edits as the AI, with message `External edit`.
+  outside edits, with message `External edit`. A file write carries no
+  identity, so these show as **"Outside edit"**, not under your name: the app
+  asks the human who made the change, unless they have set the document's
+  outside-edit author (to you, to themselves, or to another name). Prefer
+  `propose_edit`, so your edits carry your name and your rationale.
 - Never touch `refs/qwrite/*` (review baseline refs) or the `.qwrite/`
   folder (review log). Do not run git commands that rewrite history or move
   refs in the document's repository.

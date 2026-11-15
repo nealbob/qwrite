@@ -130,6 +130,12 @@ export interface Change {
   curEnd: number;
   deleted: string;
   inserted: string;
+  /**
+   * Shas of the commits (versions) whose edits make up this change, oldest
+   * first. Empty / absent when it comes only from uncommitted text. Used to
+   * re-attribute a change ("Change author…").
+   */
+  shas?: string[];
 }
 
 /** A run of the current text written by one author (word-level blame). */
@@ -219,6 +225,48 @@ export interface ChangesResponse {
    * of that text). curStart/curEnd index that text; `inserted` is comment-free.
    */
   version?: string;
+  /**
+   * Every author known in this document (the human first, then the others in
+   * order of first appearance), with their stable colour. Covers the authors
+   * of the changes and authorship ranges, comment authors, and authors seen
+   * earlier (colours are persisted in `.qwrite/settings.json`).
+   */
+  authors?: AuthorInfo[];
+}
+
+/** Name of the neutral author an edit made outside qwrite is credited to (when nobody is known). */
+export const OUTSIDE_EDIT_AUTHOR = 'Outside edit';
+
+export interface AuthorInfo {
+  /** Display name, as on changes (`Change.author`). */
+  name: string;
+  kind: AuthorKind;
+  /** Handle used in comment markup for this name (`@claude-code`). */
+  handle: string;
+  /**
+   * Colour slot: 'human' (blue), 'outside' (neutral, for OUTSIDE_EDIT_AUTHOR),
+   * or 'c0', 'c1', ... (the n-th non-human author; the web palette wraps).
+   */
+  color: string;
+}
+
+/**
+ * Body of POST /api/changes/:id/attribute (re-attribute that change: all the
+ * commits it came from) and POST /api/attribute (re-attribute commits by sha).
+ * Overrides are stored in `.qwrite/attribution.json`; git history is untouched.
+ */
+export interface AttributeRequest {
+  /** New author name. Ignored when authorKind is 'human' (the human's git name is used). */
+  author?: string;
+  /** 'human' = "Me". Default 'ai'. */
+  authorKind?: AuthorKind;
+  /** POST /api/attribute: the commits to re-attribute. */
+  shas?: string[];
+  /** POST /api/changes/:id/attribute: the change as the client saw it (ids move as text is edited). */
+  change?: Change;
+  baseline?: string;
+  /** Also make this the document's `outsideEditAuthor` from now on. */
+  always?: boolean;
 }
 
 /**
@@ -239,6 +287,20 @@ export interface QwriteSettings {
    * baseline as they are saved, so only AI changes await review.
    */
   trackHuman: boolean;
+  /**
+   * Who an edit made outside qwrite (the file watcher sees text the server did
+   * not write, and HEAD does not already hold it) is credited to:
+   *  - 'ask' (default): the neutral OUTSIDE_EDIT_AUTHOR, and the web app asks
+   *    who made it (an `outside-edit` event);
+   *  - 'me': the human (so it follows trackHuman: folded into the baseline when off);
+   *  - any other text: an AI author of that name, e.g. 'Claude Code', 'Cursor'.
+   */
+  outsideEditAuthor: string;
+  /**
+   * Read-only (PATCH rejects it): colour slot per non-human author name, by
+   * order of first appearance in this document, so colours never shuffle.
+   */
+  authorColors: Record<string, number>;
 }
 
 export interface BibEntry {
@@ -295,6 +357,12 @@ export type ServerEvent =
   | { type: 'bib-changed' }
   /** The document's QwriteSettings changed (GET /api/settings for the new values). */
   | { type: 'settings-changed' }
+  /**
+   * An edit made outside qwrite was committed as OUTSIDE_EDIT_AUTHOR (setting
+   * outsideEditAuthor = 'ask'): the web app asks who made it and re-attributes
+   * `sha` with POST /api/attribute.
+   */
+  | { type: 'outside-edit'; sha: string; author: string; version: string }
   /** The server's active document changed (File > Open/New/Save a copy/Close); reload everything. `path` is null when no document is open. */
   | { type: 'doc-switched'; path: string | null };
 

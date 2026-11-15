@@ -7,6 +7,7 @@
  * Every node/mark here maps to Pandoc AST constructs; see src/pandoc/.
  */
 import { Extension, Mark, Node, InputRule, textblockTypeInputRule, markInputRule } from '@tiptap/core';
+import { TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
 import Document from '@tiptap/extension-document';
 import Text from '@tiptap/extension-text';
 import Paragraph from '@tiptap/extension-paragraph';
@@ -39,6 +40,8 @@ export const TOP_LEVEL_TYPES = [
   'div',
   'figure',
   'equation',
+  'lineBlock',
+  'definitionList',
   'tableBlock',
   'qwTable',
   'rawBlock',
@@ -90,6 +93,21 @@ export const OriginAttribute = Extension.create({
           origin: { default: null, rendered: false, keepOnSplit: false },
         },
       },
+    ];
+  },
+});
+
+/** Typing \$ gives a literal dollar sign (saved as \$), never the start of maths. */
+export const DollarEscape = Extension.create({
+  name: 'qwDollarEscape',
+  addInputRules() {
+    return [
+      new InputRule({
+        find: /\\\$$/,
+        handler: ({ state, range }) => {
+          state.tr.insertText('$', range.from, range.to);
+        },
+      }),
     ];
   },
 });
@@ -239,7 +257,70 @@ function atomBlock(name: string, attrs: Record<string, unknown>, text: (a: Recor
 }
 
 /** Display equation: a Para holding only DisplayMath (+ optional {#eq-label}). */
-export const Equation = atomBlock('equation', { tex: '', label: null, sep: 'Space' }, (a) => `$$${a.tex}$$`);
+const EquationBase = atomBlock('equation', { tex: '', label: null, sep: 'Space' }, (a) => `$$${a.tex}$$`);
+
+/**
+ * Replace the paragraph around `pos` with a display equation (empty or filled) and flag the
+ * transaction so the editor opens it (`qwNewEquation` meta; `restore`: if the new equation is
+ * cancelled empty, an empty paragraph is put back).
+ */
+export function equationFromParagraph(state: EditorState, tr: Transaction, pos: number, tex: string): boolean {
+  const $p = state.doc.resolve(pos);
+  const para = $p.parent;
+  if (para.type.name !== 'paragraph' || $p.depth < 1) return false;
+  const type = state.schema.nodes.equation;
+  const parent = $p.node(-1);
+  const idx = $p.index(-1);
+  if (!parent.canReplaceWith(idx, idx + 1, type)) return false;
+  const start = $p.before();
+  const node = type.create({ tex, label: null, sep: 'Space', origin: para.attrs.origin ?? null });
+  tr.replaceWith(start, $p.after(), node);
+  tr.setMeta('qwNewEquation', { pos: start, restore: true });
+  return true;
+}
+
+export const Equation = EquationBase.extend({
+  priority: 200,
+  addInputRules() {
+    return [
+      // $$ at the start of an empty paragraph, then a space
+      new InputRule({
+        find: /^\$\$ $/,
+        handler: ({ state, range }) => {
+          const $f = state.doc.resolve(range.from);
+          // the paragraph holds nothing but what is being typed (one key at a time, or pasted in one go)
+          if ($f.parent.textContent !== state.doc.textBetween(range.from, range.to)) return null;
+          if (!equationFromParagraph(state, state.tr, range.from, '')) return null;
+        },
+      }),
+      // $$ ... $$ alone in a paragraph
+      new InputRule({
+        find: /^\$\$([^$]+)\$\$$/,
+        handler: ({ state, range, match }) => {
+          const $f = state.doc.resolve(range.from);
+          if ($f.parent.textContent !== state.doc.textBetween(range.from, range.to)) return null;
+          const tex = match[1].trim();
+          if (!tex) return null;
+          if (!equationFromParagraph(state, state.tr, range.from, tex)) return null;
+        },
+      }),
+    ];
+  },
+  addKeyboardShortcuts() {
+    return {
+      // $$ then Enter in an otherwise empty paragraph
+      Enter: ({ editor }) => {
+        const { state } = editor;
+        const sel = state.selection;
+        if (!sel.empty || sel.$from.parent.type.name !== 'paragraph' || sel.$from.parent.textContent !== '$$') return false;
+        const tr = state.tr;
+        if (!equationFromParagraph(state, tr, sel.from, '')) return false;
+        editor.view.dispatch(tr);
+        return true;
+      },
+    };
+  },
+});
 /** Pandoc Table, read-only in this phase: stored and emitted verbatim. */
 export const TableBlock = atomBlock('tableBlock', { json: null }, () => '[table]');
 export const RawBlock = atomBlock('rawBlock', { format: '', text: '' }, (a) => a.text);
@@ -247,6 +328,131 @@ export const RawBlock = atomBlock('rawBlock', { format: '', text: '' }, (a) => a
 export const OpaqueBlock = atomBlock('opaqueBlock', { json: null }, (a) => `[${a.json?.t ?? 'block'}]`);
 /** A source block Pandoc could not isolate (ast null): shown as source, always kept. */
 export const LockedBlock = atomBlock('lockedBlock', { source: '' }, (a) => a.source);
+
+/**
+ * Pandoc LineBlock (`| line`): one textblock whose lines are separated by hard breaks, so
+ * every line holds full inline content. Leading spaces of a line are Pandoc's no-break
+ * spaces; typed leading spaces are converted when saving.
+ */
+export const LineBlock = Node.create({
+  name: 'lineBlock',
+  group: 'block',
+  content: 'inline*',
+  marks: '_',
+  defining: true,
+  priority: 150,
+  parseHTML() {
+    return [{ tag: 'div[data-qw="lineblock"]', preserveWhitespace: 'full' }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ['div', { ...HTMLAttributes, 'data-qw': 'lineblock', class: 'qw-lineblock' }, 0];
+  },
+  addKeyboardShortcuts() {
+    const line = () => {
+      const { editor } = this;
+      if (!editor.isActive('lineBlock')) return false;
+      return editor.commands.setHardBreak();
+    };
+    return {
+      Enter: line,
+      'Shift-Enter': line,
+      // Leave the block: a new paragraph after it.
+      'Mod-Enter': () => {
+        const { editor } = this;
+        const { $from } = editor.state.selection;
+        if ($from.parent.type.name !== 'lineBlock') return false;
+        const after = $from.after();
+        return editor.chain().insertContentAt(after, { type: 'paragraph' }).setTextSelection(after + 1).run();
+      },
+      // Indent the current line with no-break spaces.
+      Tab: () => {
+        const { editor } = this;
+        if (!editor.isActive('lineBlock')) return false;
+        const { $from } = editor.state.selection;
+        const before = $from.parent.textBetween(0, $from.parentOffset, undefined, '\n');
+        const lineStart = before.lastIndexOf('\n') + 1;
+        return editor.commands.insertContentAt($from.start() + lineStart, '\u00a0\u00a0\u00a0\u00a0');
+      },
+    };
+  },
+});
+
+/** Pandoc DefinitionList: items of a term and one or more definitions (each holding blocks). */
+export const DefinitionList = Node.create({
+  name: 'definitionList',
+  group: 'block',
+  content: 'definitionItem+',
+  defining: true,
+  parseHTML() {
+    return [{ tag: 'dl' }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ['dl', { ...HTMLAttributes, class: 'qw-deflist' }, 0];
+  },
+});
+export const DefinitionItem = Node.create({
+  name: 'definitionItem',
+  content: 'definitionTerm definitionDescription+',
+  defining: true,
+  parseHTML() {
+    return [{ tag: 'div[data-qw="defitem"]' }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ['div', { ...HTMLAttributes, 'data-qw': 'defitem', class: 'qw-defitem' }, 0];
+  },
+});
+export const DefinitionTerm = Node.create({
+  name: 'definitionTerm',
+  content: 'inline*',
+  defining: true,
+  parseHTML() {
+    return [{ tag: 'dt' }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ['dt', HTMLAttributes, 0];
+  },
+});
+export const DefinitionDescription = Node.create({
+  name: 'definitionDescription',
+  content: 'block+',
+  defining: true,
+  priority: 150,
+  parseHTML() {
+    return [{ tag: 'dd' }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ['dd', HTMLAttributes, 0];
+  },
+  addKeyboardShortcuts() {
+    return {
+      Enter: () => {
+        const { editor } = this;
+        const { state } = editor;
+        const { $from, empty } = state.selection;
+        // Enter in a term: on to its definition.
+        if ($from.parent.type.name === 'definitionTerm') {
+          return editor.chain().setTextSelection($from.after() + 2).run();
+        }
+        // Enter in an empty extra paragraph at the end of the last definition: next item.
+        if (!empty || $from.parent.type.name !== 'paragraph' || $from.parent.content.size !== 0) return false;
+        let d = $from.depth;
+        while (d > 0 && $from.node(d).type.name !== 'definitionDescription') d--;
+        if (d === 0 || $from.depth !== d + 1) return false;
+        const desc = $from.node(d);
+        const item = $from.node(d - 1);
+        if (item.lastChild !== desc || desc.childCount < 2 || $from.index(d) !== desc.childCount - 1) return false;
+        const N = state.schema.nodes;
+        const itemEnd = $from.after(d - 1);
+        const tr = state.tr.delete($from.before(), $from.after());
+        const at = tr.mapping.map(itemEnd);
+        tr.insert(at, N.definitionItem.create(null, [N.definitionTerm.create(), N.definitionDescription.create(null, [N.paragraph.create()])]));
+        tr.setSelection(TextSelection.create(tr.doc, at + 2));
+        editor.view.dispatch(tr.scrollIntoView());
+        return true;
+      },
+    };
+  },
+});
 
 // ---------------------------------------------------------------------------
 // Inline atoms
@@ -276,6 +482,9 @@ function atomInline(name: string, attrs: Record<string, unknown>, text: (a: Reco
   });
 }
 
+/** Currency such as "$5-$" is not maths: digits followed only by punctuation. */
+const CURRENCY_LIKE = /^\d[\d.,]*[-\u2013\u2014,.]$/;
+
 export const MathInline = atomInline('mathInline', { tex: '', display: false }, (a) =>
   a.display ? `$$${a.tex}$$` : `$${a.tex}$`,
 ).extend({
@@ -284,6 +493,7 @@ export const MathInline = atomInline('mathInline', { tex: '', display: false }, 
       new InputRule({
         find: /(?<![\\$\w])\$([^$\s](?:[^$]*[^$\s])?)\$$/,
         handler: ({ state, range, match }) => {
+          if (CURRENCY_LIKE.test(match[1])) return null;
           state.tr.replaceWith(range.from, range.to, this.type.create({ tex: match[1], display: false }));
         },
       }),
@@ -434,6 +644,12 @@ export const schemaExtensions = [
   GenericDiv,
   Figure,
   Equation,
+  LineBlock,
+  DefinitionList,
+  DefinitionItem,
+  DefinitionTerm,
+  DefinitionDescription,
+  DollarEscape,
   TableBlock,
   ...tableSchemaExtensions,
   RawBlock,

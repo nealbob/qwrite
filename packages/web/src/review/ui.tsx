@@ -11,8 +11,8 @@ import { useStore } from '../state/store';
 import { useAppState, useController } from '../ui/context';
 import type { SidePanelTab } from '../ui/SidePanel';
 import { cleanMarkdown } from './plan';
-import { isAiHandle } from './comments';
 import { rationale, relTime, showMine, threadForAi, threadIsAi, waitingForAi, type ReviewState, type ReviewView } from './review';
+import { byFilter, countsByAuthor, type AuthorBook } from './authors';
 import { PageStatus } from '../ui/Page';
 import './review.css';
 
@@ -20,8 +20,72 @@ export function useReview<S>(select: (s: ReviewState) => S): S {
   return useStore(useController().review.store, select);
 }
 
-function AuthorChip({ name, ai }: { name: string; ai: boolean }) {
-  return <span className={`qw-author-chip qw-by-${ai ? 'ai' : 'human'}`}>{name || (ai ? 'AI' : 'You')}</span>;
+/** The document's authors and colours; re-renders when they change. */
+function useBook(): AuthorBook {
+  const c = useController();
+  useReview((s) => s.authors);
+  useAppState((s) => s.payload?.user);
+  return c.review.book();
+}
+
+/** `cls` (AuthorBook classes) overrides the plain human/AI colour. */
+function AuthorChip({ name, ai, cls }: { name: string; ai: boolean; cls?: string }) {
+  return <span className={`qw-author-chip ${cls ?? `qw-by-${ai ? 'ai' : 'human'}`}`}>{name || (ai ? 'AI' : 'You')}</span>;
+}
+
+/** Author chip of a change, in that author's colour. */
+function ChangeAuthor({ ch }: { ch: Change }) {
+  const book = useBook();
+  return <AuthorChip name={ch.author} ai={ch.authorKind !== 'human'} cls={book.cls(ch.author, ch.authorKind)} />;
+}
+
+/**
+ * "Change author…": credit a change (all the commits it came from) to someone else. Me, the
+ * document's other authors, or any name. Stored as an override; git history is untouched.
+ */
+function ChangeAuthorMenu({ ch, onDone }: { ch: Change; onDone: () => void }) {
+  const c = useController();
+  const book = useBook();
+  const busy = useReview((s) => s.busy);
+  const user = useAppState((s) => s.payload?.user ?? '');
+  const [other, setOther] = useState('');
+  const pick = (name: string, human: boolean) => {
+    onDone();
+    void c.review.attributeChange(ch.id, name, human ? 'human' : 'ai');
+  };
+  const others = book.aiAuthors().filter((a) => !(ch.authorKind !== 'human' && a.name === ch.author));
+  return (
+    <div className="qw-attr-menu" onClick={(e) => e.stopPropagation()}>
+      <div className="qw-small qw-muted">Who made this change?</div>
+      <div className="qw-attr-choices">
+        {ch.authorKind !== 'human' && (
+          <button className="qw-btn qw-btn-sm" disabled={busy} onClick={() => pick(user, true)}>
+            <span className="qw-dot qw-by-human" /> Me
+          </button>
+        )}
+        {others.map((a) => (
+          <button key={a.name} className="qw-btn qw-btn-sm" disabled={busy} onClick={() => pick(a.name, false)}>
+            <span className={`qw-dot ${book.cls(a.name, 'ai')}`} /> {a.name}
+          </button>
+        ))}
+      </div>
+      <form
+        className="qw-row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (other.trim()) pick(other.trim(), false);
+        }}
+      >
+        <input className="qw-input" placeholder="Other… (e.g. Cursor)" value={other} onChange={(e) => setOther(e.target.value)} />
+        <button className="qw-btn qw-btn-sm" disabled={busy || !other.trim()} type="submit">
+          Set
+        </button>
+        <button className="qw-btn qw-btn-sm" type="button" onClick={onDone}>
+          Cancel
+        </button>
+      </form>
+    </div>
+  );
 }
 
 const KIND_LABEL: Record<Change['kind'], string> = { insert: 'Inserted', delete: 'Deleted', replace: 'Replaced' };
@@ -56,6 +120,7 @@ export function ChangeSnippet({ c, text }: { c: Change; text: string }) {
     return diffTokens(tokenize(del), tokenize(ins)).map((r) => ({ op: r.op, text: r.tokens.join('') }));
   }, [c]);
   const long = c.deleted.length + c.inserted.length > 400;
+  const au = useBook().cls(c.author, c.authorKind);
   return (
     <div className={`qw-snippet${long ? ' is-long' : ''}`}>
       <span className="qw-ctx">{words(before, 5, true)}</span>
@@ -63,11 +128,11 @@ export function ChangeSnippet({ c, text }: { c: Change; text: string }) {
         p.op === 'same' ? (
           <span key={i}>{p.text}</span>
         ) : p.op === 'del' ? (
-          <del key={i} className={`qw-by-${c.authorKind}`}>
+          <del key={i} className={au}>
             {p.text || '¶'}
           </del>
         ) : (
-          <ins key={i} className={`qw-by-${c.authorKind}`}>
+          <ins key={i} className={au}>
             {p.text || '¶'}
           </ins>
         ),
@@ -77,18 +142,32 @@ export function ChangeSnippet({ c, text }: { c: Change; text: string }) {
   );
 }
 
-function ChangeActions({ id, compact }: { id: string; compact?: boolean }) {
+function ChangeActions({ id, compact, ch }: { id: string; compact?: boolean; ch?: Change }) {
   const c = useController();
   const busy = useReview((s) => s.busy);
+  const [attr, setAttr] = useState(false);
   return (
-    <div className="qw-change-actions">
-      <button className="qw-btn qw-btn-sm qw-btn-accept" disabled={busy} onClick={(e) => (e.stopPropagation(), void c.review.accept(id))}>
-        ✓ Accept
-      </button>
-      <button className="qw-btn qw-btn-sm" disabled={busy} onClick={(e) => (e.stopPropagation(), void c.review.reject(id))}>
-        ✕ Reject{compact ? '' : ''}
-      </button>
-    </div>
+    <>
+      <div className="qw-change-actions">
+        <button className="qw-btn qw-btn-sm qw-btn-accept" disabled={busy} onClick={(e) => (e.stopPropagation(), void c.review.accept(id))}>
+          ✓ Accept
+        </button>
+        <button className="qw-btn qw-btn-sm" disabled={busy} onClick={(e) => (e.stopPropagation(), void c.review.reject(id))}>
+          ✕ Reject{compact ? '' : ''}
+        </button>
+        {ch && (
+          <button
+            className="qw-btn qw-btn-sm qw-btn-link"
+            disabled={busy}
+            title="Credit this change to someone else (git history is not rewritten)"
+            onClick={(e) => (e.stopPropagation(), setAttr(!attr))}
+          >
+            Change author…
+          </button>
+        )}
+      </div>
+      {ch && attr && <ChangeAuthorMenu ch={ch} onDone={() => setAttr(false)} />}
+    </>
   );
 }
 
@@ -105,7 +184,7 @@ function ChangeCard({ ch, text }: { ch: Change; text: string }) {
     <li ref={ref} className={`qw-card qw-change-card${active ? ' is-active' : ''}`} onClick={() => c.review.focusChange(ch.id)}>
       <div className="qw-card-head">
         <span className="qw-card-kind">{KIND_LABEL[ch.kind]}</span>
-        <AuthorChip name={ch.author} ai={ch.authorKind === 'ai'} />
+        <ChangeAuthor ch={ch} />
         <span className="qw-card-time" title={ch.date}>
           {relTime(ch.date)}
         </span>
@@ -113,7 +192,7 @@ function ChangeCard({ ch, text }: { ch: Change; text: string }) {
       <ChangeSnippet c={ch} text={text} />
       {why && <div className="qw-rationale">{why}</div>}
       {hidden && <div className="qw-muted qw-small">{hidden}</div>}
-      <ChangeActions id={ch.id} />
+      <ChangeActions id={ch.id} ch={ch} />
     </li>
   );
 }
@@ -140,7 +219,6 @@ export function TrackSwitch() {
         <span className="qw-switch-knob" />
       </button>
       <span>Track my changes</span>
-      <span className="qw-switch-state">{on === null ? '' : on ? 'On' : 'Off'}</span>
     </label>
   );
 }
@@ -153,27 +231,26 @@ export function ChangesTab() {
   const busy = useReview((s) => s.busy);
   const trackHuman = useReview((s) => s.trackHuman);
   const text = useAppState((s) => s.payload?.text ?? '');
+  const book = useBook();
   const mine = showMine(trackHuman, changes);
-  const shown = mine || filter !== 'human' ? filter : 'all';
-  const list = shown === 'all' ? changes : changes.filter((x) => x.authorKind === shown);
+  // All / Mine / one entry per other author with pending changes (or the one filtered on).
+  const per = countsByAuthor(changes, book);
+  const named = filter.startsWith('by:') ? filter.slice(3) : null;
+  if (named && !per.some((p) => p.name === named)) per.push({ name: named, n: 0, cls: book.cls(named, 'ai') });
+  const shown = (mine || filter !== 'human') && filter !== 'ai' ? filter : 'all';
+  const list = c.review.visibleChanges();
   const set = (p: Partial<ReviewState>) => c.review.store.set(p);
+  const opts: Array<[ReviewState['filter'], string, string?]> = [['all', 'All'], ...(mine ? [['human', 'Mine', 'qw-by-human'] as [ReviewState['filter'], string, string]] : []), ...per.map((p) => [byFilter(p.name), p.name, p.cls] as [ReviewState['filter'], string, string])];
   return (
     <div className="qw-review-tab">
       <div className="qw-review-bar">
-        <div className="qw-seg" role="group" aria-label="Filter by author">
-          {(
-            [
-              ['all', 'All'],
-              ['human', 'Mine'],
-              ['ai', 'AI'],
-            ] as const
-          )
-            .filter(([k]) => k !== 'human' || mine)
-            .map(([k, l]) => (
-              <button key={k} className={shown === k ? 'is-active' : ''} onClick={() => set({ filter: k })}>
-                {l}
-              </button>
-            ))}
+        <div className="qw-seg qw-seg-authors" role="group" aria-label="Filter by author">
+          {opts.map(([k, l, cls]) => (
+            <button key={k} className={shown === k ? 'is-active' : ''} onClick={() => set({ filter: k })} title={k === 'all' ? 'All changes' : `Changes by ${l === 'Mine' ? 'you' : l}`}>
+              {cls && <span className={`qw-dot ${cls}`} />}
+              {l}
+            </button>
+          ))}
         </div>
         <div className="qw-nav">
           <button className="qw-btn qw-btn-sm" title="Previous change (Alt+[)" disabled={!list.length} onClick={() => c.review.step(-1)}>
@@ -204,7 +281,7 @@ export function ChangesTab() {
             </div>
           ) : (
             <>
-              <button className="qw-btn qw-btn-sm" disabled={busy} onClick={() => set({ confirm: 'accept-all' })}>
+              <button className="qw-btn qw-btn-sm" disabled={busy} onClick={() => void c.review.acceptAll()}>
                 Accept all
               </button>
               <button className="qw-btn qw-btn-sm" disabled={busy} onClick={() => set({ confirm: 'reject-all' })}>
@@ -227,11 +304,12 @@ export function ChangesTab() {
 // ------------------------------------------------------------------ comments
 
 function Entry({ e, first }: { e: CommentThread['entries'][number]; first: boolean }) {
-  const ai = isAiHandle(e.author);
+  const book = useBook();
+  const who = book.handle(e.author);
   return (
     <div className={`qw-entry${first ? ' is-first' : ''}`}>
       <div className="qw-entry-head">
-        <AuthorChip name={e.author} ai={ai} />
+        <AuthorChip name={who.human ? e.author : who.name} ai={!who.human} cls={who.cls} />
         {first && e.to && <span className="qw-muted qw-small">to @{e.to}</span>}
         <span className="qw-card-time" title={e.date}>
           {relTime(e.date)}
@@ -253,9 +331,11 @@ function ThreadCard({ t, pending }: { t: CommentThread; pending: boolean }) {
     if (active) ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [active]);
   const anchor = t.anchor ? cleanMarkdown(t.anchor) : '';
-  const forAi = threadForAi(t);
-  const byAi = threadIsAi(t);
-  const waiting = waitingForAi(t);
+  const book = useBook();
+  const forAi = threadForAi(t, book);
+  const byAi = threadIsAi(t, book);
+  const waiting = waitingForAi(t, book);
+  const firstCls = book.handle(t.entries[0]?.author).cls;
   const send = async () => {
     const body = reply.trim();
     if (!body) return;
@@ -265,7 +345,7 @@ function ThreadCard({ t, pending }: { t: CommentThread; pending: boolean }) {
   return (
     <li
       ref={ref}
-      className={`qw-card qw-thread-card qw-by-${byAi ? 'ai' : 'human'}${active ? ' is-active' : ''}`}
+      className={`qw-card qw-thread-card ${firstCls}${active ? ' is-active' : ''}`}
       onClick={() => c.review.activateThread(t.id)}
     >
       <div className="qw-card-head">
@@ -387,7 +467,7 @@ function ChangePopover() {
     >
       <div className="qw-card-head">
         <span className="qw-card-kind">{KIND_LABEL[change.kind]}</span>
-        <AuthorChip name={change.author} ai={change.authorKind === 'ai'} />
+        <ChangeAuthor ch={change} />
         <span className="qw-card-time" title={change.date}>
           {relTime(change.date)}
         </span>
@@ -398,7 +478,7 @@ function ChangePopover() {
       </div>
       <ChangeSnippet c={change} text={text} />
       {why && <div className="qw-rationale">{why}</div>}
-      <ChangeActions id={change.id} compact />
+      <ChangeActions id={change.id} ch={change} compact />
     </div>
   );
 }
@@ -497,6 +577,70 @@ function SelectionCommentButton({ editor }: { editor: Editor | null }) {
   );
 }
 
+/**
+ * Non-blocking question after an edit made outside qwrite (the document's outsideEditAuthor is
+ * 'ask'): who made it? Choosing re-attributes those commits; closing leaves them as "Outside edit".
+ */
+function OutsideEditPrompt() {
+  const c = useController();
+  const prompt = useReview((s) => s.outsidePrompt);
+  const book = useBook();
+  const user = useAppState((s) => s.payload?.user ?? '');
+  const [always, setAlways] = useState(false);
+  const [other, setOther] = useState<string | null>(null);
+  useEffect(() => {
+    if (!prompt) {
+      setAlways(false);
+      setOther(null);
+    }
+  }, [prompt]);
+  if (!prompt) return null;
+  const pick = (name: string, human: boolean) => void c.review.answerOutside(name, human ? 'human' : 'ai', always);
+  return (
+    <div className="qw-outside-prompt" role="dialog" aria-label="Who made this change?">
+      <div className="qw-row">
+        <strong>The file was changed outside qwrite. Who made this change?</strong>
+        <div className="qw-tb-spacer" />
+        <button className="qw-icon-btn qw-icon-sm" aria-label="Not now" title="Not now (keep it as “Outside edit”)" onClick={() => c.review.dismissOutside()}>
+          ×
+        </button>
+      </div>
+      <div className="qw-attr-choices">
+        <button className="qw-btn qw-btn-sm" onClick={() => pick(user, true)}>
+          <span className="qw-dot qw-by-human" /> Me
+        </button>
+        {book.aiAuthors().map((a) => (
+          <button key={a.name} className="qw-btn qw-btn-sm" onClick={() => pick(a.name, false)}>
+            <span className={`qw-dot ${book.cls(a.name, 'ai')}`} /> {a.name}
+          </button>
+        ))}
+        {other === null && (
+          <button className="qw-btn qw-btn-sm" onClick={() => setOther('')}>
+            Other…
+          </button>
+        )}
+      </div>
+      {other !== null && (
+        <form
+          className="qw-row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (other.trim()) pick(other.trim(), false);
+          }}
+        >
+          <input className="qw-input" autoFocus placeholder="e.g. Cursor, ChatGPT" value={other} onChange={(e) => setOther(e.target.value)} />
+          <button className="qw-btn qw-btn-sm qw-btn-primary" type="submit" disabled={!other.trim()}>
+            Set
+          </button>
+        </form>
+      )}
+      <label className="qw-check">
+        <input type="checkbox" checked={always} onChange={(e) => setAlways(e.target.checked)} /> Always use this for this document
+      </label>
+    </div>
+  );
+}
+
 /** Active change/thread highlighting and the flash animation, as dynamic CSS. */
 function ReviewStyles() {
   const active = useReview((s) => s.activeChange);
@@ -529,6 +673,7 @@ export function ReviewOverlays({ editor }: { editor: Editor | null }) {
   return (
     <>
       <ReviewStyles />
+      <OutsideEditPrompt />
       <ChangePopover />
       <CommentComposer />
       <SelectionCommentButton editor={editor} />
@@ -601,10 +746,19 @@ export function StatusBar({ editor }: { editor: Editor | null }) {
     };
   }, [editor]);
   const trackHuman = useReview((s) => s.trackHuman);
+  const book = useBook();
   const mine = changes.filter((x) => x.authorKind === 'human').length;
   const ai = changes.length - mine;
+  const per = countsByAuthor(changes, book);
   const list = Object.values(threads);
-  const waiting = list.filter(waitingForAi).length;
+  const waiting = list.filter((t) => waitingForAi(t, book)).length;
+  // Authors in the authorship view: the human, then everyone else who wrote some of the text.
+  const authorship = useReview((s) => s.response?.authorship);
+  const legend = useMemo(() => {
+    const names: string[] = [];
+    for (const a of authorship ?? []) if (a.authorKind !== 'human' && !names.includes(a.author)) names.push(a.author);
+    return names;
+  }, [authorship]);
   const go = (tab: string, filter?: ReviewState['filter']) => {
     if (filter) c.review.store.set({ filter });
     c.store.set({ sideTab: tab });
@@ -627,16 +781,39 @@ export function StatusBar({ editor }: { editor: Editor | null }) {
           {trackHuman ? 'Tracking my changes' : 'Not tracking my changes'}
         </button>
       )}
-      <button className="qw-status-btn" onClick={() => go('changes', 'ai')} title="Pending changes by the AI">
-        <span className="qw-dot qw-by-ai" /> {ai} AI
-      </button>
+      {per.length > 1 ? (
+        <span className="qw-status-authors">
+          {per.map((p) => (
+            <button key={p.name} className="qw-status-btn" onClick={() => go('changes', byFilter(p.name))} title={`Pending changes by ${p.name}`}>
+              <span className={`qw-dot ${p.cls}`} /> {p.n} {p.name}
+            </button>
+          ))}
+        </span>
+      ) : (
+        <button
+          className="qw-status-btn"
+          onClick={() => go('changes', per[0] ? byFilter(per[0].name) : 'all')}
+          title={per[0] ? `Pending changes by ${per[0].name}` : 'Pending changes by AI authors'}
+        >
+          <span className={`qw-dot ${per[0]?.cls ?? 'qw-by-ai qw-col-c0'}`} /> {ai} AI
+        </button>
+      )}
       <button className="qw-status-btn" onClick={() => go('comments')}>
         {list.length} open comment{list.length === 1 ? '' : 's'}
         {waiting > 0 && ` · ${waiting} waiting for AI`}
       </button>
       {view === 'authorship' && (
         <span className="qw-legend">
-          <span className="qw-auth qw-by-human">You</span> <span className="qw-auth qw-by-ai">AI</span>
+          <span className="qw-auth qw-by-human">You</span>
+          {legend.length ? (
+            legend.map((n) => (
+              <span key={n} className={`qw-auth ${book.cls(n, 'ai')}`}>
+                {n}
+              </span>
+            ))
+          ) : (
+            <span className="qw-auth qw-by-ai qw-col-c0">AI</span>
+          )}
         </span>
       )}
       <div className="qw-tb-spacer" />

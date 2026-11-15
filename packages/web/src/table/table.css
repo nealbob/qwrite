@@ -27,7 +27,7 @@
 .qw-doc .qw-tbl table[style^="width"] { table-layout: fixed; }
 .qw-doc .qw-tbl td, .qw-doc .qw-tbl th {
   padding: 4px 10px; border-bottom: 1px solid var(--qw-line-soft); vertical-align: top; position: relative;
-  min-width: 4.5em; box-sizing: border-box;
+  min-width: 3em; box-sizing: border-box;
 }
 .qw-doc .qw-tbl th { font-weight: 600; border-bottom: 1px solid #333; }
 .qw-doc .qw-tbl tr:first-child > th, .qw-doc .qw-tbl tr:first-child > td { border-top: 1.5px solid #333; }
@@ -40,10 +40,11 @@
 .qw-doc .qw-tbl .selectedCell::after {
   content: ''; position: absolute; inset: 0; background: rgba(47, 93, 138, 0.14); pointer-events: none; z-index: 2;
 }
-.qw-doc .qw-tbl .column-resize-handle {
-  position: absolute; right: -2px; top: 0; bottom: -2px; width: 4px; background: var(--qw-accent); pointer-events: none; z-index: 3;
-}
-.qw-doc.resize-cursor, .ProseMirror.resize-cursor { cursor: col-resize; }
+/* Column border dragging (./resize.ts): cursor near a border, and the guide line. */
+.qw-doc.qw-col-hover, .qw-doc.qw-col-hover * { cursor: col-resize !important; }
+body.qw-col-resizing, body.qw-col-resizing * { cursor: col-resize !important; user-select: none !important; }
+.qw-col-guide { position: fixed; z-index: 40; width: 2px; background: var(--qw-accent); opacity: 0.45; pointer-events: none; border-radius: 1px; }
+.qw-col-guide.is-drag { opacity: 0.9; width: 2px; box-shadow: 0 0 0 1px rgba(47, 93, 138, 0.2); }
 
 /* Hover handles at row/column edges. */
 .qw-tbl-handle { position: fixed; z-index: 20; display: none; align-items: center; gap: 2px; }
@@ -77,4 +78,4 @@
 
 /* Review: a cell holding a tracked change. */
 .qw-doc .qw-tbl td.qw-cell-changed.qw-by-human, .qw-doc .qw-tbl th.qw-cell-changed.qw-by-human { background: var(--qw-human-soft); box-shadow: inset 3px 0 0 var(--qw-human); }
-.qw-doc .qw-tbl td.qw-cell-changed.qw-by-ai, .qw-doc .qw-tbl th.qw-cell-changed.qw-by-ai { background: var(--qw-ai-soft); box-shadow: inset 3px 0 0 var(--qw-ai); }
+.qw-doc .qw-tbl td.qw-cell-changed.qw-by-ai, .qw-doc .qw-tbl th.qw-cell-changed.qw-by-ai { background: var(--qw-au-soft); box-shadow: inset 3px 0 0 var(--qw-au); }

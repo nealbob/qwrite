@@ -3,6 +3,7 @@
  * Same-origin only.
  */
 import type {
+  AttributeRequest,
   BibEntry,
   ChangeActionRequest,
   ChangesResponse,
@@ -87,6 +88,8 @@ export const api = {
   acceptChange: (id: string, req: ChangeActionRequest = {}) => call<ChangesResponse>('POST', `/api/changes/${encodeURIComponent(id)}/accept`, req),
   rejectChange: (id: string, req: ChangeActionRequest = {}) =>
     call<{ doc: DocPayload; changes: ChangesResponse }>('POST', `/api/changes/${encodeURIComponent(id)}/reject`, req),
+  attributeChange: (id: string, req: AttributeRequest) => call<ChangesResponse>('POST', `/api/changes/${encodeURIComponent(id)}/attribute`, req),
+  attribute: (req: AttributeRequest) => call<ChangesResponse>('POST', '/api/attribute', req),
   getSettings: () => call<QwriteSettings>('GET', '/api/settings'),
   patchSettings: (p: Partial<QwriteSettings>) => call<QwriteSettings>('PATCH', '/api/settings', p),
   acceptAll: () => call<ChangesResponse>('POST', '/api/changes/accept-all'),

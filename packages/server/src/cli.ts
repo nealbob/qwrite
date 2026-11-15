@@ -4,17 +4,19 @@ import { createQwriteApp } from './app.js';
 import { runStdioForwarder } from './mcp.js';
 
 const USAGE = `qwrite [file.qmd] [--port 4777] [--no-open]
-qwrite mcp [--port 4777]
+qwrite mcp [--port 4777] [--author "Name"]
 
   <file.qmd>   start the editor for this document (created if missing).
                Without a file the app starts on a start screen (New, Open, recent).
   mcp          run a stdio MCP server forwarding to a running qwrite app
   --port N     port to use (default 4777)
+  --author X   (mcp) author name for this client's edits; default: the
+               launching MCP client's own name (e.g. Claude Code)
   --no-open    do not open the browser
 `;
 
 function parse(argv: string[]) {
-  const o = { positional: [] as string[], port: 4777, open: true, help: false, portGiven: false };
+  const o = { positional: [] as string[], port: 4777, open: true, help: false, portGiven: false, author: undefined as string | undefined };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--port' || a === '-p') {
@@ -23,7 +25,9 @@ function parse(argv: string[]) {
     } else if (a.startsWith('--port=')) {
       o.port = Number(a.slice(7));
       o.portGiven = true;
-    } else if (a === '--no-open') o.open = false;
+    } else if (a === '--author') o.author = argv[++i];
+    else if (a.startsWith('--author=')) o.author = a.slice(9);
+    else if (a === '--no-open') o.open = false;
     else if (a === '-h' || a === '--help') o.help = true;
     else o.positional.push(a);
   }
@@ -37,7 +41,7 @@ async function main() {
     process.exit(o.help ? 0 : 1);
   }
   if (o.positional[0] === 'mcp') {
-    await runStdioForwarder(o.port);
+    await runStdioForwarder(o.port, { author: o.author });
     return;
   }
   // `npm run dev -w` runs with the package folder as cwd: resolve relative paths against where npm was invoked.

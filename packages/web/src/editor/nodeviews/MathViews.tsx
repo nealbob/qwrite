@@ -2,6 +2,7 @@ import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
 import { useAppState, useController } from '../../ui/context';
 import { renderTex } from '../katex';
 import { openFor } from './common';
+import { LabelChip } from '../../ui/LabelChip';
 
 export function MathInlineView(props: NodeViewProps) {
   const c = useController();
@@ -25,11 +26,12 @@ export function EquationView(props: NodeViewProps) {
   return (
     <NodeViewWrapper
       className={`qw-equation${props.selected ? ' is-selected' : ''}`}
-      title={label ? `@${label}` : 'Click to edit the equation'}
+      title="Click to edit the equation"
       onClick={(e: React.MouseEvent) => openFor(c, 'equation', props, e.currentTarget)}
     >
       <div className="qw-equation-body" dangerouslySetInnerHTML={{ __html: renderTex(tex, true) }} />
       {label && <span className="qw-equation-num">({num ?? '?'})</span>}
+      <LabelChip label={label ?? ''} props={props} />
     </NodeViewWrapper>
   );
 }

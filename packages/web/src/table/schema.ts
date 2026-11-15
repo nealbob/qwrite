@@ -1,6 +1,7 @@
 /**
  * Editable tables: schema nodes. Built on Tiptap's MIT table extension
- * (prosemirror-tables underneath: cell selection, merge/split, column resizing).
+ * (prosemirror-tables underneath: cell selection, merge/split). Column resizing is our own
+ * (./resize.ts), not prosemirror-tables'.
  *
  *   qwTable          one Pandoc Table (top-level or nested in any block container)
  *     tableCaption?  the caption's inlines, shown above the table ("Table N: ...")
@@ -101,7 +102,7 @@ class QTableView extends TableView {
 /** The grid itself. Only allowed inside a qwTable. */
 export const QTableGrid = Table.extend({
   group: 'qwTableInner',
-}).configure({ resizable: true, cellMinWidth: 32, lastColumnResizable: false, allowTableNodeSelection: false, View: QTableView });
+}).configure({ resizable: false, cellMinWidth: 32, allowTableNodeSelection: false, View: QTableView });
 
 export const TableCaption = Node.create({
   name: 'tableCaption',

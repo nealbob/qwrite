@@ -53,7 +53,7 @@ describe('comment ids', () => {
     const { svc, docPath } = await setup(DOC);
     const doc = await svc.load();
     const second = Object.values(doc.threads).find((t) => t.anchor === 'two')!;
-    await svc.replyComment(second.id, 'thanks', svc.aiActor());
+    await svc.replyComment(second.id, 'thanks', svc.aiActor('Claude'));
     const text = await fs.readFile(docPath, 'utf8');
     expect(text).toContain(`{>>@bob (2026-01-01T10:05) #${second.id}: note b<<}{>>@claude`);
     expect(text).toContain('{>>@alice (2026-01-01T10:00): note a<<}'); // other threads untouched

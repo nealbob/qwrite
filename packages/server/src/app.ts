@@ -9,7 +9,7 @@ import type { ExportRequest, SaveBlocksRequest, SaveTextRequest, SelectionInfo, 
 import { BibService } from './bib.js';
 import { DocService } from './doc.js';
 import { ExportService } from './export.js';
-import { createMcpServer, type AppContext } from './mcp.js';
+import { McpClients, clientDisplayName, createMcpServer, requestAuthor, type AppContext, type McpClientInfo } from './mcp.js';
 import { ReviewService } from './review.js';
 import { checkCreatable, checkOpenable, listDir, newDocText, RecentStore, revealInFolder } from './fs.js';
 import { HttpError, lazy } from './util.js';
@@ -137,6 +137,7 @@ export async function createQwriteApp(
   const bib = lazy(() => need().bib);
   const exporter = lazy(() => need().exporter);
   const recent = new RecentStore(opts.home);
+  const mcpClients = new McpClients(path.join(path.dirname(recent.file), 'mcp-clients.json'));
   if (cur) void recent.add(cur.doc.docPath);
   const webDist = opts.webDist ?? DEFAULT_WEB_DIST;
 
@@ -170,6 +171,9 @@ export async function createQwriteApp(
   app.post('/api/changes/reject-all', wrap(() => review.rejectAll()));
   app.post('/api/changes/:id/accept', wrap((req) => review.accept(req.params.id, req.body)));
   app.post('/api/changes/:id/reject', wrap((req) => review.reject(req.params.id, req.body)));
+  // re-attribution ("Change author…", "who made this outside edit?"): overrides, git history untouched
+  app.post('/api/changes/:id/attribute', wrap((req) => review.attribute(req.params.id, req.body ?? {})));
+  app.post('/api/attribute', wrap((req) => review.attribute(null, req.body ?? {})));
   // per-document settings (track my changes)
   app.get('/api/settings', wrap(() => review.getSettings()));
   app.patch('/api/settings', wrap((req) => review.patchSettings(req.body ?? {})));
@@ -320,8 +324,21 @@ export async function createQwriteApp(
   app.get('/exports/*', sendInside(() => doc.dir, /\.(pdf|docx|html)$/i));
 
   // ------------------------------------------------------------------ MCP (stateless Streamable HTTP)
+  // Each request gets a fresh server. To know who is editing, `initialize` is answered with an
+  // Mcp-Session-Id that remembers the client's clientInfo (clients send it back on every request);
+  // `X-Qwrite-Author` / `?author=` (and a tool's own `author` argument) take precedence.
   app.post('/mcp', async (req, res) => {
-    const server = createMcpServer(ctx);
+    const msgs: any[] = Array.isArray(req.body) ? req.body : [req.body];
+    const init = msgs.find((m) => m && m.method === 'initialize');
+    let client: McpClientInfo | undefined;
+    if (init) {
+      client = init.params?.clientInfo;
+      res.setHeader('Mcp-Session-Id', mcpClients.add(client));
+    } else {
+      const sid = req.headers['mcp-session-id'];
+      client = typeof sid === 'string' ? mcpClients.get(sid) : undefined;
+    }
+    const server = createMcpServer(ctx, { author: requestAuthor(req.headers['x-qwrite-author'], req.query.author) ?? clientDisplayName(client) });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => {
       void transport.close();

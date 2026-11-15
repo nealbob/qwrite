@@ -308,6 +308,17 @@ export const inserts = {
   callout: (kind: string): SourceCommand => block(`::: {.callout-${kind}}\n`, '\n:::', { contentFromSelection: true }),
   codeBlock: (): SourceCommand => block('```\n', '\n```', { contentFromSelection: true }),
   horizontalRule: (): SourceCommand => block('---', '', {}),
+  /** Line block: `| ` in front of every selected line (or one empty `| ` line). */
+  lineBlock: (): SourceCommand => (state) => {
+    if (state.selection.main.empty) return block('| ', '', {})(state);
+    const changes: ChangeSpec[] = selectedLines(state)
+      .numbers.map((n) => state.doc.line(n))
+      .filter((l) => l.text.trim() && !l.text.startsWith('| '))
+      .map((l) => ({ from: l.from, insert: '| ' }));
+    return changes.length ? { changes, userEvent: 'input' } : null;
+  },
+  /** Definition list skeleton: term line, then `:   definition`. */
+  definitionList: (): SourceCommand => block('Term\n:   ', 'Definition', { content: '' }),
   /** `{{< meta key >}}` */
   metaField: (key: string): SourceCommand => surround(`{{< meta ${key} >}}`, ''),
   /** A pipe-table skeleton with a Quarto caption line; the first header cell is selected. */

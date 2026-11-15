@@ -12,6 +12,7 @@ import type { PandocAttr } from '@qwrite/core/types';
 import type { DocController } from './controller';
 import { schemaExtensions, fileUrl, commentId } from './schema';
 import { suggestPlugin } from './suggest';
+import { labelPlugin } from './labelPlugin';
 import { MathInlineView, EquationView } from './nodeviews/MathViews';
 import { CiteView } from './nodeviews/CiteView';
 import { FootnoteView } from './nodeviews/FootnoteView';
@@ -136,6 +137,18 @@ export function editorExtensions(c: DocController): AnyExtension[] {
             },
           },
         }),
+        // A display equation made by typing $$ opens its editor.
+        new Plugin({
+          state: {
+            init: () => null,
+            apply(tr, v) {
+              const m = tr.getMeta('qwNewEquation') as { pos: number; restore?: boolean } | undefined;
+              if (m) setTimeout(() => c.openAtomPopover('equation', m.pos, !!m.restore), 0);
+              return v;
+            },
+          },
+        }),
+        labelPlugin(c),
         reviewPlugin(c),
         pagePlugin(c),
       ];

@@ -9,6 +9,7 @@
  * mapped through edits so they follow their blocks.
  */
 import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { tableStore } from '../table/store';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import type { DocController } from '../editor/controller';
@@ -158,6 +159,8 @@ export function pagePlugin(c: DocController): Plugin<PState> {
 
       const run = () => {
         if (destroyed || !view.dom.isConnected) return;
+        // A table border is being dragged: measure once it is dropped.
+        if (tableStore.get().resizing) return schedule(250);
         const cfg = pageConfig.get();
         const article = view.dom.closest('.qw-page');
         if (!article || !(article as HTMLElement).offsetWidth) return;

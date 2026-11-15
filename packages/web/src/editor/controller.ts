@@ -22,6 +22,7 @@ import { suggestItems, type SuggestMatch } from './suggest';
 import { EMPTY_ATTR } from './schema';
 import { ReviewController } from '../review/review';
 import { buildSaveRequest } from '../review/comments';
+import { tableStore } from '../table/store';
 
 const AUTOSAVE_MS = 1500;
 
@@ -187,6 +188,9 @@ export class DocController {
     this.bk = buildBookkeeping(editor.state.doc, payload.blocks);
     this.dirty = false;
     this.store.set({ payload, threads: payload.threads });
+    // The new EditorState starts without review decorations, and the payload may be the very object
+    // the review store already has (Source -> Visual), so nothing else would ask for them again.
+    this.review.recompute();
     this.scheduleDerived(0);
     if (focusBlock) requestAnimationFrame(() => this.scrollToPos(editor.state.selection.from));
   }
@@ -223,6 +227,11 @@ export class DocController {
     const editor = this.editor;
     const payload = this.store.get().payload;
     if (!editor || !payload || !this.dirty) return;
+    if (this.holdSave()) {
+      // A table border is being dragged, or a new equation is still being typed: wait.
+      this.scheduleSave(600);
+      return;
+    }
     const req = buildSaveRequest(editor.state.doc, this.bk, payload.version, this.pendingThreads);
     if (!req) {
       this.dirty = false;
@@ -248,6 +257,26 @@ export class DocController {
     if (res.merged) this.toast(res.conflicts ? `Merged with an outside edit (${res.conflicts} conflict${res.conflicts > 1 ? 's' : ''}; your version kept)` : 'Merged with an outside edit');
     this.store.set({ saveState: this.dirty ? 'unsaved' : 'saved', saveError: null });
     if (this.dirty) this.scheduleSave();
+  }
+
+  /**
+   * Saving waits while a table border is dragged (the document is about to change once, on
+   * mouse-up) and while a freshly inserted equation is empty (it would be written as an empty
+   * `$$$$`, and the reload would turn it into text under the open editor).
+   */
+  private holdSave(): boolean {
+    if (tableStore.get().resizing) return true;
+    const p = this.store.get().popover;
+    return !!p && this.isEmptyNew(p);
+  }
+
+  /** The popover is editing a freshly inserted equation or footnote that is still empty. */
+  private isEmptyNew(p: PopoverTarget): boolean {
+    if (p.kind !== 'math' && p.kind !== 'equation' && p.kind !== 'footnote') return false;
+    const n = this.editor?.state.doc.nodeAt(p.pos);
+    if (!n) return false;
+    if (p.kind === 'footnote') return n.type.name === 'footnote' && !(n.attrs.blocks as unknown[])?.length;
+    return (n.type.name === 'equation' || n.type.name === 'mathInline') && !n.attrs.tex;
   }
 
   /**
@@ -407,6 +436,7 @@ export class DocController {
   async setMode(mode: 'visual' | 'source'): Promise<void> {
     const cur = this.store.get().mode;
     if (mode === cur) return;
+    this.openPopover(null);
     if (mode === 'source') {
       await this.flush();
       const payload = this.store.get().payload;
@@ -563,7 +593,22 @@ export class DocController {
   }
 
   openPopover(p: PopoverTarget | null): void {
+    const prev = this.store.get().popover;
+    if (prev && prev !== p && (!p || p.pos !== prev.pos || p.kind !== prev.kind)) this.discardEmptyMath(prev);
     this.store.set({ popover: p });
+  }
+
+  /** A new equation or footnote closed while still empty is removed again (an empty paragraph if it replaced one). */
+  private discardEmptyMath(p: PopoverTarget): void {
+    if (!this.isEmptyNew(p)) return;
+    const editor = this.editor;
+    const n = editor?.state.doc.nodeAt(p.pos);
+    if (!editor || !n) return;
+    const tr = editor.state.tr;
+    if (n.type.name === 'equation' && p.restore) tr.replaceWith(p.pos, p.pos + n.nodeSize, editor.schema.nodes.paragraph.create({ origin: n.attrs.origin ?? null }));
+    else tr.delete(p.pos, p.pos + n.nodeSize);
+    if (tr.doc.childCount === 0) tr.insert(0, editor.schema.nodes.paragraph.create());
+    editor.view.dispatch(tr);
   }
 
   scrollToPos(pos: number): void {
@@ -640,12 +685,16 @@ export class DocController {
     const editor = this.editor;
     if (!editor) return;
     if (display) {
+      const before = editor.state.doc;
       editor.chain().focus().insertContent({ type: 'equation', attrs: { tex: '', label: null, sep: 'Space' } }).run();
-      // The new equation is the last empty one before the cursor.
+      // The new equation is the empty one that was not there before (nearest the cursor).
       const cursor = editor.state.selection.from;
       let found = -1;
-      editor.state.doc.forEach((n, off) => {
-        if (n.type.name === 'equation' && !n.attrs.tex && off < cursor) found = off;
+      editor.state.doc.descendants((n, pos) => {
+        if (n.type.name === 'equation' && !n.attrs.tex && !before.nodeAt(pos)?.eq(n)) {
+          if (found < 0 || Math.abs(pos - cursor) < Math.abs(found - cursor)) found = pos;
+        }
+        return !n.isTextblock;
       });
       if (found >= 0) this.openAtomPopover('equation', found);
     } else {
@@ -656,14 +705,20 @@ export class DocController {
     }
   }
 
-  private openAtomPopover(kind: PopoverTarget['kind'], pos: number) {
-    requestAnimationFrame(() => {
+  /** Open the editor for an atom node once its view exists (a frame or a timer, whichever comes first). */
+  openAtomPopover(kind: PopoverTarget['kind'], pos: number, restore = false) {
+    let done = false;
+    const go = () => {
+      if (done) return;
+      done = true;
       const view = this.editor?.view;
       if (!view) return;
       const dom = view.nodeDOM(pos) as HTMLElement | null;
       const r = dom?.getBoundingClientRect?.() ?? view.coordsAtPos(pos);
-      this.openPopover({ kind, pos, rect: { left: r.left, top: r.top, bottom: r.bottom, right: r.right } });
-    });
+      this.openPopover({ kind, pos, restore, rect: { left: r.left, top: r.top, bottom: r.bottom, right: r.right } });
+    };
+    requestAnimationFrame(go);
+    setTimeout(go, 60);
   }
 
   insertFigure(opts: { src: string; caption: string; label: string; width: string }): void {
@@ -696,6 +751,43 @@ export class DocController {
       .focus()
       .insertContent({ type: 'callout', attrs: { pattr: ['', [`callout-${kind}`], []] }, content: [{ type: 'paragraph' }] })
       .run();
+  }
+
+  /** Line block (`| line`): turns the current paragraph into one (or back), or starts a new one. */
+  insertLineBlock(): void {
+    if (this.inSource(inserts.lineBlock())) return;
+    const editor = this.editor;
+    if (!editor) return;
+    const { $from } = editor.state.selection;
+    const name = $from.parent.type.name;
+    if (name === 'lineBlock') editor.chain().focus().setNode('paragraph', { plain: false }).run();
+    else if (name === 'paragraph') editor.chain().focus().setNode('lineBlock').run();
+    else editor.chain().focus().insertContent({ type: 'lineBlock' }).run();
+  }
+
+  /** Definition list: a term with one definition. */
+  insertDefinitionList(): void {
+    if (this.inSource(inserts.definitionList())) return;
+    const editor = this.editor;
+    if (!editor) return;
+    const { $from } = editor.state.selection;
+    const empty = $from.parent.type.name === 'paragraph' && $from.parent.content.size === 0;
+    const node = {
+      type: 'definitionList',
+      content: [{ type: 'definitionItem', content: [{ type: 'definitionTerm' }, { type: 'definitionDescription', content: [{ type: 'paragraph' }] }] }],
+    };
+    const chain = editor.chain().focus();
+    if (empty) chain.insertContentAt({ from: $from.before(), to: $from.after() }, node).run();
+    else chain.insertContentAt($from.after(), node).run();
+    // cursor into the new term
+    const from = editor.state.selection.from;
+    editor.state.doc.descendants((n, pos) => {
+      if (n.type.name === 'definitionTerm' && !n.content.size && Math.abs(pos - from) < 12) {
+        editor.commands.setTextSelection(pos + 1);
+        return false;
+      }
+      return true;
+    });
   }
 
   insertRule(): void {

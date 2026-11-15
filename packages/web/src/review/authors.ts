@@ -1,0 +1,93 @@
+/**
+ * Author colours and filters. The human is blue; every other author (each AI
+ * client, "Outside edit", other people committing to the repo) gets a stable
+ * colour slot from the server (ChangesResponse.authors, persisted per
+ * document), drawn from a small colour-blind-safe palette that wraps. Logic
+ * (tracking, folding, "Mine") keeps using authorKind; colour uses the name.
+ * Pure: unit-tested.
+ */
+import { OUTSIDE_EDIT_AUTHOR, type AuthorInfo, type AuthorKind, type Change } from '@qwrite/core/types';
+import { handleOf, isAiHandle } from './comments';
+
+/** Number of colours in the non-human palette (`.qw-col-c0` … in styles.css). */
+export const PALETTE_SIZE = 6;
+
+/** 'all' | 'human' (Mine) | 'ai' (every non-human author) | `by:<name>` (one author). */
+export type AuthorFilter = 'all' | 'human' | 'ai' | `by:${string}`;
+
+export function byFilter(name: string): AuthorFilter {
+  return `by:${name}`;
+}
+
+export function matchesFilter(c: Pick<Change, 'author' | 'authorKind'>, f: AuthorFilter): boolean {
+  if (f === 'all') return true;
+  if (f === 'human' || f === 'ai') return c.authorKind === f;
+  return c.authorKind !== 'human' && c.author === f.slice(3);
+}
+
+function slot(color: string | undefined, name: string): string {
+  if (color === 'human' || color === 'outside') return color;
+  if (name === OUTSIDE_EDIT_AUTHOR) return 'outside';
+  const m = /^c(\d+)$/.exec(color ?? '');
+  return `c${m ? Number(m[1]) % PALETTE_SIZE : 0}`;
+}
+
+/** Lookup of the document's authors by name and by comment handle. */
+export class AuthorBook {
+  readonly byName = new Map<string, AuthorInfo>();
+  readonly byHandle = new Map<string, AuthorInfo>();
+  constructor(
+    readonly list: AuthorInfo[] = [],
+    /** The human's display name (DocPayload.user). */
+    readonly user = '',
+  ) {
+    for (const a of list) {
+      this.byName.set(a.name, a);
+      if (!this.byHandle.has(a.handle)) this.byHandle.set(a.handle, a);
+    }
+  }
+
+  /** CSS classes for an author: `qw-by-human`, or `qw-by-ai qw-col-cN` / `qw-col-outside`. */
+  cls(name: string, kind: AuthorKind): string {
+    if (kind === 'human') return 'qw-by-human';
+    return `qw-by-ai qw-col-${slot(this.byName.get(name)?.color, name)}`;
+  }
+
+  /** A comment handle (`claude-code`): who it is, whether it is the human, and its classes. */
+  handle(h: string | undefined): { name: string; human: boolean; cls: string } {
+    const handle = (h ?? '').replace(/^@/, '');
+    if (!handle || handle === 'unknown') return { name: handle || 'unknown', human: false, cls: 'qw-by-ai qw-col-c0' };
+    if (this.user && handle === handleOf(this.user)) return { name: this.user, human: true, cls: 'qw-by-human' };
+    const a = this.byHandle.get(handle);
+    if (a) return { name: a.name, human: a.kind === 'human', cls: a.kind === 'human' ? 'qw-by-human' : `qw-by-ai qw-col-${slot(a.color, a.name)}` };
+    return { name: handle, human: false, cls: 'qw-by-ai qw-col-c0' };
+  }
+
+  /** True if a comment author / addressee handle is an AI (or any other non-human author we know of). */
+  isAi(h: string | undefined): boolean {
+    if (!h) return false;
+    const handle = h.replace(/^@/, '');
+    if (isAiHandle(handle)) return true;
+    const a = this.byHandle.get(handle);
+    return !!a && a.kind !== 'human';
+  }
+
+  /** Non-human authors that can be offered in "Who made this?" choices (not the neutral Outside edit). */
+  aiAuthors(): AuthorInfo[] {
+    return this.list.filter((a) => a.kind !== 'human' && a.name !== OUTSIDE_EDIT_AUTHOR);
+  }
+}
+
+/** Pending changes per non-human author, in the document's author order (first appearance). */
+export function countsByAuthor(changes: Change[], book: AuthorBook): Array<{ name: string; n: number; cls: string }> {
+  const counts = new Map<string, number>();
+  for (const c of changes) if (c.authorKind !== 'human') counts.set(c.author, (counts.get(c.author) ?? 0) + 1);
+  const order = book.list.map((a) => a.name);
+  return [...counts]
+    .sort((a, b) => {
+      const ia = order.indexOf(a[0]);
+      const ib = order.indexOf(b[0]);
+      return (ia < 0 ? 1e9 : ia) - (ib < 0 ? 1e9 : ib) || a[0].localeCompare(b[0]);
+    })
+    .map(([name, n]) => ({ name, n, cls: book.cls(name, 'ai') }));
+}

@@ -50,9 +50,10 @@ npm run dev -w @qwrite/web
 ## How tracked changes and comments work
 
 Tracked changes are never written into the file. Each save by the human is
-committed as the human, each edit by an AI agent is committed as the AI with
-the agent's rationale as the commit message, and edits made to the file
-outside the app are committed as the AI. The app compares the document with
+committed as the human, each edit by an AI agent is committed under that
+agent's name (Claude, Claude Code, Cursor, ...) with its rationale as the
+commit message, and edits made to the file outside the app are committed as
+**"Outside edit"** (see below). The app compares the document with
 a baseline (the last state you reviewed), attributes each word to its author,
 and displays the differences as a redline. Accepting a change moves the
 baseline; rejecting a change rewrites the file and records the decision in
@@ -93,6 +94,36 @@ running app). Add to `claude_desktop_config.json`:
 
 If `qwrite` is not on your `PATH`, use `npx` or the full path to the built
 CLI as the command.
+
+### Who made which edit
+
+Every author gets their own colour (you are blue; each AI and "Outside edit"
+has a stable colour of its own), in the redlines, change cards, comments, the
+status bar and the authorship view. The Changes tab filters by author.
+
+- **MCP clients are named automatically** from the name the client sends when
+  it connects: Claude Desktop / claude.ai shows as `Claude`, Claude Code as
+  `Claude Code`, other clients under their own name. To choose the name
+  yourself:
+  - HTTP clients: add `?author=<name>` to the URL
+    (`http://127.0.0.1:4777/mcp?author=Cursor`) or send the header
+    `X-Qwrite-Author: <name>` (URI-encode non-ASCII names);
+  - stdio clients: `"args": ["mcp", "--author", "My Assistant"]` (without
+    `--author`, `qwrite mcp` passes on the name of the client that started it);
+  - an agent can also pass `author` on each tool call.
+- **Editing the .qmd in another editor (or by an agent writing the file).** A
+  file write carries no identity, so qwrite cannot tell who made it. If the
+  new text is already committed in git (you or an agent ran `git commit`),
+  the commit's author is used. Otherwise the edit is credited to the neutral
+  author "Outside edit" and qwrite asks: *"The file was changed outside
+  qwrite. Who made this change?"* — Me, one of the AI authors seen in the
+  document, or another name, optionally "Always use this for this document".
+  The per-document setting `outsideEditAuthor` (`ask`, `me` or a name, in
+  `.qwrite/settings.json`) stores that choice. Edits credited to you follow
+  "Track my changes" like your own typing.
+- **Correcting a mistake:** "Change author…" on any change card. The
+  correction is stored in `.qwrite/attribution.json`; git history is never
+  rewritten.
 
 To teach an agent how to work in a qwrite document, install the skill by
 copying `skill/qwrite` into `~/.claude/skills/` (so that

@@ -4,8 +4,12 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { z } from 'zod';
 import { parseComments, splitBlocks, type SelectionInfo } from '@qwrite/core';
+import { cleanAuthorName } from './settings.js';
 import type { DocService } from './doc.js';
 import type { ReviewService } from './review.js';
 import type { BibService } from './bib.js';
@@ -157,13 +161,141 @@ function commentsSummary(t: string): string {
   return lines.join('\n');
 }
 
+// ---------------------------------------------------------------------------- who is calling
+
+export interface McpClientInfo {
+  name?: string;
+  title?: string;
+  version?: string;
+}
+
+/** Client names that say nothing about who is editing (bridges, our own forwarder). */
+const ANONYMOUS_CLIENTS = new Set(['qwrite-stdio-forwarder', 'mcp-remote', 'mcp', 'client', 'mcp-client', 'test-client']);
+
+const KNOWN_CLIENTS: Array<[RegExp, string]> = [
+  [/^claude[-_ ]?code\b/i, 'Claude Code'],
+  [/^(claude[-_ ]?ai|claude[-_ ]?desktop|claude)$/i, 'Claude'],
+  [/^cursor\b/i, 'Cursor'],
+  [/^windsurf\b/i, 'Windsurf'],
+  [/^(visual studio code|vscode|github[-_ ]?copilot)\b/i, 'Copilot'],
+  [/^codex\b/i, 'Codex'],
+  [/^gemini[-_ ]?cli\b/i, 'Gemini CLI'],
+  [/^(chatgpt|openai)\b/i, 'ChatGPT'],
+  [/^zed\b/i, 'Zed'],
+  [/^cline\b/i, 'Cline'],
+  [/^continue\b/i, 'Continue'],
+  [/^goose\b/i, 'Goose'],
+];
+
+const UPPER = new Set(['ai', 'cli', 'mcp', 'llm', 'gpt', 'ide']);
+
+function titleCase(s: string): string {
+  return s
+    .split(/[-_\s]+/)
+    .filter((w) => w && !/^(mcp|client)$/i.test(w))
+    .map((w) => (UPPER.has(w.toLowerCase()) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)))
+    .join(' ');
+}
+
+/**
+ * Friendly author name for an MCP client from its `initialize` clientInfo: "claude-ai" / "Claude
+ * Desktop" -> "Claude", "claude-code" -> "Claude Code", a few other known clients, otherwise the
+ * client's own title or name, title-cased. Undefined when the client gave no useful name.
+ */
+export function clientDisplayName(info: McpClientInfo | undefined | null): string | undefined {
+  if (!info) return undefined;
+  for (const raw of [info.name, info.title]) {
+    const n = typeof raw === 'string' ? raw.trim() : '';
+    if (!n || ANONYMOUS_CLIENTS.has(n.toLowerCase())) continue;
+    for (const [re, label] of KNOWN_CLIENTS) if (re.test(n)) return label;
+  }
+  const title = typeof info.title === 'string' ? cleanAuthorName(info.title) : null;
+  if (title && !ANONYMOUS_CLIENTS.has(title.toLowerCase())) return title;
+  const name = typeof info.name === 'string' ? info.name.trim() : '';
+  if (!name || ANONYMOUS_CLIENTS.has(name.toLowerCase())) return undefined;
+  return cleanAuthorName(titleCase(name)) ?? undefined;
+}
+
+/** Author named by the request itself: header `X-Qwrite-Author` (URI-encoded allowed) or `?author=` on the /mcp URL. */
+export function requestAuthor(header: unknown, query: unknown): string | undefined {
+  for (const v of [header, query]) {
+    const s = Array.isArray(v) ? v[0] : v;
+    if (typeof s !== 'string' || !s.trim()) continue;
+    let d = s;
+    try {
+      d = decodeURIComponent(s);
+    } catch {
+      /* keep as is */
+    }
+    const n = cleanAuthorName(d);
+    if (n) return n;
+  }
+  return undefined;
+}
+
+/**
+ * clientInfo of MCP sessions by the Mcp-Session-Id qwrite hands out on `initialize`. The HTTP
+ * endpoint stays stateless (a new server per request); this only remembers who each session is.
+ * Persisted (best effort) so a restarted qwrite still knows the clients that are connected.
+ */
+export class McpClients {
+  private map = new Map<string, McpClientInfo>();
+  private loaded = false;
+  private static MAX = 200;
+
+  constructor(private file?: string) {}
+
+  private load() {
+    if (this.loaded || !this.file) return;
+    this.loaded = true;
+    try {
+      const v = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      if (v && typeof v === 'object') for (const [k, info] of Object.entries(v)) if (info && typeof info === 'object') this.map.set(k, info as McpClientInfo);
+    } catch {
+      /* none yet */
+    }
+  }
+
+  add(info: McpClientInfo | undefined): string {
+    this.load();
+    const id = randomUUID();
+    const clean: McpClientInfo = {};
+    if (info && typeof info.name === 'string') clean.name = info.name.slice(0, 100);
+    if (info && typeof info.title === 'string') clean.title = info.title.slice(0, 100);
+    if (info && typeof info.version === 'string') clean.version = info.version.slice(0, 40);
+    this.map.set(id, clean);
+    while (this.map.size > McpClients.MAX) this.map.delete(this.map.keys().next().value!);
+    if (this.file) {
+      try {
+        fs.mkdirSync(path.dirname(this.file), { recursive: true });
+        fs.writeFileSync(this.file, JSON.stringify(Object.fromEntries(this.map)) + '\n', 'utf8');
+      } catch {
+        /* memory only */
+      }
+    }
+    return id;
+  }
+
+  get(id: string): McpClientInfo | undefined {
+    this.load();
+    return this.map.get(id);
+  }
+}
+
 // ---------------------------------------------------------------------------- server
 
-export function createMcpServer(ctx: AppContext): McpServer {
+export function createMcpServer(ctx: AppContext, opts: { /** Default author of this request's tool calls (the MCP client's name). */ author?: string } = {}): McpServer {
   const server = new McpServer({ name: 'qwrite', version: '0.1.0' });
   // Resolved per call so a switched or closed document is respected (throws a clear error when none is open).
   const doc = lazy(() => ctx.doc);
-  const author = z.string().optional().describe('AI author name for this action (default "claude").');
+  const fallback = opts.author;
+  const author = z
+    .string()
+    .optional()
+    .describe(
+      `Your name as an author, shown on your changes and comments (default: ${fallback ? `"${fallback}", from your MCP client` : 'your MCP client\'s name'}). Pass it when your client name does not say which assistant you are.`,
+    );
+  const actor = (who?: string) => doc.aiActor(cleanAuthorName(who) ?? fallback);
 
   server.registerTool(
     'get_document',
@@ -248,10 +380,10 @@ export function createMcpServer(ctx: AppContext): McpServer {
             for (let i = 0; i < n; i++) at = t.indexOf(f, at + 1);
             return t.slice(0, at) + replace.replace(/\r\n/g, '\n') + t.slice(at + f.length);
           },
-          { actor: doc.aiActor(who), message: rationale, source: 'mcp' },
+          { actor: actor(who), message: rationale, source: 'mcp' },
         );
         const sha = await doc.git.headSha();
-        return text(`Edit applied and committed as ${doc.aiActor(who).name}${sha ? ` (${sha.slice(0, 8)})` : ''}. New document version ${res.doc.version}.`);
+        return text(`Edit applied and committed as ${actor(who).name}${sha ? ` (${sha.slice(0, 8)})` : ''}. New document version ${res.doc.version}.`);
       }),
   );
 
@@ -270,7 +402,7 @@ export function createMcpServer(ctx: AppContext): McpServer {
     ({ anchorText, body, to, occurrence, author: who }) =>
       guarded(async () => {
         const before = new Set(parseComments(await doc.currentText()).map((t) => t.id));
-        const r = await doc.addComment({ anchorText, body, to, occurrence, actor: doc.aiActor(who) });
+        const r = await doc.addComment({ anchorText, body, to, occurrence, actor: actor(who) });
         const id = Object.keys(r.doc.threads).find((k) => !before.has(k));
         return text(`Comment added${id ? ` (id ${id})` : ''}.`);
       }),
@@ -281,7 +413,7 @@ export function createMcpServer(ctx: AppContext): McpServer {
     { description: 'Reply to a comment thread as the AI author.', inputSchema: { id: z.string(), body: z.string().min(1), author } },
     ({ id, body, author: who }) =>
       guarded(async () => {
-        await doc.replyComment(id, body, doc.aiActor(who));
+        await doc.replyComment(id, body, actor(who));
         return text(`Replied to ${id}.`);
       }),
   );
@@ -291,7 +423,7 @@ export function createMcpServer(ctx: AppContext): McpServer {
     { description: 'Resolve a comment thread: its markup is removed and the anchored text kept.', inputSchema: { id: z.string(), author } },
     ({ id, author: who }) =>
       guarded(async () => {
-        await doc.resolveComment(id, doc.aiActor(who));
+        await doc.resolveComment(id, actor(who));
         return text(`Resolved ${id}.`);
       }),
   );
@@ -386,16 +518,27 @@ export function createMcpServer(ctx: AppContext): McpServer {
   return server;
 }
 
-/** `qwrite mcp`: a stdio MCP server that forwards every call to the running app's /mcp endpoint. */
-export async function runStdioForwarder(port: number): Promise<void> {
+/**
+ * `qwrite mcp`: a stdio MCP server that forwards every call to the running app's /mcp endpoint.
+ * Every forwarded request names the author (X-Qwrite-Author): `--author`, else the display name of
+ * the client that launched this process (its `initialize` clientInfo).
+ */
+export async function runStdioForwarder(port: number, opts: { author?: string } = {}): Promise<void> {
   const client = new Client({ name: 'qwrite-stdio-forwarder', version: '0.1.0' });
+  const server = new Server({ name: 'qwrite', version: '0.1.0' }, { capabilities: { tools: {} } });
+  const who = () => cleanAuthorName(opts.author) ?? clientDisplayName(server.getClientVersion());
+  const withAuthor: typeof fetch = (url, init) => {
+    const headers = new Headers(init?.headers);
+    const a = who();
+    if (a) headers.set('X-Qwrite-Author', encodeURIComponent(a));
+    return fetch(url, { ...init, headers });
+  };
   try {
-    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)));
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), { fetch: withAuthor }));
   } catch (e) {
     console.error(`qwrite mcp: cannot reach the qwrite app on port ${port}. Start it first with \`qwrite <file.qmd>\`.\n${(e as Error).message}`);
     process.exit(1);
   }
-  const server = new Server({ name: 'qwrite', version: '0.1.0' }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => client.listTools());
   server.setRequestHandler(CallToolRequestSchema, async (req) => (await client.callTool(req.params)) as any);
   await server.connect(new StdioServerTransport());

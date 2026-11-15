@@ -11,15 +11,22 @@
  * lands.
  */
 import { TextSelection } from '@tiptap/pm/state';
-import type { Change, ChangeActionRequest, ChangesResponse, CommentThread, DocPayload, ServerEvent } from '@qwrite/core/types';
+import { OUTSIDE_EDIT_AUTHOR, type AuthorInfo, type AuthorKind, type Change, type ChangeActionRequest, type ChangesResponse, type CommentThread, type DocPayload, type ServerEvent } from '@qwrite/core/types';
 import { api, ApiError } from '../api';
 import { Store } from '../state/store';
 import type { DocController } from '../editor/controller';
 import { addCommentTr, commentAnchors, commentMarkupRanges, isAiHandle, isCommentOnlyChange } from './comments';
 import { reviewKey, requestRecompute } from './plugin';
+import { AuthorBook, matchesFilter, type AuthorFilter } from './authors';
 
 export type ReviewView = 'markup' | 'none' | 'authorship';
-export type AuthorFilter = 'all' | 'human' | 'ai';
+export type { AuthorFilter };
+
+/** An outside edit nobody claimed yet: "The file was changed outside qwrite. Who made this change?" */
+export interface OutsidePrompt {
+  /** Commits credited to "Outside edit" since the prompt appeared. */
+  shas: string[];
+}
 
 export interface Composer {
   rect: { left: number; top: number; bottom: number };
@@ -48,6 +55,12 @@ export interface ReviewState {
   flash: { id: string; kind: 'change' | 'thread'; n: number } | null;
   /** The document's "Track my changes" setting (null until loaded). */
   trackHuman: boolean | null;
+  /** The document's authors with their colours (from the last changes response). */
+  authors: AuthorInfo[];
+  /** Pending "who made this outside edit?" question, if any. */
+  outsidePrompt: OutsidePrompt | null;
+  /** The document's outsideEditAuthor setting ('ask' until loaded). */
+  outsideEditAuthor: string;
 }
 
 const initial: ReviewState = {
@@ -65,6 +78,9 @@ const initial: ReviewState = {
   pendingTick: 0,
   flash: null,
   trackHuman: null,
+  authors: [],
+  outsidePrompt: null,
+  outsideEditAuthor: 'ask',
 };
 
 const GENERIC = /^(edit|edits|external edit|edit front matter|edit text|baseline|autosave|save|reply to c\d+|resolve c\d+|comment: .*|add comment.*)$/i;
@@ -91,9 +107,12 @@ export function relTime(date?: string, now = Date.now()): string {
   return new Date(t).toLocaleDateString();
 }
 
-/** Content identity of a change: stable when other edits move it (ids are not). */
+/**
+ * Content identity of a change: stable when other edits move it (ids are not), or regroup the
+ * whitespace at its edges (a neighbouring edit can move a space into or out of it).
+ */
 export function signature(c: Change): string {
-  return [c.kind, c.author, c.deleted, c.inserted].join('\u0001');
+  return [c.kind, c.author, c.deleted.trim(), c.inserted.trim()].join('\u0001');
 }
 
 /** True if a changes response was computed against this saved document text. */
@@ -110,15 +129,17 @@ export function showMine(trackHuman: boolean | null, changes: Change[]): boolean
   return trackHuman !== false || changes.some((x) => x.authorKind === 'human');
 }
 
-export function threadIsAi(t: CommentThread): boolean {
-  return isAiHandle(t.entries[0]?.author);
+/** `book` (the document's authors) also recognises AI clients by name, e.g. `@cursor`. */
+const aiHandle = (h: string | undefined, book?: AuthorBook) => (book ? book.isAi(h) : isAiHandle(h));
+export function threadIsAi(t: CommentThread, book?: AuthorBook): boolean {
+  return aiHandle(t.entries[0]?.author, book);
 }
-export function threadForAi(t: CommentThread): boolean {
-  return isAiHandle(t.entries[0]?.to);
+export function threadForAi(t: CommentThread, book?: AuthorBook): boolean {
+  return aiHandle(t.entries[0]?.to, book);
 }
 /** Addressed to the AI and no AI reply yet. */
-export function waitingForAi(t: CommentThread): boolean {
-  return threadForAi(t) && !t.entries.slice(1).some((e) => isAiHandle(e.author));
+export function waitingForAi(t: CommentThread, book?: AuthorBook): boolean {
+  return threadForAi(t, book) && !t.entries.slice(1).some((e) => aiHandle(e.author, book));
 }
 
 export class ReviewController {
@@ -133,6 +154,8 @@ export class ReviewController {
   /** An outside update is being loaded: announce its new changes once they arrive. */
   private outside: { source: string } | null = null;
   private retries = 0;
+  /** A response computed for a text the editor had not received yet (it overtook the save's reply). */
+  private early: ChangesResponse | null = null;
   /** The server's list includes comment-markup-only changes (not shown). */
   private hasCommentOnly = false;
 
@@ -154,7 +177,7 @@ export class ReviewController {
   async loadSettings(): Promise<void> {
     try {
       const s = await api.getSettings();
-      this.store.set({ trackHuman: s.trackHuman });
+      this.store.set({ trackHuman: s.trackHuman, outsideEditAuthor: s.outsideEditAuthor ?? 'ask' });
     } catch (e) {
       // A 404 means the server predates this UI build (it serves the UI from disk, so a
       // rebuild without a restart leaves an old server behind a new window).
@@ -187,7 +210,9 @@ export class ReviewController {
     if (p && p.version !== this.lastVersion) {
       this.lastVersion = p.version;
       this.retries = 0;
-      this.scheduleFetch(60);
+      const early = this.early;
+      if (early && responseMatches(early, p)) queueMicrotask(() => this.setChanges(early));
+      else this.scheduleFetch(60);
     }
     if (p !== this.lastPayload || (st.saveState === 'saved' && this.lastSaveState !== 'saved')) {
       this.lastPayload = p;
@@ -202,7 +227,20 @@ export class ReviewController {
 
   private onServerEvent(e: ServerEvent) {
     if (e.type === 'changes-updated') this.scheduleFetch(120);
-    else if (e.type === 'settings-changed' || e.type === 'doc-switched') void this.loadSettings();
+    else if (e.type === 'doc-switched') {
+      // Nothing of the old document's review state applies to the new one.
+      this.fetchSeq++;
+      this.knownIds = null;
+      this.early = null;
+      this.outside = null;
+      this.lastVersion = null;
+      this.store.set({ changes: [], response: null, hidden: {}, activeChange: null, hover: null, unread: {}, authors: [], outsidePrompt: null });
+      void this.loadSettings();
+    } else if (e.type === 'settings-changed') void this.loadSettings();
+    else if (e.type === 'outside-edit') {
+      const cur = this.store.get().outsidePrompt;
+      if (!cur?.shas.includes(e.sha)) this.store.set({ outsidePrompt: { shas: [...(cur?.shas ?? []), e.sha] } });
+    }
     else if (e.type === 'doc-changed' && (e.source === 'external' || e.source === 'mcp')) {
       if (e.version !== this.doc.store.get().payload?.version) this.outside = { source: e.source };
     }
@@ -259,10 +297,13 @@ export class ReviewController {
 
   private setChanges(res: ChangesResponse) {
     if (!this.matches(res)) {
-      // The document moved on since the server computed these: try again shortly.
+      // The document moved on since the server computed these, or the response overtook the save that
+      // produced its text: keep it for when that text arrives, and try again shortly.
+      this.early = res;
       if (this.retries++ < 5) this.scheduleFetch(400);
       return;
     }
+    this.early = null;
     this.retries = 0;
     // Adding/replying to comments changes the file too; those are comments, not edits.
     const cur = commentMarkupRanges(this.doc.store.get().payload!.text);
@@ -278,6 +319,7 @@ export class ReviewController {
       response: res,
       activeChange: st.activeChange && ids.has(st.activeChange) ? st.activeChange : null,
       hover: st.hover && ids.has(st.hover.id) ? st.hover : null,
+      ...(res.authors && JSON.stringify(res.authors) !== JSON.stringify(st.authors) ? { authors: res.authors } : {}),
     });
     this.recompute();
     this.announce(changes);
@@ -291,7 +333,8 @@ export class ReviewController {
     this.outside = null;
     // Ids include positions, so compare by content: an edit earlier in the
     // file must not make every later change look new.
-    const fresh = changes.filter((c) => !known.has(signature(c)) && c.authorKind === 'ai');
+    // Unclaimed outside edits are announced by the "who made this?" prompt instead.
+    const fresh = changes.filter((c) => !known.has(signature(c)) && c.authorKind === 'ai' && c.author !== OUTSIDE_EDIT_AUTHOR);
     if (!fresh.length) return;
     const who = fresh[0].author || 'The AI';
     this.doc.toast(`${who} made ${fresh.length} change${fresh.length > 1 ? 's' : ''}`, {
@@ -425,7 +468,52 @@ export class ReviewController {
     const { changes, filter, trackHuman } = this.store.get();
     // The "Mine" filter is hidden while the human is untracked and has nothing pending.
     const f = filter === 'human' && !showMine(trackHuman, changes) ? 'all' : filter;
-    return f === 'all' ? changes : changes.filter((c) => c.authorKind === f);
+    return f === 'all' ? changes : changes.filter((c) => matchesFilter(c, f));
+  }
+
+  // ---------------------------------------------------------------- authors
+
+  private bookCache: { list: AuthorInfo[]; user: string; book: AuthorBook } | null = null;
+
+  /** The document's authors (colours, comment handles). */
+  book(): AuthorBook {
+    const list = this.store.get().authors;
+    const user = this.doc.store.get().payload?.user ?? '';
+    if (!this.bookCache || this.bookCache.list !== list || this.bookCache.user !== user) this.bookCache = { list, user, book: new AuthorBook(list, user) };
+    return this.bookCache.book;
+  }
+
+  /** CSS classes for an author's colour. */
+  authorClass(name: string, kind: AuthorKind): string {
+    return this.book().cls(name, kind);
+  }
+
+  /** "Change author…" on a change card: credit the commits of this change to someone else (stored as an override; git history is untouched). */
+  attributeChange(id: string, author: string, kind: AuthorKind) {
+    return this.guard(async () => {
+      const res = await api.attributeChange(id, { author, authorKind: kind, ...this.hintFor(id) });
+      this.store.set({ hover: null });
+      this.knownIds = new Set(res.changes.map(signature));
+      this.setChanges(res);
+    });
+  }
+
+  /** Answer the outside-edit prompt. `always` makes it the document's outsideEditAuthor. */
+  answerOutside(author: string, kind: AuthorKind, always: boolean) {
+    const p = this.store.get().outsidePrompt;
+    if (!p) return Promise.resolve();
+    this.store.set({ outsidePrompt: null });
+    return this.guard(async () => {
+      const res = await api.attribute({ shas: p.shas, author, authorKind: kind, always });
+      this.knownIds = new Set(res.changes.map(signature));
+      this.setChanges(res);
+      if (always) void this.loadSettings();
+    });
+  }
+
+  /** Leave the outside edit credited to "Outside edit" (it can still be re-attributed from its card). */
+  dismissOutside() {
+    this.store.set({ outsidePrompt: null });
   }
 
   /** Current PM position of a change's first decoration, if placed. */
