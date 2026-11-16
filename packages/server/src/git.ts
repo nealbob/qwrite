@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { OUTSIDE_EDIT_AUTHOR, stripCommentsWithMap, type AuthorKind, type Version } from '@qwrite/core';
+import { OUTSIDE_EDIT_AUTHOR, stripCommentsWithMap, type AuthorKind, type HistoryMode, type Version } from '@qwrite/core';
 import { HttpError, Mutex, normalizeEol, run, slugify, type RunResult } from './util.js';
 
 export interface Identity {
@@ -12,9 +12,17 @@ export const AI_EMAIL_DOMAIN = '@qwrite.local';
 export const AI_IDENTITY: Identity = { name: 'Claude', email: 'claude@qwrite.local' };
 /** An edit made outside qwrite by nobody known (see QwriteSettings.outsideEditAuthor). */
 export const OUTSIDE_IDENTITY: Identity = { name: OUTSIDE_EDIT_AUTHOR, email: `outside-edit${AI_EMAIL_DOMAIN}` };
+/** Identity of qwrite's own bookkeeping commits (baselines). */
+export const QWRITE_IDENTITY: Identity = { name: 'Qwrite', email: 'qwrite@qwrite.local' };
 /** The AI author when an MCP client gave no name at all. */
 export const DEFAULT_AI_NAME = 'AI';
 export const AUTOSAVE_TRAILER = 'Qwrite-Autosave: true';
+/** Marks a commit qwrite made on behalf of an AI / MCP client / unknown outside edit. */
+export const KIND_TRAILER = 'Qwrite-Author-Kind';
+/** Side history: the branch commit whose document text this version mirrors. */
+export const BRANCH_COMMIT_TRAILER = 'Qwrite-Branch-Commit';
+/** Branch key used for a detached HEAD. */
+export const DETACHED_KEY = '_detached';
 
 /** Git identity for a non-human author name: `<slug>@qwrite.local`. */
 export function aiIdentity(name?: string): Identity {
@@ -29,9 +37,33 @@ export function aiIdentity(name?: string): Identity {
   return { name: n, email: `${slug}${AI_EMAIL_DOMAIN}` };
 }
 
-/** Commits by qwrite's own AI identities are 'ai'; anything else is 'human' (see GitService.kindOf for the per-repo rule). */
+/** Commits by qwrite's own AI identities are 'ai'; anything else is 'human' (see GitService.classify for the full rule). */
 export function kindOfEmail(email: string): AuthorKind {
   return email.toLowerCase().endsWith(AI_EMAIL_DOMAIN) ? 'ai' : 'human';
+}
+
+/** The Qwrite-Author-Kind trailer of a commit message, if any. */
+export function trailerKind(body: string): AuthorKind | null {
+  const m = /^Qwrite-Author-Kind:\s*(ai|human)\s*$/m.exec(body);
+  return m ? (m[1] as AuthorKind) : null;
+}
+
+/** A commit message without qwrite's trailers. */
+export function stripTrailers(body: string): string {
+  return body
+    .split('\n')
+    .filter((l) => !/^Qwrite-[A-Za-z-]+:/.test(l))
+    .join('\n')
+    .trim();
+}
+
+/**
+ * The branch part of side-history ref names: one ref component, so branch
+ * names with slashes never collide (`feature/x` -> `feature%2Fx`).
+ */
+export function branchKey(branch: string | null): string {
+  if (!branch) return DETACHED_KEY;
+  return branch.replace(/%/g, '%25').replace(/\//g, '%2F');
 }
 
 /** Per-commit author override (`.qwrite/attribution.json`), applied when building the version chain. */
@@ -51,31 +83,74 @@ export interface CommitOptions {
   message: string;
   /** Mark as an autosave: may be squashed into the previous autosave by the same author. */
   autosave?: boolean;
+  /** 'ai' adds `Qwrite-Author-Kind: ai`. Default: 'ai' for qwrite's AI identities, else none. */
+  kind?: AuthorKind;
+  /** Author date (ISO), for versions replayed from other commits. */
+  date?: string;
+  /** Side history: the branch commit this version mirrors. */
+  branchCommit?: string;
+  trailers?: string[];
 }
 
 export interface VersionChain {
   versions: Version[];
+  /** The baseline; `head` is the commit the chain was walked from (repaired when history was rewritten). */
   baseline: BaselineInfo;
-  /** True when history was rewritten and we fell back to [baseline, current]. */
+  /** True when history was rewritten and nothing better than [baseline, current] was found. */
   fellBack: boolean;
+}
+
+export interface RawCommit {
+  sha: string;
+  name: string;
+  email: string;
+  date: string;
+  body: string;
+  /** Document text at the commit, null when absent. */
+  text: string | null;
+}
+
+export interface Classification {
+  kind: AuthorKind;
+  self: boolean;
 }
 
 interface GitOpts {
   input?: string;
   env?: Record<string, string>;
   cwd?: string;
+  timeoutMs?: number;
 }
 
-/** All git work for one document. Uses the git CLI only. */
+/**
+ * All git work for one document. Uses the git CLI only.
+ *
+ * Two history modes (QwriteSettings.historyMode):
+ *  - 'side': every version is a commit on the private ref
+ *    `refs/qwrite/work/<doc>/<branch>` (tree: just the document), built with
+ *    plumbing; HEAD, the index and the branches are never touched. The
+ *    baseline is `refs/qwrite/base/<doc>/<branch>`. One pair per branch.
+ *  - 'direct': every version is a commit on the checked-out branch; the
+ *    baseline is `refs/qwrite/reviewed/<doc>`.
+ * Everything else (version chain, baseline, squashing) works on "the tip":
+ * the work ref in side mode, HEAD in direct mode.
+ */
 export class GitService {
   readonly dir: string;
   readonly file: string;
   /** Path of the document relative to the repo root, with forward slashes. */
   relPath = '';
   repoRoot = '';
+  /** Absolute git dir (`.git`, or the worktree's git dir). */
+  gitDir = '';
   human: Identity = { name: 'Qwrite User', email: 'user@localhost' };
+  mode: HistoryMode = 'direct';
+  /** Side mode: branch key of the side history in use (see branchKey). */
+  key = DETACHED_KEY;
   /** Commits that must keep their sha (re-attributed ones): never amended by an autosave squash. */
   pinned?: (sha: string) => Promise<boolean>;
+  /** Per-identity classification overrides (QwriteSettings.authorKinds). */
+  kindOverrides?: () => Promise<Record<string, AuthorKind>>;
   private lock = new Mutex();
 
   constructor(public docPath: string) {
@@ -84,16 +159,41 @@ export class GitService {
     this.file = path.basename(this.docPath);
   }
 
-  /**
-   * 'human' only for the user's own git identity (email, or name when the email differs only by
-   * being unset); every other author, an AI identity or someone else committing to the repo, is 'ai':
-   * tracked for review and never folded into the baseline.
-   */
-  kindOf(name: string, email: string): AuthorKind {
-    if (kindOfEmail(email) === 'ai') return 'ai';
+  // ---------------------------------------------------------------------- identities
+
+  /** The user's own identity: their email, or their name when the commit is not one of qwrite's AI identities. */
+  isMe(name: string, email: string): boolean {
     const e = email.trim().toLowerCase();
-    if (e && e === this.human.email.toLowerCase()) return 'human';
-    return name.trim() === this.human.name ? 'human' : 'ai';
+    if (e && e === this.human.email.toLowerCase()) return true;
+    if (kindOfEmail(email) === 'ai') return false;
+    return name.trim() === this.human.name;
+  }
+
+  /**
+   * Who a commit is: the user ('human', self); else an override from the settings; else the
+   * `Qwrite-Author-Kind` trailer qwrite puts on AI commits; else qwrite's AI email domain (older
+   * commits); else another human (a collaborator).
+   */
+  async classifier(): Promise<(name: string, email: string, body?: string) => Classification> {
+    let ov: Record<string, AuthorKind> = {};
+    try {
+      ov = (await this.kindOverrides?.()) ?? {};
+    } catch {
+      /* settings unreadable */
+    }
+    return (name, email, body = '') => {
+      if (this.isMe(name, email)) return { kind: 'human', self: true };
+      const o = (email.trim() ? ov[email.trim().toLowerCase()] : undefined) ?? ov[name.trim().toLowerCase()];
+      if (o === 'ai' || o === 'human') return { kind: o, self: false };
+      const t = trailerKind(body);
+      if (t) return { kind: t, self: false };
+      return { kind: kindOfEmail(email), self: false };
+    };
+  }
+
+  /** Legacy helper: the kind of an identity without overrides or trailers. */
+  kindOf(name: string, email: string): AuthorKind {
+    return this.isMe(name, email) ? 'human' : kindOfEmail(email) === 'ai' ? 'ai' : 'human';
   }
 
   /** Author of a commit. */
@@ -109,8 +209,23 @@ export class GitService {
     return (await this.readAt(p.stdout.toString().trim())) ?? '';
   }
 
+  // ---------------------------------------------------------------------- refs
+
+  get slug(): string {
+    return slugify(this.relPath);
+  }
+
+  /** Direct-mode baseline (and where documents opened before side history kept theirs). */
+  get legacyBaselineRef(): string {
+    return `refs/qwrite/reviewed/${this.slug}`;
+  }
+
+  get workRef(): string {
+    return `refs/qwrite/work/${this.slug}/${this.key}`;
+  }
+
   get baselineRef(): string {
-    return `refs/qwrite/reviewed/${slugify(this.relPath)}`;
+    return this.mode === 'side' ? `refs/qwrite/base/${this.slug}/${this.key}` : this.legacyBaselineRef;
   }
 
   /** Serialise a git critical section (commit, baseline updates). Not re-entrant. */
@@ -120,9 +235,11 @@ export class GitService {
 
   async gitRaw(args: string[], opts: GitOpts = {}): Promise<RunResult> {
     return run('git', ['-c', 'core.quotepath=off', ...args], {
-      cwd: opts.cwd ?? this.dir,
+      // Pathspecs (relPath) are relative to the repository root.
+      cwd: opts.cwd ?? (this.repoRoot || this.dir),
       input: opts.input,
       env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...(opts.env ?? {}) },
+      timeoutMs: opts.timeoutMs,
     });
   }
 
@@ -132,21 +249,52 @@ export class GitService {
     return r.stdout.toString('utf8');
   }
 
-  /** Prepare the repo: init if needed, resolve identities, make sure HEAD tracks the document, create baseline. */
-  async init(): Promise<void> {
+  async refSha(ref: string): Promise<string | null> {
+    const r = await this.gitRaw(['rev-parse', '--verify', '-q', `${ref}^{commit}`]);
+    return r.code === 0 ? r.stdout.toString().trim() : null;
+  }
+
+  /** The checked-out branch (null when detached), read from the git dir's HEAD file (no process). */
+  async currentBranch(): Promise<string | null> {
+    try {
+      const head = (await fs.readFile(path.join(this.gitDir, 'HEAD'), 'utf8')).trim();
+      const m = /^ref:\s*refs\/heads\/(.+)$/.exec(head);
+      return m ? m[1] : null;
+    } catch {
+      const r = await this.gitRaw(['symbolic-ref', '-q', 'HEAD']);
+      const s = r.stdout.toString().trim();
+      return r.code === 0 && s.startsWith('refs/heads/') ? s.slice('refs/heads/'.length) : null;
+    }
+  }
+
+  /** Prepare the repo: init if needed, resolve identities, prepare the history and the baseline. Returns migrated shas (old -> new). */
+  async init(): Promise<{ migrated?: Record<string, string> }> {
     const inside = await this.gitRaw(['rev-parse', '--show-toplevel']);
     if (inside.code !== 0) {
       await this.git(['init']);
     }
-    this.repoRoot = (await this.git(['rev-parse', '--show-toplevel'])).trim();
-    const prefix = (await this.git(['rev-parse', '--show-prefix'])).trim();
+    const root = (await this.git(['rev-parse', '--show-toplevel'], { cwd: this.dir })).trim();
+    const prefix = (await this.git(['rev-parse', '--show-prefix'], { cwd: this.dir })).trim();
+    this.gitDir = path.resolve(this.dir, (await this.git(['rev-parse', '--absolute-git-dir'], { cwd: this.dir })).trim());
+    this.repoRoot = path.resolve(root);
     this.relPath = prefix + this.file;
 
     const name = (await this.gitRaw(['config', 'user.name'])).stdout.toString().trim();
     const email = (await this.gitRaw(['config', 'user.email'])).stdout.toString().trim();
     this.human = { name: name || this.human.name, email: email || this.human.email };
 
+    const out: { migrated?: Record<string, string> } = {};
     await this.exclusive(async () => {
+      if (this.mode === 'side') {
+        this.key = branchKey(await this.currentBranch());
+        if (!(await this.refSha(this.workRef))) {
+          const disk = normalizeEol(await fs.readFile(this.docPath, 'utf8'));
+          const m = await this.migrateLegacy(disk);
+          if (m) out.migrated = m;
+          else await this.startFresh(disk);
+        }
+        return;
+      }
       const head = await this.headSha();
       const tracked = head ? (await this.readAt(head)) !== null : false;
       if (!head || !tracked) {
@@ -158,17 +306,59 @@ export class GitService {
         await this.writeBaseline(text, await this.headSha());
       }
     });
+    return out;
   }
 
   async headSha(): Promise<string | null> {
-    const r = await this.gitRaw(['rev-parse', '--verify', '-q', 'HEAD^{commit}']);
-    return r.code === 0 ? r.stdout.toString().trim() : null;
+    return this.refSha('HEAD');
+  }
+
+  /** The newest version: the work ref (side) or HEAD (direct). */
+  async tipSha(): Promise<string | null> {
+    return this.mode === 'side' ? this.refSha(this.workRef) : this.headSha();
+  }
+
+  async tipText(): Promise<string | null> {
+    const t = await this.tipSha();
+    return t ? this.readAt(t) : null;
   }
 
   /** Document text at a commit (LF-normalised), or null if absent. */
   async readAt(sha: string): Promise<string | null> {
     const r = await this.gitRaw(['cat-file', 'blob', `${sha}:${this.relPath}`]);
     return r.code === 0 ? normalizeEol(r.stdout.toString('utf8')) : null;
+  }
+
+  /** Many blobs in one `git cat-file --batch` run (`<rev>:<path>` specs); null for missing ones. */
+  async readBlobs(specs: string[]): Promise<Array<string | null>> {
+    if (!specs.length) return [];
+    const r = await this.gitRaw(['cat-file', '--batch'], { input: specs.join('\n') + '\n' });
+    if (r.code !== 0) return Promise.all(specs.map(async (s) => {
+      const x = await this.gitRaw(['cat-file', 'blob', s]);
+      return x.code === 0 ? normalizeEol(x.stdout.toString('utf8')) : null;
+    }));
+    const buf = r.stdout;
+    const out: Array<string | null> = [];
+    let pos = 0;
+    for (let i = 0; i < specs.length; i++) {
+      const nl = buf.indexOf(0x0a, pos);
+      if (nl < 0) {
+        out.push(null);
+        continue;
+      }
+      const header = buf.subarray(pos, nl).toString('utf8');
+      pos = nl + 1;
+      const m = /^[0-9a-f]+ (\w+) (\d+)$/.exec(header);
+      if (!m) {
+        out.push(null); // "<spec> missing" / ambiguous
+        continue;
+      }
+      const size = Number(m[2]);
+      const body = buf.subarray(pos, pos + size);
+      pos += size + 1;
+      out.push(m[1] === 'blob' ? normalizeEol(body.toString('utf8')) : null);
+    }
+    return out;
   }
 
   async isAncestor(a: string, b: string): Promise<boolean> {
@@ -180,95 +370,50 @@ export class GitService {
     return r.code === 0 && r.stdout.toString().trim() !== '';
   }
 
-  private identityEnv(id: Identity): Record<string, string> {
-    return {
+  /** Side mode: true when `sha` has been pushed as review state (it is in a fetched/pushed copy of the work ref). */
+  async pushedWork(sha: string): Promise<boolean> {
+    const r = await this.gitRaw(['for-each-ref', '--format=%(refname) %(objectname)', 'refs/qwrite-remote/']);
+    if (r.code !== 0) return false;
+    const suffix = `/work/${this.slug}/${this.key}`;
+    for (const line of r.stdout.toString().split('\n')) {
+      const [ref, obj] = line.trim().split(' ');
+      if (ref && obj && ref.endsWith(suffix) && (obj === sha || (await this.isAncestor(sha, obj)))) return true;
+    }
+    return false;
+  }
+
+  identityEnv(id: Identity, date?: string): Record<string, string> {
+    const env: Record<string, string> = {
       GIT_AUTHOR_NAME: id.name,
       GIT_AUTHOR_EMAIL: id.email,
       GIT_COMMITTER_NAME: id.name,
       GIT_COMMITTER_EMAIL: id.email,
     };
+    if (date) env.GIT_AUTHOR_DATE = date;
+    return env;
+  }
+
+  private messageOf(opts: CommitOptions): string {
+    const tr: string[] = [];
+    if (opts.autosave) tr.push(AUTOSAVE_TRAILER);
+    const kind = opts.kind ?? (kindOfEmail(opts.author.email) === 'ai' ? 'ai' : undefined);
+    if (kind === 'ai') tr.push(`${KIND_TRAILER}: ai`);
+    if (opts.branchCommit) tr.push(`${BRANCH_COMMIT_TRAILER}: ${opts.branchCommit}`);
+    tr.push(...(opts.trailers ?? []));
+    const msg = opts.message.trim() || 'Edit';
+    return tr.length ? `${msg}\n\n${tr.join('\n')}\n` : `${msg}\n`;
   }
 
   private async commitIndexed(opts: CommitOptions, unborn: boolean, amend = false): Promise<void> {
-    const message = opts.autosave ? `${opts.message}\n\n${AUTOSAVE_TRAILER}\n` : `${opts.message}\n`;
     const args = ['-c', 'commit.gpgsign=false', 'commit', '--no-verify', '--quiet', '-F', '-'];
     if (amend) args.push('--amend');
     if (!unborn) args.push('--only');
     args.push('--', this.relPath);
-    await this.git(args, { input: message, env: this.identityEnv(opts.author) });
+    await this.git(args, { input: this.messageOf(opts), env: this.identityEnv(opts.author, opts.date) });
   }
 
-  /**
-   * Commit the document (and only the document). Returns the new HEAD sha, or null when the
-   * document already matches HEAD. Squashes consecutive autosaves by the same human.
-   */
-  async commitDoc(opts: CommitOptions): Promise<string | null> {
-    return this.exclusive(async () => {
-      const head = await this.headSha();
-      const cur = normalizeEol(await fs.readFile(this.docPath, 'utf8'));
-      if (head && (await this.readAt(head)) === cur) return null;
-
-      await this.git(['add', '--', this.relPath]);
-      let amend = false;
-      if (head && opts.autosave) {
-        const msg = (await this.git(['log', '-1', '--format=%B%x1f%ae', head])).split('\x1f');
-        const base = await this.readBaseline();
-        if (
-          msg[0].includes(AUTOSAVE_TRAILER) &&
-          msg[1].trim() === opts.author.email &&
-          base?.head !== head &&
-          !(await this.onRemote(head)) &&
-          !(await this.pinned?.(head))
-        ) {
-          amend = true;
-          // Squashing must not produce an empty commit (the edit went back to the parent's text).
-          const parent = await this.gitRaw(['rev-parse', '--verify', '-q', `${head}^`]);
-          if (parent.code === 0 && (await this.readAt(parent.stdout.toString().trim())) === cur) amend = false;
-        }
-      }
-      await this.commitIndexed(opts, !head, amend);
-      return this.headSha();
-    });
-  }
-
-  // ---------------------------------------------------------------------- baseline
-
-  /** Sha of the baseline commit, or null. */
-  async baselineSha(): Promise<string | null> {
-    const r = await this.gitRaw(['rev-parse', '--verify', '-q', `${this.baselineRef}^{commit}`]);
-    return r.code === 0 ? r.stdout.toString().trim() : null;
-  }
-
-  /**
-   * The newest commit a baseline may name as Qwrite-Head without stopping the
-   * next autosave from being squashed into HEAD: HEAD's parent when HEAD is a
-   * squashable autosave (amending keeps the parent, so it stays an ancestor),
-   * else HEAD.
-   */
-  async squashSafeHead(): Promise<string | null> {
-    const head = await this.headSha();
-    if (!head) return null;
-    const msg = (await this.git(['log', '-1', '--format=%B%x1f%ae', head])).split('\x1f');
-    if (!msg[0].includes(AUTOSAVE_TRAILER) || msg[1].trim() !== this.human.email) return head;
-    const parent = await this.gitRaw(['rev-parse', '--verify', '-q', `${head}^`]);
-    return parent.code === 0 ? parent.stdout.toString().trim() : head;
-  }
-
-  async readBaseline(): Promise<BaselineInfo | null> {
-    const r = await this.gitRaw(['rev-parse', '--verify', '-q', `${this.baselineRef}^{commit}`]);
-    if (r.code !== 0) return null;
-    const sha = r.stdout.toString().trim();
-    const msg = await this.git(['log', '-1', '--format=%B', sha]);
-    const m = /^Qwrite-Head:\s*([0-9a-f]{7,40})\s*$/m.exec(msg);
-    const text = await this.git(['cat-file', 'blob', `${sha}:${this.relPath}`]);
-    // Baselines hold prose only; ones written before that rule may still contain comment markup.
-    return { sha, head: m ? m[1] : null, text: stripCommentsWithMap(normalizeEol(text)).text };
-  }
-
-  /** Write a synthetic baseline commit with git plumbing; the ref now points at it. */
-  async writeBaseline(text: string, head: string | null): Promise<string> {
-    text = stripCommentsWithMap(text).text; // the baseline never holds comment markup
-    const env = this.identityEnv({ name: 'Qwrite', email: 'qwrite@qwrite.local' });
+  /** A tree holding only the document (at its repo-relative path) with this text. */
+  async docTree(text: string): Promise<string> {
     const blob = (await this.git(['hash-object', '-w', '--no-filters', '--stdin'], { input: text })).trim();
     const parts = this.relPath.split('/');
     let entry = `100644 blob ${blob}\t${parts[parts.length - 1]}\n`;
@@ -277,16 +422,272 @@ export class GitService {
       tree = (await this.git(['mktree'], { input: entry })).trim();
       if (i > 0) entry = `040000 tree ${tree}\t${parts[i - 1]}\n`;
     }
-    const old = await this.gitRaw(['rev-parse', '--verify', '-q', `${this.baselineRef}^{commit}`]);
-    const args = ['commit-tree', tree];
-    if (old.code === 0) args.push('-p', old.stdout.toString().trim());
+    return tree;
+  }
+
+  /** A commit of the document-only tree, built with plumbing (no hooks, no signing: it is private bookkeeping). */
+  async commitText(text: string, parents: string[], opts: CommitOptions): Promise<string> {
+    const tree = await this.docTree(text);
+    const args = ['-c', 'commit.gpgsign=false', 'commit-tree', tree];
+    for (const p of parents) args.push('-p', p);
     args.push('-F', '-');
-    const commit = (await this.git(args, { input: `Qwrite baseline\n\nQwrite-Head: ${head ?? ''}\n`, env })).trim();
+    return (await this.git(args, { input: this.messageOf(opts), env: this.identityEnv(opts.author, opts.date) })).trim();
+  }
+
+  /**
+   * Record a version of the document. Side mode: a commit on the work ref (`text`, default the file
+   * on disk); direct mode: a commit of the document (and only the document) on the branch. Returns
+   * the new tip sha, or null when the tip already holds that text. Squashes consecutive autosaves by
+   * the same author.
+   */
+  async commitDoc(opts: CommitOptions, text?: string): Promise<string | null> {
+    return this.exclusive(() => (this.mode === 'side' ? this.recordSide(opts, text) : this.commitDirect(opts)));
+  }
+
+  private async recordSide(opts: CommitOptions, text?: string): Promise<string | null> {
+    const cur = text ?? normalizeEol(await fs.readFile(this.docPath, 'utf8'));
+    const ref = this.workRef;
+    const tip = await this.refSha(ref);
+    if (tip && (await this.readAt(tip)) === cur) return null;
+    let parent = tip;
+    if (tip && opts.autosave) {
+      const msg = (await this.git(['log', '-1', '--format=%B%x1f%ae', tip])).split('\x1f');
+      const base = await this.readBaseline();
+      if (
+        msg[0].includes(AUTOSAVE_TRAILER) &&
+        msg[1].trim() === opts.author.email &&
+        base?.head !== tip &&
+        !(await this.pushedWork(tip)) &&
+        !(await this.pinned?.(tip))
+      ) {
+        const p = await this.refSha(`${tip}^`);
+        // Squashing must not produce an empty commit (the edit went back to the parent's text).
+        if (p && (await this.readAt(p)) !== cur) parent = p;
+      }
+    }
+    const commit = await this.commitText(cur, parent ? [parent] : [], opts);
+    await this.git(['update-ref', ref, commit, tip ?? '']);
+    return commit;
+  }
+
+  private async commitDirect(opts: CommitOptions): Promise<string | null> {
+    const head = await this.headSha();
+    const cur = normalizeEol(await fs.readFile(this.docPath, 'utf8'));
+    if (head && (await this.readAt(head)) === cur) return null;
+
+    await this.git(['add', '--', this.relPath]);
+    let amend = false;
+    if (head && opts.autosave) {
+      const msg = (await this.git(['log', '-1', '--format=%B%x1f%ae', head])).split('\x1f');
+      const base = await this.readBaseline();
+      if (
+        msg[0].includes(AUTOSAVE_TRAILER) &&
+        msg[1].trim() === opts.author.email &&
+        base?.head !== head &&
+        !(await this.onRemote(head)) &&
+        !(await this.pinned?.(head))
+      ) {
+        amend = true;
+        // Squashing must not produce an empty commit (the edit went back to the parent's text).
+        const parent = await this.gitRaw(['rev-parse', '--verify', '-q', `${head}^`]);
+        if (parent.code === 0 && (await this.readAt(parent.stdout.toString().trim())) === cur) amend = false;
+      }
+    }
+    await this.commitIndexed(opts, !head, amend);
+    return this.headSha();
+  }
+
+  // ---------------------------------------------------------------------- side history: branches, start, migration
+
+  /**
+   * Side mode: follow the checked-out branch. Each branch has its own work ref and baseline; a
+   * branch seen for the first time starts fresh (baseline = `disk`, nothing pending).
+   * Returns 'same', 'switched' (to a branch with existing side history) or 'fresh'.
+   */
+  async followBranch(disk: string): Promise<'same' | 'switched' | 'fresh'> {
+    if (this.mode !== 'side') return 'same';
+    const key = branchKey(await this.currentBranch());
+    if (key === this.key) return 'same';
+    return this.exclusive(async () => {
+      this.key = key;
+      if (await this.refSha(this.workRef)) return 'switched';
+      await this.startFresh(disk);
+      return 'fresh';
+    });
+  }
+
+  /** Start side history for the current branch: a root version holding `text`, and a baseline at it. Holds the git lock. */
+  private async startFresh(text: string): Promise<void> {
+    const branch = await this.currentBranch();
+    const root = await this.commitText(text, [], {
+      author: this.human,
+      message: `Start qwrite history${branch ? ` on ${branch}` : ''}`,
+      trailers: ['Qwrite-Start: true'],
+    });
+    await this.git(['update-ref', this.workRef, root]);
+    await this.writeBaseline(text, root, { fresh: true });
+  }
+
+  /**
+   * A document that was edited in direct mode (its baseline is `refs/qwrite/reviewed/<doc>`):
+   * replay the pending chain (baseline, each branch commit of the document since Qwrite-Head, the
+   * file on disk) onto a new work ref with the same authors, messages, dates and trailers, and cut
+   * the side baseline at its root. Nothing pending is lost. The old ref is kept as
+   * `refs/qwrite/migrated/<doc>`. Returns old sha -> new sha (for attribution overrides), or null
+   * when there is nothing to migrate. Holds the git lock.
+   */
+  private async migrateLegacy(disk: string): Promise<Record<string, string> | null> {
+    const legacyRef = this.legacyBaselineRef;
+    const lsha = await this.refSha(legacyRef);
+    if (!lsha) return null;
+    const legacy = await this.readBaselineAt(legacyRef);
+    if (!legacy) return null;
+    const head = await this.headSha();
+    let commits: RawCommit[] = [];
+    if (legacy.head && head && (await this.isAncestor(legacy.head, head)) && legacy.head !== head) {
+      commits = (await this.logCommits(`${legacy.head}..${head}`)).filter((c) => c.text !== null);
+    }
+    const map: Record<string, string> = {};
+    const root = await this.commitText(legacy.text, [], {
+      author: this.human,
+      message: 'Start qwrite history (moved from branch commits)',
+      trailers: ['Qwrite-Start: true', `Qwrite-Migrated-From: ${lsha}`],
+    });
+    let prev = root;
+    let last = legacy.text;
+    for (const c of commits) {
+      const sha = await this.commitText(c.text!, [prev], {
+        author: { name: c.name, email: c.email },
+        message: stripTrailers(c.body),
+        autosave: c.body.includes(AUTOSAVE_TRAILER),
+        kind: trailerKind(c.body) ?? (kindOfEmail(c.email) === 'ai' ? 'ai' : undefined),
+        date: c.date,
+        trailers: [`Qwrite-Migrated-From: ${c.sha}`],
+      });
+      map[c.sha] = sha;
+      prev = sha;
+      last = c.text!;
+    }
+    if (last !== disk) {
+      const holds = head && (await this.readAt(head)) === disk;
+      const who = holds ? await this.commitAuthor(head!) : OUTSIDE_IDENTITY;
+      prev = await this.commitText(disk, [prev], { author: who, message: 'External edit', ...(holds ? { branchCommit: head! } : {}) });
+    }
+    await this.git(['update-ref', this.workRef, prev]);
+    await this.writeBaseline(legacy.text, root, { fresh: true });
+    await this.git(['update-ref', `refs/qwrite/migrated/${this.slug}`, lsha]);
+    await this.git(['update-ref', '-d', legacyRef, lsha]);
+    return map;
+  }
+
+  /**
+   * Switch the history mode of an open document. To side: the direct-mode chain is migrated (or a
+   * fresh side history started). To direct: the caller must make sure nothing is pending; the
+   * document is committed to the branch and the direct baseline is cut there.
+   */
+  async setMode(mode: HistoryMode): Promise<Record<string, string> | null> {
+    if (mode === this.mode) return null;
+    return this.exclusive(async () => {
+      const disk = normalizeEol(await fs.readFile(this.docPath, 'utf8'));
+      if (mode === 'side') {
+        this.mode = 'side';
+        this.key = branchKey(await this.currentBranch());
+        const m = await this.migrateLegacy(disk);
+        if (!m && !(await this.refSha(this.workRef))) await this.startFresh(disk);
+        return m;
+      }
+      this.mode = 'direct';
+      await this.commitDirect({ author: this.human, message: `Edit ${this.file}` });
+      await this.writeBaseline(disk, await this.headSha());
+      return null;
+    });
+  }
+
+  // ---------------------------------------------------------------------- baseline
+
+  /** Sha of the baseline commit, or null. */
+  async baselineSha(): Promise<string | null> {
+    return this.refSha(this.baselineRef);
+  }
+
+  /**
+   * The newest commit a baseline may name as Qwrite-Head without stopping the
+   * next autosave from being squashed into the tip: the tip's parent when the tip is a
+   * squashable autosave (amending keeps the parent, so it stays an ancestor),
+   * else the tip.
+   */
+  async squashSafeHead(): Promise<string | null> {
+    const tip = await this.tipSha();
+    if (!tip) return null;
+    const msg = (await this.git(['log', '-1', '--format=%B%x1f%ae', tip])).split('\x1f');
+    if (!msg[0].includes(AUTOSAVE_TRAILER) || msg[1].trim() !== this.human.email) return tip;
+    const parent = await this.refSha(`${tip}^`);
+    return parent ?? tip;
+  }
+
+  async readBaseline(): Promise<BaselineInfo | null> {
+    return this.readBaselineAt(this.baselineRef);
+  }
+
+  private async readBaselineAt(ref: string): Promise<BaselineInfo | null> {
+    const sha = await this.refSha(ref);
+    if (!sha) return null;
+    const msg = await this.git(['log', '-1', '--format=%B', sha]);
+    const m = /^Qwrite-Head:\s*([0-9a-f]{7,40})\s*$/m.exec(msg);
+    const text = await this.git(['cat-file', 'blob', `${sha}:${this.relPath}`]);
+    // Baselines hold prose only; ones written before that rule may still contain comment markup.
+    return { sha, head: m ? m[1] : null, text: stripCommentsWithMap(normalizeEol(text)).text };
+  }
+
+  /** Write a synthetic baseline commit with git plumbing; the ref now points at it. */
+  async writeBaseline(text: string, head: string | null, opts: { fresh?: boolean } = {}): Promise<string> {
+    text = stripCommentsWithMap(text).text; // the baseline never holds comment markup
+    const old = opts.fresh ? null : await this.refSha(this.baselineRef);
+    const commit = await this.commitText(text, old ? [old] : [], {
+      author: QWRITE_IDENTITY,
+      message: 'Qwrite baseline',
+      kind: 'human', // bookkeeping: no AI trailer
+      trailers: [`Qwrite-Head: ${head ?? ''}`],
+    });
     await this.git(['update-ref', this.baselineRef, commit]);
     return commit;
   }
 
   // ---------------------------------------------------------------------- versions
+
+  /** Commits of `range` that touch the document, oldest first, with the document text at each. */
+  async logCommits(range: string, extra: string[] = []): Promise<RawCommit[]> {
+    const log = await this.git(['log', '--reverse', ...extra, '--format=%H%x1f%an%x1f%ae%x1f%aI%x1f%B%x1e', range, '--', this.relPath]);
+    const recs: Omit<RawCommit, 'text'>[] = [];
+    for (const rec of log.split('\x1e')) {
+      const r = rec.replace(/^\n+/, '');
+      if (!r.trim()) continue;
+      const [sha, name, email, date, body] = r.split('\x1f');
+      recs.push({ sha, name, email, date, body: body ?? '' });
+    }
+    const texts = await this.readBlobs(recs.map((r) => `${r.sha}:${this.relPath}`));
+    return recs.map((r, i) => ({ ...r, text: texts[i] }));
+  }
+
+  /**
+   * History was rewritten (rebase, amend, reset, or a replaced work ref): the baseline's Qwrite-Head
+   * is no longer an ancestor of the tip. Find where to walk from instead: the newest commit in the
+   * tip's history whose document text is the baseline text, else the merge base of the old head and
+   * the tip. Null when neither exists.
+   */
+  private async recoverStart(baseline: BaselineInfo, tip: string): Promise<string | null> {
+    const shas = (await this.git(['log', '-n', '60', '--format=%H', tip, '--', this.relPath])).split('\n').map((s) => s.trim()).filter(Boolean);
+    const texts = await this.readBlobs(shas.map((s) => `${s}:${this.relPath}`));
+    for (let i = 0; i < shas.length; i++) {
+      const t = texts[i];
+      if (t !== null && stripCommentsWithMap(t).text === baseline.text) return shas[i];
+    }
+    if (baseline.head) {
+      const r = await this.gitRaw(['merge-base', baseline.head, tip]);
+      if (r.code === 0) return r.stdout.toString().trim() || null;
+    }
+    return null;
+  }
 
   /**
    * The chain of versions for computeChanges: [baseline, commits since Qwrite-Head..., working].
@@ -296,53 +697,70 @@ export class GitService {
     let baseline = await this.readBaseline();
     if (!baseline) {
       await this.exclusive(async () => {
-        await this.writeBaseline(workingText, await this.headSha());
+        await this.writeBaseline(workingText, await this.tipSha());
       });
       baseline = (await this.readBaseline())!;
     }
+    const cls = await this.classifier();
     const versions: Version[] = [
-      { text: baseline.text, author: this.human.name, authorKind: 'human', sha: baseline.sha, message: 'Baseline' },
+      { text: baseline.text, author: this.human.name, authorKind: 'human', self: true, sha: baseline.sha, message: 'Baseline' },
     ];
-    const head = await this.headSha();
+    const tip = await this.tipSha();
     let fellBack = false;
-    if (baseline.head && head && (await this.isAncestor(baseline.head, head))) {
-      if (baseline.head !== head) {
-        const log = await this.git([
-          'log',
-          '--reverse',
-          '--format=%H%x1f%an%x1f%ae%x1f%aI%x1f%B%x1e',
-          `${baseline.head}..${head}`,
-          '--',
-          this.relPath,
-        ]);
-        for (const rec of log.split('\x1e')) {
-          const r = rec.replace(/^\n+/, '');
-          if (!r.trim()) continue;
-          const [sha, name, email, date, body] = r.split('\x1f');
-          const text = await this.readAt(sha);
-          if (text === null) continue;
-          const message = body
-            .split('\n')
-            .filter((l) => !/^Qwrite-[A-Za-z-]+:/.test(l))
-            .join('\n')
-            .trim();
-          const o = overrides[sha];
-          versions.push({ text, author: o?.author ?? name, authorKind: o?.authorKind ?? this.kindOf(name, email), sha, message, date });
-        }
+    let start: string | null = baseline.head;
+    if (!(start && tip && (await this.isAncestor(start, tip)))) {
+      start = tip ? await this.recoverStart(baseline, tip) : null;
+      if (start) baseline = { ...baseline, head: start };
+      else fellBack = true;
+    }
+    if (!fellBack && start && tip && start !== tip) {
+      for (const c of await this.logCommits(`${start}..${tip}`)) {
+        if (c.text === null) continue;
+        const o = overrides[c.sha];
+        const k = cls(c.name, c.email, c.body);
+        versions.push({
+          text: c.text,
+          author: o?.author ?? c.name,
+          authorKind: o?.authorKind ?? k.kind,
+          self: o ? o.authorKind === 'human' : k.self,
+          sha: c.sha,
+          message: stripTrailers(c.body),
+          date: c.date,
+        });
       }
-    } else {
-      fellBack = true;
     }
     const last = versions[versions.length - 1];
     if (last.text !== workingText || versions.length === 1) {
-      // Uncommitted content: an edit outside qwrite the watcher has not committed yet. Nobody is known.
-      const outside = !fellBack && last.text !== workingText;
-      versions.push({
-        text: workingText,
-        author: outside ? OUTSIDE_IDENTITY.name : this.human.name,
-        authorKind: outside ? 'ai' : 'human',
-        message: outside ? 'External edit' : undefined,
-      });
+      if (fellBack) {
+        // Nothing better known: the branch commit that holds this text, else the user.
+        const head = this.mode === 'direct' ? tip : await this.headSha();
+        let who: Version = { text: workingText, author: this.human.name, authorKind: 'human', self: true };
+        if (head && (await this.readAt(head)) === workingText) {
+          const log = (await this.git(['log', '-1', '--format=%an%x1f%ae%x1f%aI%x1f%B', head])).split('\x1f');
+          const k = cls(log[0], log[1], log[3]);
+          const o = overrides[head];
+          who = {
+            text: workingText,
+            author: o?.author ?? log[0],
+            authorKind: o?.authorKind ?? k.kind,
+            self: o ? o.authorKind === 'human' : k.self,
+            sha: head,
+            message: stripTrailers(log[3] ?? ''),
+            date: log[2],
+          };
+        }
+        versions.push(who);
+      } else {
+        // Uncommitted content: an edit outside qwrite the watcher has not recorded yet. Nobody is known.
+        const outside = last.text !== workingText;
+        versions.push({
+          text: workingText,
+          author: outside ? OUTSIDE_IDENTITY.name : this.human.name,
+          authorKind: outside ? 'ai' : 'human',
+          self: !outside,
+          message: outside ? 'External edit' : undefined,
+        });
+      }
     }
     return { versions, baseline, fellBack };
   }

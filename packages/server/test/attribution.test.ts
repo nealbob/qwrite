@@ -5,11 +5,11 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { hashText, type ServerEvent } from '@qwrite/core';
 import { DocService } from '../src/doc.js';
 import { ReviewService } from '../src/review.js';
-import { git, makeRepo, rmDir } from './helpers.js';
+import { git, makeRepo, rmDir, lastVersion, tipRef, setMode, MODES } from './helpers.js';
 
 const DOC = `---
 title: "draft"
@@ -32,6 +32,9 @@ afterEach(async () => {
 async function setup(opts: { trackHuman?: boolean; outsideEditAuthor?: string } = {}) {
   const r = await makeRepo({ doc: DOC, bib: null });
   dirs.push(r.dir);
+  await setMode(r.dir, MODE);
+  git(r.dir, 'add', 'paper.qmd');
+  git(r.dir, 'commit', '-q', '-m', 'initial');
   const svc = await DocService.open(r.docPath, { watch: false });
   open.push(svc);
   const review = new ReviewService(svc);
@@ -48,16 +51,23 @@ async function setup(opts: { trackHuman?: boolean; outsideEditAuthor?: string } 
   const ai = (name: string, fn: (t: string) => string, message = 'AI edit') =>
     text().then((t) => svc.writeAs(fn(t), { actor: svc.aiActor(name), message, source: 'mcp' }));
   const save = async (fn: (t: string) => string) => svc.saveText({ baseVersion: hashText(await text()), text: fn(await text()) });
-  const head = () => git(r.dir, 'rev-parse', 'HEAD').trim();
+  const head = () => git(r.dir, 'rev-parse', tipRef(r.dir)).trim();
   const pending = async () => (await review.changes()).changes.map((c) => [c.author, c.authorKind, c.inserted.trim()]);
   return { ...r, svc, review, events, text, outside, ai, save, head, pending };
 }
+
+let MODE: (typeof MODES)[number] = 'side';
+
+describe.each(MODES)('%s history', (mode) => {
+beforeAll(() => {
+  MODE = mode;
+});
 
 describe('outside edits', () => {
   it('are credited to "Outside edit", not to an AI, and the clients are asked who it was', async () => {
     const { outside, pending, events, head, dir } = await setup();
     await outside((t) => t.replace('Beta two.', 'Beta two, edited elsewhere.'));
-    expect(git(dir, 'log', '-1', '--format=%an|%ae|%s').trim()).toBe('Outside edit|outside-edit@qwrite.local|External edit');
+    expect(lastVersion(dir, '%an|%ae|%s').trim()).toBe('Outside edit|outside-edit@qwrite.local|External edit');
     expect(await pending()).toEqual([['Outside edit', 'ai', ', edited elsewhere']]);
     const ask = events.find((e) => e.type === 'outside-edit');
     expect(ask).toMatchObject({ type: 'outside-edit', sha: head(), author: 'Outside edit' });
@@ -69,16 +79,18 @@ describe('outside edits', () => {
     await fs.writeFile(docPath, DOC.replace('Alpha one.', 'Alpha one, by the agent.'), 'utf8');
     git(dir, '-c', 'user.name=Codex', '-c', 'user.email=codex@openai.example', 'commit', '-q', '-am', 'Agent rewrite');
     await outside((t) => t); // nothing new on disk for the test helper, but the watcher's view is stale
-    expect(await pending()).toEqual([['Codex', 'ai', ', by the agent']]);
+    // Another git identity is a human collaborator (not 'ai', not me).
+    expect(await pending()).toEqual([['Codex', 'human', ', by the agent']]);
+    expect((await review.changes()).changes[0].self).toBe(false);
     expect(events.some((e) => e.type === 'outside-edit')).toBe(false);
-    expect(git(dir, 'log', '-1', '--format=%an').trim()).toBe('Codex'); // no extra commit
+    expect(lastVersion(dir, '%an').trim()).toBe('Codex'); // no extra commit
     // The user committing with their own identity is the human.
     await fs.writeFile(docPath, (await fs.readFile(docPath, 'utf8')).replace('Gamma three.', 'Gamma three, mine.'), 'utf8');
     git(dir, 'commit', '-q', '-am', 'my own commit');
     await review.patchSettings({ trackHuman: true });
     await outside((t) => t);
     expect(await pending()).toEqual([
-      ['Codex', 'ai', ', by the agent'],
+      ['Codex', 'human', ', by the agent'],
       ['Tester', 'human', ', mine'],
     ]);
   });
@@ -86,7 +98,7 @@ describe('outside edits', () => {
   it("outsideEditAuthor 'me' with tracking off: folded into the baseline like the human's own edits", async () => {
     const { outside, pending, events, dir, review } = await setup({ outsideEditAuthor: 'me' });
     await outside((t) => t.replace('Beta two.', 'Beta two, typed in vim.'));
-    expect(git(dir, 'log', '-1', '--format=%an').trim()).toBe('Tester');
+    expect(lastVersion(dir, '%an').trim()).toBe('Tester');
     expect(await pending()).toEqual([]);
     expect(events.some((e) => e.type === 'outside-edit')).toBe(false);
     expect((await review.changes()).baseText).toContain('typed in vim');
@@ -119,7 +131,7 @@ describe('re-attribution', () => {
     expect(res.authorship.some((a) => a.author === 'Outside edit')).toBe(false);
     const file = JSON.parse(await fs.readFile(path.join(dir, '.qwrite', 'attribution.json'), 'utf8'));
     expect(file).toEqual({ [sha]: { author: 'Claude Code', authorKind: 'ai' } });
-    expect(git(dir, 'log', '-1', '--format=%an').trim()).toBe('Outside edit'); // history untouched
+    expect(lastVersion(dir, '%an').trim()).toBe('Outside edit'); // history untouched
     // reopen: a new service reads the override
     await svc.close();
     open.splice(open.indexOf(svc), 1);
@@ -173,7 +185,7 @@ describe('re-attribution', () => {
     await review.attribute(null, { shas: [sha], author: 'Claude' });
     await save((t) => t.replace('Beta two.', 'Beta two, typed.'));
     expect(git(dir, 'cat-file', '-t', sha).trim()).toBe('commit');
-    expect(git(dir, 'rev-parse', 'HEAD~1').trim()).toBe(sha);
+    expect(git(dir, 'rev-parse', `${tipRef(dir)}~1`).trim()).toBe(sha);
     const res = await review.changes();
     expect(res.changes.map((c) => [c.author, c.inserted.trim()])).toEqual([
       ['Claude', ', typed'],
@@ -197,8 +209,11 @@ describe('author colours', () => {
     await ai('Claude Code', (t) => t.replace('someone.', 'someone else.'));
     res = await review.changes();
     expect(col(res)).toEqual({ Tester: 'human', Cursor: 'c0', 'Claude Code': 'c1', Gemini: 'c2' });
-    const file = JSON.parse(await fs.readFile(path.join(dir, '.qwrite', 'settings.json'), 'utf8'));
-    expect(file.documents['paper.qmd'].authorColors).toEqual({ Cursor: 0, 'Claude Code': 1, Gemini: 2 });
+    // colour slots are kept on this machine (inside the git dir), not in the committed settings file
+    const local = JSON.parse(await fs.readFile(path.join(dir, '.git', 'qwrite', 'paper.qmd.local.json'), 'utf8'));
+    expect(local.authorColors).toEqual({ Cursor: 0, 'Claude Code': 1, Gemini: 2 });
+    const file = JSON.parse(await fs.readFile(path.join(dir, '.qwrite', 'settings.json'), 'utf8').catch(() => '{}'));
+    expect(file.documents?.['paper.qmd']?.authorColors).toBeUndefined();
     // a comment by a handle nobody committed as is its own author
     await svc.applyText((t) => t.replace('Alpha', '{==Alpha==}{>>@rosemary (2026-01-01T10:00): note<<}'), {
       actor: svc.humanActor(),
@@ -209,4 +224,5 @@ describe('author colours', () => {
     expect(col(res).rosemary).toBe('c3');
     expect(res.authors!.find((a) => a.name === 'Gemini')!.handle).toBe('gemini');
   });
+});
 });

@@ -1,11 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { parseComments, stripComments } from '@qwrite/core';
 import { DocService } from '../src/doc.js';
 import { buildTrackedMarkdown } from '../src/export.js';
 import { ReviewService } from '../src/review.js';
-import { git, makeRepo, rmDir } from './helpers.js';
+import { git, makeRepo, rmDir, setMode, tipRef, baselineRefOf, MODES } from './helpers.js';
 
 const DOC = `# Title
 
@@ -24,6 +24,7 @@ afterEach(async () => {
 async function setup(doc = DOC) {
   const r = await makeRepo({ doc, bib: null });
   dirs.push(r.dir);
+  await setMode(r.dir, MODE);
   const svc = await DocService.open(r.docPath, { watch: false });
   open.push(svc);
   const review = new ReviewService(svc);
@@ -41,6 +42,13 @@ function expectAuthorshipValid(a: Array<{ start: number; end: number }>, len: nu
   }
   expect(prev).toBeLessThanOrEqual(len);
 }
+
+let MODE: (typeof MODES)[number] = 'side';
+
+describe.each(MODES)('%s history', (mode) => {
+beforeAll(() => {
+  MODE = mode;
+});
 
 describe('comments are not tracked changes', () => {
   it('adding, replying to and resolving a comment yield no changes', async () => {
@@ -184,7 +192,7 @@ describe('comments are not tracked changes', () => {
   it('copes with an old baseline that still contains comment markup', async () => {
     const withComment = DOC.replace('quick brown fox', '{==quick brown fox==}{>>@Tester #c1: old<<}');
     const { dir, svc, review, read, ai } = await setup(withComment);
-    const head = git(dir, 'rev-parse', 'HEAD').trim();
+    const head = git(dir, 'rev-parse', tipRef(dir)).trim();
     const env = { ...process.env, GIT_AUTHOR_NAME: 'Q', GIT_AUTHOR_EMAIL: 'q@q', GIT_COMMITTER_NAME: 'Q', GIT_COMMITTER_EMAIL: 'q@q' };
     const sh = (input: string, ...args: string[]) => {
       const r = spawnSync('git', args, { cwd: dir, encoding: 'utf8', input, env });
@@ -194,7 +202,7 @@ describe('comments are not tracked changes', () => {
     const blob = sh(withComment, 'hash-object', '-w', '--stdin');
     const tree = sh(`100644 blob ${blob}\tpaper.qmd\n`, 'mktree');
     const commit = sh(`Old baseline\n\nQwrite-Head: ${head}\n`, 'commit-tree', tree, '-F', '-');
-    sh('', 'update-ref', 'refs/qwrite/reviewed/paper.qmd', commit);
+    sh('', 'update-ref', baselineRefOf(dir), commit);
     expect(sh('', 'cat-file', 'blob', `${commit}:paper.qmd`)).toContain('{==');
 
     let ch = await review.changes();
@@ -211,4 +219,5 @@ describe('comments are not tracked changes', () => {
     expect(base!.text).toBe(DOC.replace('Second', 'Third'));
     expect(sh('', 'cat-file', 'blob', `${base!.sha}:paper.qmd`)).not.toContain('{==');
   });
+});
 });

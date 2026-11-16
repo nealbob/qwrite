@@ -5,7 +5,7 @@ import { matchXref } from '../editor/suggest';
 import { useAppState, useController } from './context';
 import { bibAuthorYear, bibTitle } from './bibFormat';
 
-function Modal({ title, children, onClose, wide }: { title: string; children: React.ReactNode; onClose: () => void; wide?: boolean }) {
+export function Modal({ title, children, onClose, wide }: { title: string; children: React.ReactNode; onClose: () => void; wide?: boolean }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', k);

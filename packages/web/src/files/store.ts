@@ -3,13 +3,24 @@ import { api } from '../api';
 import type { DocController } from '../editor/controller';
 import { Store, useStore } from '../state/store';
 
-export type FileDialogMode = 'open' | 'new' | 'saveas';
+export type FileDialogMode = 'open' | 'new' | 'saveas' | 'folder';
 
-export const fileUi = new Store<{ dialog: FileDialogMode | null }>({ dialog: null });
-export const useFileUi = <S,>(select: (s: { dialog: FileDialogMode | null }) => S): S => useStore(fileUi, select);
+export interface FileUiState {
+  dialog: FileDialogMode | null;
+  /** Folder to start in (default: the current document's folder). */
+  startDir?: string;
+  /** 'folder' mode: called with the chosen folder. */
+  onFolder?: (dir: string) => void;
+  /** Shown above the list (e.g. after a clone: "pick or create a document"). */
+  note?: string;
+}
 
-export const openFileDialog = (dialog: FileDialogMode) => fileUi.set({ dialog });
-export const closeFileDialog = () => fileUi.set({ dialog: null });
+export const fileUi = new Store<FileUiState>({ dialog: null });
+export const useFileUi = <S,>(select: (s: FileUiState) => S): S => useStore(fileUi, select);
+
+export const openFileDialog = (dialog: FileDialogMode, opts: Omit<FileUiState, 'dialog'> = {}) =>
+  fileUi.set({ dialog, startDir: undefined, onFolder: undefined, note: undefined, ...opts });
+export const closeFileDialog = () => fileUi.set({ dialog: null, startDir: undefined, onFolder: undefined, note: undefined });
 
 /** Save pending edits, then ask the server to switch documents; the `doc-switched` event reloads the UI. */
 export async function openPath(c: DocController, path: string): Promise<void> {

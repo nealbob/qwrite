@@ -11,6 +11,7 @@ import { DocService } from './doc.js';
 import { ExportService } from './export.js';
 import { McpClients, clientDisplayName, createMcpServer, requestAuthor, type AppContext, type McpClientInfo } from './mcp.js';
 import { ReviewService } from './review.js';
+import { RepoService, cloneRepo } from './repo.js';
 import { checkCreatable, checkOpenable, listDir, newDocText, RecentStore, revealInFolder } from './fs.js';
 import { HttpError, lazy } from './util.js';
 
@@ -73,6 +74,7 @@ export interface Services {
   review: ReviewService;
   bib: BibService;
   exporter: ExportService;
+  repo: RepoService;
 }
 
 /** Build all per-document services for `docPath` (single place; keep it a pure function of the path). */
@@ -95,10 +97,12 @@ export async function openServices(docPath: string, opts: { watch?: boolean } = 
     });
   }
   const exporter = new ExportService(doc, review);
-  return { doc, review, bib, exporter };
+  const repo = new RepoService(doc, review, { background: opts.watch !== false });
+  return { doc, review, bib, exporter, repo };
 }
 
 async function closeServices(s: Services): Promise<void> {
+  await s.repo.close();
   await s.bib.close();
   await s.doc.close();
 }
@@ -136,6 +140,7 @@ export async function createQwriteApp(
   const review = lazy(() => need().review);
   const bib = lazy(() => need().bib);
   const exporter = lazy(() => need().exporter);
+  const repo = lazy(() => need().repo);
   const recent = new RecentStore(opts.home);
   const mcpClients = new McpClients(path.join(path.dirname(recent.file), 'mcp-clients.json'));
   if (cur) void recent.add(cur.doc.docPath);
@@ -177,6 +182,19 @@ export async function createQwriteApp(
   // per-document settings (track my changes)
   app.get('/api/settings', wrap(() => review.getSettings()));
   app.patch('/api/settings', wrap((req) => review.patchSettings(req.body ?? {})));
+
+  // ------------------------------------------------------------------ repository (git)
+  // Network operations (fetch, sync, publish, clone) never hold the document lock across network I/O.
+  app.get('/api/git/status', wrap(() => repo.status()));
+  app.get('/api/git/settings', wrap(() => review.getSettings()));
+  app.patch('/api/git/settings', wrap((req) => review.patchSettings(req.body ?? {})));
+  app.get('/api/git/identities', wrap(() => repo.identities()));
+  app.get('/api/git/commit-draft', wrap(() => repo.draft()));
+  app.post('/api/git/commit', wrap((req) => repo.commit(req.body?.message)));
+  app.post('/api/git/fetch', wrap(() => repo.fetch()));
+  app.post('/api/git/sync', wrap(() => repo.sync()));
+  app.post('/api/git/publish', wrap((req) => repo.publish(req.body?.remote)));
+  app.post('/api/git/clone', wrap((req) => cloneRepo(req.body ?? {})));
 
   // ------------------------------------------------------------------ comments
   app.post(

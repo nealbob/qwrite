@@ -21,6 +21,9 @@ import {
   type AttributeRequest,
   type AuthorInfo,
   type Version,
+  type AuthorKind,
+  type HistoryMode,
+  isSelf,
   OUTSIDE_EDIT_AUTHOR,
 } from '@qwrite/core';
 import { handleOf, type DocService, type WriteSource } from './doc.js';
@@ -127,7 +130,7 @@ export class ReviewService {
   readonly attribution: AttributionStore;
 
   constructor(private doc: DocService) {
-    this.settings = new SettingsService(doc.dir, doc.name);
+    this.settings = doc.settings;
     this.attribution = new AttributionStore(doc.dir);
     doc.onWrite = (w) => this.afterWrite(w);
     doc.outsideAuthor = () => this.outsideAuthor();
@@ -155,10 +158,38 @@ export class ReviewService {
   }
 
   async patchSettings(p: Partial<QwriteSettings>): Promise<QwriteSettings> {
-    const s = await this.settings.patch(p);
+    const want = p && typeof p === 'object' ? (p as Partial<QwriteSettings>).historyMode : undefined;
+    if (want !== undefined && want !== 'side' && want !== 'direct') throw new HttpError(400, '`historyMode` must be "side" or "direct"');
+    let s: QwriteSettings;
+    if (want && want !== this.doc.git.mode) {
+      s = await this.switchMode(want, p);
+      this.doc.emit({ type: 'repo-changed' });
+    } else s = await this.settings.patch(p);
     this.doc.emit({ type: 'settings-changed' });
     this.doc.emit({ type: 'changes-updated' });
     return s;
+  }
+
+  /**
+   * Switch where versions are recorded. To side history: the pending chain moves to the work ref
+   * (nothing pending is lost). To direct: only with nothing pending, since the per-version history
+   * lives in the side history and is not copied onto the branch.
+   */
+  private switchMode(mode: HistoryMode, p: Partial<QwriteSettings>): Promise<QwriteSettings> {
+    return this.lock.run(() =>
+      this.doc.locked(async () => {
+        if (mode === 'direct') {
+          const c = await this.computeHeld();
+          if (c.set.changes.length)
+            throw new HttpError(409, `Accept or reject the ${c.set.changes.length} pending change(s) first: switching to direct history starts from the reviewed text.`);
+        }
+        const s = await this.settings.patch(p);
+        const migrated = await this.doc.git.setMode(mode);
+        if (migrated) await this.attribution.remap(migrated);
+        await this.doc.adoptTipHeld();
+        return s;
+      }),
+    );
   }
 
   /**
@@ -252,15 +283,21 @@ export class ReviewService {
    * order of first appearance; slots are persisted so they never shuffle. The neutral "Outside edit"
    * has its own colour, outside the palette.
    */
+  /** Kind of every non-self author seen in this session (authors kept from earlier keep their kind). */
+  private kinds = new Map<string, AuthorKind>();
+
   private async authorsFor(versions: Version[], text: string): Promise<AuthorInfo[]> {
     const human = this.doc.git.human.name;
     const humanHandle = handleOf(human);
     const seen: string[] = [];
     let outside = false;
     for (const v of versions.slice(1)) {
-      if (v.authorKind !== 'ai') continue;
+      if (isSelf(v)) continue;
       if (v.author === OUTSIDE_EDIT_AUTHOR) outside = true;
-      else if (!seen.includes(v.author)) seen.push(v.author);
+      else {
+        if (!seen.includes(v.author)) seen.push(v.author);
+        this.kinds.set(v.author, v.authorKind);
+      }
     }
     const prior = (await this.settings.get()).authorColors;
     const handles = new Set([...seen, ...Object.keys(prior)].map(handleOf));
@@ -272,10 +309,11 @@ export class ReviewService {
         seen.push(h);
       }
     const { colors } = await this.settings.ensureColors(seen);
-    const out: AuthorInfo[] = [{ name: human, kind: 'human', handle: humanHandle, color: 'human' }];
-    if (outside) out.push({ name: OUTSIDE_EDIT_AUTHOR, kind: 'ai', handle: handleOf(OUTSIDE_EDIT_AUTHOR), color: 'outside' });
+    const out: AuthorInfo[] = [{ name: human, kind: 'human', self: true, handle: humanHandle, color: 'human', email: this.doc.git.human.email }];
+    if (outside) out.push({ name: OUTSIDE_EDIT_AUTHOR, kind: 'ai', self: false, handle: handleOf(OUTSIDE_EDIT_AUTHOR), color: 'outside' });
     for (const [name, slot] of Object.entries(colors).sort((a, b) => a[1] - b[1]))
-      if (name !== human && name !== OUTSIDE_EDIT_AUTHOR) out.push({ name, kind: 'ai', handle: handleOf(name), color: `c${slot}` });
+      if (name !== human && name !== OUTSIDE_EDIT_AUTHOR)
+        out.push({ name, kind: this.kinds.get(name) ?? 'ai', self: false, handle: handleOf(name), color: `c${slot}` });
     return out;
   }
 
@@ -342,7 +380,7 @@ export class ReviewService {
     if (c.set.changes.length === 0) {
       const git = this.doc.git;
       await git.exclusive(async () => {
-        const head = await git.headSha();
+        const head = await git.tipSha();
         if (c.baselineHead !== head || c.fellBack) await git.writeBaseline(c.set.baseText, head);
       });
     }
@@ -417,7 +455,7 @@ export class ReviewService {
   private async setBaseline(c: Computed, text: string): Promise<void> {
     const git = this.doc.git;
     await git.exclusive(async () => {
-      await git.writeBaseline(text, c.fellBack ? await git.headSha() : c.baselineHead);
+      await git.writeBaseline(text, c.fellBack ? await git.tipSha() : c.baselineHead);
     });
   }
 
@@ -447,7 +485,7 @@ export class ReviewService {
         const c = await this.computeHeld();
         const git = this.doc.git;
         await git.exclusive(async () => {
-          await git.writeBaseline(c.inner.curText, await git.headSha());
+          await git.writeBaseline(c.inner.curText, await git.tipSha());
         });
         await this.log('accept', c.set.changes);
         this.doc.emit({ type: 'changes-updated' });

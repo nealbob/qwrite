@@ -237,11 +237,61 @@ read-only preview keeps the whole-node "modified" decoration.
 ## Git model
 
 - The document must be inside a git repository; if it is not, the server runs
-  `git init` in its folder on first open.
-- **Authors.** The human is `git config user.name/email`; a commit is
-  `authorKind: 'human'` only when it carries that identity, every other author
-  is `'ai'` (tracked, never folded). Non-human authors are named, never a
-  generic "AI": an MCP edit is committed as `<Name> <slug@qwrite.local>`
+  `git init` in its folder on first open. All git commands run from the
+  repository root (`GitService.repoRoot`), so pathspecs are repo-relative.
+- **History modes** (`QwriteSettings.historyMode`, per document). Everything
+  below works on *the tip*: the work ref in side mode, HEAD in direct mode.
+  - **`side` (default).** Every version of the document is a commit on the
+    private ref `refs/qwrite/work/<slug>/<branch>`, built with plumbing
+    (`hash-object`, `mktree`, `commit-tree`, `update-ref` with the old value as
+    a compare-and-swap). qwrite never moves HEAD, never touches the index and
+    never commits on the checked-out branch by itself; the working file is
+    simply modified, so the document is an ordinary uncommitted change until
+    the user commits it. `<slug>` is `slugify(repo-relative path)`; `<branch>`
+    is the checked-out branch with `%` → `%25` and `/` → `%2F` (one ref
+    component, so `feature` and `feature/x` never collide), `_detached` for
+    a detached HEAD. The baseline is `refs/qwrite/base/<slug>/<branch>`.
+    **Tree:** each work commit's tree holds only the document (at its
+    repo-relative path), like the baseline, not HEAD's tree with the
+    document replaced: work commits have only work commits as parents, so
+    pushing review state (below) can never upload unpushed project files or
+    branch history, the refs stay small, and `readAt(sha)` is the same
+    `sha:path` lookup as for branch commits.
+  - **`direct`.** The previous behaviour: every version is a commit of the
+    document (`git commit --only -- <doc>`, `--no-verify`, unsigned) on the
+    checked-out branch; baseline `refs/qwrite/reviewed/<slug>`.
+- **Per-branch side history.** On every locked operation the server reads the
+  git dir's `HEAD` file (no process) and compares the branch key with the one
+  in use (`GitService.followBranch`). A branch seen for the first time starts
+  fresh: a root work commit (`Qwrite-Start: true`) with the file's text and a
+  baseline at it, nothing pending (no wall of redlines after a checkout). A
+  branch seen before: the file is compared with that branch's tip and any
+  difference is recorded by the outside-edit rules.
+- **Migration.** A document whose history mode is not stored defaults to
+  side. If it still has a direct-mode baseline `refs/qwrite/reviewed/<slug>`
+  whose `Qwrite-Head` is an ancestor of HEAD, the pending chain (that
+  baseline, each branch commit of the document since, the file on disk) is
+  replayed onto a new work ref with the same author, date, message and
+  trailers (plus `Qwrite-Migrated-From: <sha>`), the side baseline is cut at
+  the replay's root, attribution overrides are copied to the new shas, and the
+  old ref is moved to `refs/qwrite/migrated/<slug>`. Nothing pending is lost;
+  the branch history is left as it was. Switching to direct at runtime
+  (PATCH `historyMode`) requires nothing pending (409 otherwise): the document
+  is committed to the branch and the direct baseline cut there.
+- **Authors.** The human is `git config user.name/email`. A commit is classed
+  by `GitService.classifier`: the user's own identity (email, or name for a
+  non-qwrite email) → `authorKind: 'human', self: true`; else a per-identity
+  override in `QwriteSettings.authorKinds` (key: lower-case email, or name);
+  else the `Qwrite-Author-Kind: ai` trailer that qwrite puts on every commit
+  it makes for an AI / MCP client / unknown outside edit; else qwrite's AI
+  email domain `@qwrite.local` (older commits); else a **human collaborator**:
+  `authorKind: 'human', self: false`. `Version`, `Change`, `AuthorRange` and
+  `AuthorInfo` carry `self`; tracking, folding ("Track my changes" off folds
+  only the user's edits), `absorbHuman`, the "Mine" filter and the counts use
+  `self` (`isSelf()` in core falls back to `authorKind === 'human'` when
+  `self` is absent). Collaborators get palette colours like AI authors and
+  are always tracked. Non-human authors are named, never a
+  generic "AI": an MCP edit is recorded as `<Name> <slug@qwrite.local>`
   where the name is, in order, the tool call's `author` argument, the
   request's `X-Qwrite-Author` header (URI-encoded) or `?author=` on the
   `/mcp` URL, the display name of the MCP client (`clientDisplayName` in
@@ -254,17 +304,25 @@ read-only preview keeps the whole-node "modified" decoration.
   restarted app still knows connected clients); clients send the id back on
   every request. `qwrite mcp [--author X]` (stdio) sets `X-Qwrite-Author` on
   every forwarded request: `--author`, else its own client's clientInfo name.
-- **Auto-commit.** Each editor save commits the document (that path only) as
-  the human. Consecutive autosave commits by the same author are squashed
-  (amend) when HEAD carries the trailer `Qwrite-Autosave: true`, is not on
-  any remote branch and has no author override. MCP `propose_edit` commits as
-  the MCP author with the rationale as the commit message. AI commits are
-  never squashed together, so each keeps its rationale.
+  MCP has no commit or push tool: committing to the branch is the human's.
+- **Recording versions.** Each editor save is a version by the human.
+  Consecutive autosaves by the same author are squashed (the tip is replaced
+  by a commit with the tip's parent) when the tip carries
+  `Qwrite-Autosave: true`, is not the baseline's `Qwrite-Head`, has no author
+  override, and, in side mode, has not been pushed as review state (it is
+  not contained in a `refs/qwrite-remote/<remote>/work/...` copy); in direct
+  mode, is not on any remote branch. MCP `propose_edit` records a version by
+  the MCP author with the rationale as message. AI versions are never
+  squashed together, so each keeps its rationale.
 - **Outside edits** (the file watcher, or any locked operation, sees content
-  the server did not write). A file write carries no identity. If HEAD
-  already holds exactly that text (someone ran `git commit`), nothing is
-  committed and the chain uses that commit's author. Otherwise it is
-  committed with message `External edit` as the document's
+  the server did not write; in side mode also at open, when the file differs
+  from the tip because it was edited while qwrite was closed). A file write
+  carries no identity. If HEAD already holds exactly that text (someone ran
+  `git commit`, or checked out / reset to another version), that commit's
+  author made it: direct mode uses the commit itself; side mode records a
+  version with that commit's author, date and message and the trailer
+  `Qwrite-Branch-Commit: <sha>`. Otherwise it is recorded with message
+  `External edit` as the document's
   `outsideEditAuthor` setting says: `ask` (default) → the neutral
   `Outside edit <outside-edit@qwrite.local>` (`OUTSIDE_EDIT_AUTHOR`, tracked
   like an AI change, own neutral colour) plus a `{type:'outside-edit', sha}`
@@ -272,6 +330,14 @@ read-only preview keeps the whole-node "modified" decoration.
   the human's own edits when "Track my changes" is off); any other text → an
   AI author of that name. A user's own `git commit` seen this way is the
   human's and follows the same fold rule.
+- **Rewritten history** (rebase, amend, reset in direct mode; a replaced work
+  ref): when the baseline's `Qwrite-Head` is not an ancestor of the tip, the
+  chain is rebuilt from the newest commit in the tip's history (60 commits of
+  the document) whose text is the baseline text, else from the merge base of
+  the old head and the tip, keeping every commit's author; the baseline is
+  repaired on the next accept/tidy. Only when neither exists does it fall back
+  to `[baseline, current]`, crediting the current text to the branch commit
+  that holds it (else the user).
 - **Re-attribution** never rewrites history: overrides
   `{ "<sha>": { author, authorKind } }` live in `.qwrite/attribution.json`
   beside the document and are applied in `versionChain`. `Change.shas` lists
@@ -287,19 +353,24 @@ read-only preview keeps the whole-node "modified" decoration.
   'human'`), `Outside edit` (`'outside'`) when present, and every other author
   of the version chain or of comments (a comment handle matching no known
   name is its own author) with a slot `c0`, `c1`, … assigned by first
-  appearance and persisted per document as `authorColors` in
-  `.qwrite/settings.json` (read-only through the API), so colours never
-  shuffle. The web palette (`.qw-col-cN`, six colour-blind-safe colours,
+  appearance and persisted per document as `authorColors` (read-only through
+  the API), so colours never shuffle. They are stored on this machine in
+  `<git dir>/qwrite/<slug>.local.json`, not in the committed
+  `.qwrite/settings.json` (a new author must not make the document
+  "uncommitted", and two clones must not conflict over slots); values an older
+  version wrote into settings.json are still read. The web palette (`.qw-col-cN`, six colour-blind-safe colours,
   wrapping) is used for redlines, change cards, author chips, comment
   authors, the authorship legend and the status bar; logic (tracking,
-  folding, "Mine") keeps using `authorKind`.
-- **Baseline.** `refs/qwrite/reviewed/<slug-of-doc-path>` points to a
-  *synthetic* commit, built with git plumbing, whose tree holds only the
-  document at its last reviewed state, with trailer `Qwrite-Head: <sha>`
-  naming the branch commit it was cut from. Created at first open (baseline =
-  current content: nothing pending).
-- **Pending changes** = `computeChanges([baseline, ...each commit of the file
-  after Qwrite-Head, working tree])`.
+  folding, "Mine") uses `self`. Human collaborators get palette slots too.
+- **Baseline.** `refs/qwrite/base/<slug>/<branch>` (side) or
+  `refs/qwrite/reviewed/<slug>` (direct) points to a *synthetic* commit, built
+  with git plumbing (author `Qwrite`), whose tree holds only the document at
+  its last reviewed state, with trailer `Qwrite-Head: <sha>` naming the tip
+  commit (work-ref commit, or branch commit) it was cut from. Created at first
+  open (baseline = current content: nothing pending).
+- **Pending changes** = `computeChanges([baseline, ...each version of the file
+  after Qwrite-Head up to the tip, working tree])`. The texts are read with one
+  `git cat-file --batch`.
 - **Comments are not changes.** `computeChanges` runs on comment-stripped text
   (anchor kept, all CriticMarkup removed) for every version, and the baseline
   is stored stripped (old baselines are stripped on read). Offsets are then
@@ -318,10 +389,10 @@ read-only preview keeps the whole-node "modified" decoration.
   `{ "documents": { "<file>": { "trackHuman": … } } }`; `GET/PATCH
   /api/settings`, broadcast `settings-changed`). When off, every human write
   from the editor (blocks, source text, front matter, comment actions) is still
-  committed as above, and then folded into the baseline (`foldEdit(baseline,
+  recorded as above, and then folded into the baseline (`foldEdit(baseline,
   prev, next)`, a token-level three-way merge of the edit prev → next onto the
   stripped baseline, under the git lock; `Qwrite-Head` is unchanged, or moved to
-  HEAD's parent when nothing is left pending so autosaves keep squashing). Where
+  the tip's parent when nothing is left pending so autosaves keep squashing). Where
   the edit touches text that is itself pending (an AI change), the baseline
   keeps that region, so it stays pending: the human's edit becomes part of that
   change, and `computeChanges(…, { absorbHuman: true })` credits the human's
@@ -349,7 +420,7 @@ read-only preview keeps the whole-node "modified" decoration.
   synthetic baseline commit (parent = old baseline). The working file does not
   change.
 - **Reject** a change: new current text = `rejectChange(...)`; write the file,
-  commit as the human with message `Reject: <summary>`, and append a record to
+  record a version as the human with message `Reject: <summary>`, and append a record to
   `.qwrite/review-log.jsonl` (beside the document) with the change, its
   author, rationale and timestamp. Accepts are logged too (`action: accept`).
 - **Export to Word with tracked changes.** Pending changes become Pandoc
@@ -363,6 +434,79 @@ read-only preview keeps the whole-node "modified" decoration.
   reference unnumbered headings); the returned `log` says so. Temp files are
   always removed. The bibliography files are watched; outside edits broadcast
   `bib-changed`.
+
+## Repository: commit, sync, clone (`server/src/repo.ts`)
+
+- **Status** (`GET /api/git/status`, `RepoStatus`): branch, upstream, remote(s),
+  ahead/behind against the upstream *as of the last fetch* (no network), the
+  document `committed` / `uncommitted` / `untracked` relative to HEAD, the files
+  "Commit to branch" would include, any merge/rebase in progress, history mode.
+  The web app re-reads it on `repo-changed`, `doc-switched`, `settings-changed`
+  and (debounced) `doc-changed`.
+- **Commit to branch** (`POST /api/git/commit {message}`; `GET
+  /api/git/commit-draft` suggests a message from the rationales of the
+  work-ref versions since the one that equals HEAD's text). One normal commit
+  on the checked-out branch: a temporary index (`GIT_INDEX_FILE` in the git
+  dir) is filled with `read-tree HEAD` plus exactly the candidate files that
+  differ from HEAD (`hash-object -w --path`, so the repo's filters apply; mode
+  kept from HEAD), then plain `git commit -F -` runs with the user's identity,
+  hooks and signing configuration (no `--no-verify`, no gpgsign override). On
+  success the real index entries of those paths are reset to the new commit
+  (`git reset -q -- <paths>`); other staged or modified files are never
+  included or changed. Hook / signing / identity failures are 422 with git's
+  output. Candidates: the document; with `companionFiles: 'commit'` (default)
+  `.qwrite/review-log.jsonl` and `.qwrite/settings.json`, plus
+  `.qwrite/attribution.json` only when its sha keys mean something elsewhere
+  (`syncReviewState` on, or direct mode); the document's bibliography files
+  inside the repository. Review state is untouched. With `companionFiles:
+  'ignore'` a `/<dir>/.qwrite/` line (after a `# qwrite:` marker) is added to
+  `.git/info/exclude` (`rev-parse --git-path`), and removed again for
+  'commit'; `.gitignore` is never edited. The review log is append-only, so
+  `.git/info/attributes` gets `/<dir>/.qwrite/review-log.jsonl merge=union`
+  (local to the clone): logs appended on two machines merge without a
+  conflict.
+- **Sync** (`POST /api/git/sync`, `SyncResult`; failures are `ok: false` with a
+  `code` and a plain sentence, HTTP 200). Refuses, changing nothing, when a
+  merge/rebase is in progress, there is no remote, HEAD is detached, the
+  document or a candidate file is uncommitted (`uncommitted`: the web app
+  opens the Commit dialog first; cancelling it cancels the sync) or the branch
+  has no upstream (`no-upstream`: `POST /api/git/publish {remote?}` pushes with
+  `-u`). Then `git fetch <remote>`; when both sides have commits, `git
+  merge-tree --write-tree HEAD @{u}` decides beforehand whether the merge would
+  conflict (`conflict`, nothing touched); then, under the document lock (local
+  I/O only), `git merge --ff-only @{u}` or `git merge --no-edit @{u}` (never a
+  rebase). A merge git refuses because of other local changes is `dirty`; a
+  merge that stops with conflicts anyway is `git merge --abort`ed. The
+  incoming commits that touch the document (`--no-merges`, oldest first) are
+  replayed onto the work ref, each as its own version by its author (its
+  change, parent text → its text, applied to the newest version with
+  `merge3`), with `Qwrite-Branch-Commit`; any remainder (a merge resolution) is
+  recorded by the outside-edit rules. Finally `git push <remote>
+  HEAD:<branch.X.merge>` when ahead (`rejected` if the remote moved).
+- **Network safety.** Every network command runs with `GIT_TERMINAL_PROMPT=0`,
+  `GCM_INTERACTIVE=never`, `GIT_SSH_COMMAND='ssh -o BatchMode=yes'` unless the
+  user configured ssh themselves, and a timeout (2 min; clone 10 min). Output
+  is classified as `auth` ("git needs you to sign in — run `git push` once in
+  a terminal"), `timeout`, `network` or `git`. qwrite never asks for or stores
+  credentials. Network I/O never holds the document lock; repository
+  operations are serialised by their own mutex. Background fetch
+  (`backgroundFetch`, default off) runs `git fetch` every 5 minutes (timer
+  unref'd, cleared on close).
+- **Review state sync** (`syncReviewState`, default off). Sync also fetches
+  `+refs/qwrite/work/<slug>/*` and `+refs/qwrite/base/<slug>/*` (direct mode:
+  `refs/qwrite/reviewed/*`) into `refs/qwrite-remote/<remote>/...` and, before
+  merging the branch, takes the remote's ref where it is a descendant of the
+  local one (or the local side history holds only its start); where they have
+  diverged the local one is kept and a warning returned. Afterwards local refs
+  that are descendants of the remote copy are pushed with explicit refspecs
+  (`<sha>:refs/qwrite/...`, never forced) and the tracking copies updated, so
+  those versions are never squashed again.
+- **Clone** (`POST /api/git/clone {url, parent, name?}`, no document needed):
+  `https://`, `ssh://`, `user@host:path`, `file://` or an existing absolute
+  folder; no option-like or `::` transport URLs, no plain http. Refuses an
+  existing non-empty target (409). The web app then opens the file dialog in
+  the clone (open, or "New document here…").
+
 
 ## HTTP API (server, port 4777)
 
@@ -380,7 +524,16 @@ All JSON. Types in `@qwrite/core`.
 | `POST /api/changes/:id/attribute` | `AttributeRequest` (`author`, `authorKind`, `change`/`baseline` hint) | `ChangesResponse` |
 | `POST /api/attribute` | `AttributeRequest` with `shas` (and `always?`) | `ChangesResponse` |
 | `GET /api/settings` | | `QwriteSettings` |
-| `PATCH /api/settings` | `Partial<QwriteSettings>` | `QwriteSettings` |
+| `PATCH /api/settings` | `Partial<QwriteSettings>` | `QwriteSettings` (`historyMode` switches the history, 409 to direct with changes pending; `authorKinds` merges, `null` removes an entry) |
+| `GET/PATCH /api/git/settings` | as `/api/settings` | the same settings (repository settings dialog) |
+| `GET /api/git/status` | | `RepoStatus` |
+| `GET /api/git/identities` | | `GitIdentity[]` (who edited the document, classification, override) |
+| `GET /api/git/commit-draft` | | `CommitDraft` |
+| `POST /api/git/commit` | `{ message }` | `CommitResult` (409 nothing to commit / operation in progress, 422 hook or signing refused) |
+| `POST /api/git/fetch` | | `{ status, error?, code? }` |
+| `POST /api/git/sync` | | `SyncResult` |
+| `POST /api/git/publish` | `{ remote? }` | `SyncResult` |
+| `POST /api/git/clone` | `CloneRequest` | `{ path }` (400 bad URL/folder, 409 target not empty, 401/502 git failed) |
 | `POST /api/changes/accept-all` | | `ChangesResponse` |
 | `POST /api/changes/reject-all` | | `{ doc, changes }` |
 | `POST /api/comments` | `{ anchorText, occurrence?, body, to? }` | `SaveResponse` |
@@ -405,7 +558,7 @@ All JSON. Types in `@qwrite/core`.
 | `POST /api/fs/close` | | `{ ok }`; no document open afterwards |
 | `GET /files/*` | | Static files from the document's folder (images) |
 | `GET /exports/*` | | Rendered export files |
-| `WS /ws` | | `ServerEvent` messages (`doc-changed`, `changes-updated`, `bib-changed`, `settings-changed`, `outside-edit`, `doc-switched`) |
+| `WS /ws` | | `ServerEvent` messages (`doc-changed`, `changes-updated`, `bib-changed`, `settings-changed`, `outside-edit`, `doc-switched`, `repo-changed`) |
 | `POST/GET/DELETE /mcp` | | MCP Streamable HTTP endpoint (`?author=` / `X-Qwrite-Author` name the author) |
 
 Comment endpoints called from the editor act as the human author; the same
@@ -414,7 +567,7 @@ operations through MCP act as the MCP author.
 ## Active document, no-file start
 
 The server holds at most one document at a time. All per-document services
-(`DocService`, `ReviewService`, `BibService`, `ExportService`, and any
+(`DocService`, `ReviewService`, `BibService`, `ExportService`, `RepoService`, and any
 per-document settings) are built by one function of the path, `openServices`
 in `app.ts`, and torn down by `closeServices`; routes and MCP tools reach them
 through `ctx` getters / `lazy()` stand-ins, so they always use the current
@@ -433,8 +586,11 @@ creates `.qmd` / `.md` files; the Host/Origin checks apply as everywhere.
   Visual/Source toggle never moves); each acts on the ProseMirror document or,
   in source mode, on the markdown through the pure commands in
   `web/src/source/commands.ts` (CodeMirror transactions). The File menu (New,
-  Open, Open recent, Save, Save a copy as, Export, Show in folder, Close)
-  uses the in-app dialog in `web/src/files/`.
+  Open, Open recent, Save, Save a copy as, Export, Commit to branch, Sync,
+  Repository settings, Clone repository, Show in folder, Close) uses the
+  in-app dialogs in `web/src/files/` and `web/src/git/`. Right of the toolbar:
+  the branch + Committed/Uncommitted chip (opens Commit) and the Sync button
+  with its ↑/↓ badge (`git/logic.ts`, pure, tested).
 - **Source mode** uses `@codemirror/lang-markdown` with `@codemirror/language-data`
   for fenced code (Quarto `{r}`, `{python, echo=FALSE}` info strings are mapped to
   the language), `@codemirror/lang-yaml` for front matter, a regex

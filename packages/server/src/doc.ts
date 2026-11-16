@@ -28,7 +28,8 @@ import {
   type ServerEvent,
   type SourceBlock,
 } from '@qwrite/core';
-import { GitService, OUTSIDE_IDENTITY, aiIdentity, type Identity } from './git.js';
+import { GitService, OUTSIDE_IDENTITY, aiIdentity, stripTrailers, trailerKind, type Identity } from './git.js';
+import { AttributionStore, SettingsService } from './settings.js';
 import { PandocService } from './pandoc.js';
 import { CellRenderer, TableWriter, findTableRegions, matchSeq, splitTableSource, type Region } from './tables.js';
 import { astEquivalent, canonJson, mapTables, tablesIn, unwrapComments } from './verify.js';
@@ -208,6 +209,8 @@ export class DocService {
   readonly name: string;
   readonly git: GitService;
   readonly pandoc: PandocService;
+  /** Per-document settings (`.qwrite/settings.json`), shared with the review and repository services. */
+  readonly settings: SettingsService;
   readonly events = new EventEmitter();
   private io = new Mutex();
   private eol: 'lf' | 'crlf' = 'lf';
@@ -228,6 +231,8 @@ export class DocService {
     this.name = path.basename(this.docPath);
     this.pandoc = pandoc;
     this.git = git ?? new GitService(this.docPath);
+    this.settings = new SettingsService(this.dir, this.name);
+    this.git.kindOverrides = async () => (await this.settings.get()).authorKinds;
   }
 
   /** Create the file if missing, prepare git, read the document. */
@@ -241,8 +246,18 @@ export class DocService {
       await fs.writeFile(abs, `---\ntitle: ${JSON.stringify(title)}\n---\n\n`, 'utf8');
     }
     const svc = new DocService(abs);
-    await svc.git.init();
+    svc.git.mode = (await svc.settings.get()).historyMode;
+    const { migrated } = await svc.git.init();
+    svc.settings.localFile = path.join(svc.git.gitDir, 'qwrite', `${svc.git.slug}.local.json`);
+    // Re-attributions of migrated commits follow them to their new shas.
+    if (migrated && Object.keys(migrated).length) await new AttributionStore(svc.dir).remap(migrated);
     await svc.readDisk();
+    // Side history: the file on disk is the truth. When it differs from the newest recorded version
+    // (edited while qwrite was closed), the first locked operation records it as an outside edit.
+    if (svc.git.mode === 'side') {
+      const tip = await svc.git.tipText();
+      if (tip !== null) svc.known = tip;
+    }
     if (opts.watch !== false) svc.startWatching();
     return svc;
   }
@@ -305,7 +320,25 @@ export class DocService {
     }
     const disk = normalizeEol(raw);
     this.eol = detectEol(raw);
-    if (disk === this.known) return false;
+    // Side history follows the checked-out branch: each branch has its own versions and baseline.
+    const branch = await this.git.followBranch(disk);
+    if (branch === 'fresh') {
+      // A branch seen for the first time: its history starts here, nothing pending.
+      this.known = disk;
+      this.emit({ type: 'doc-changed', version: hashText(disk), source: 'external' });
+      this.emit({ type: 'changes-updated' });
+      this.emit({ type: 'repo-changed' });
+      return true;
+    }
+    if (branch === 'switched') this.known = (await this.git.tipText()) ?? this.known;
+    if (disk === this.known) {
+      if (branch === 'switched') {
+        this.emit({ type: 'doc-changed', version: hashText(disk), source: 'external' });
+        this.emit({ type: 'changes-updated' });
+        this.emit({ type: 'repo-changed' });
+      }
+      return branch === 'switched';
+    }
     const prev = this.known;
     this.known = disk;
     const head = await this.git.headSha();
@@ -318,20 +351,47 @@ export class DocService {
         /* settings unreadable: neutral author */
       }
     }
-    const sha = committed ? null : await this.git.commitDoc({ author: who.author, message: 'External edit' });
+    let sha: string | null = null;
     // An outside edit credited to the human (setting 'me', or the user's own git commit) follows
     // "Track my changes" like the human's own edits.
-    let human = !committed && who.author.email === this.git.human.email;
+    let human: boolean;
     if (committed) {
-      const a = await this.git.commitAuthor(head!);
-      human = this.git.kindOf(a.name, a.email) === 'human';
+      // Someone committed this text to the branch (the user, a collaborator, an agent using git):
+      // that commit's author made it. Direct mode: it already is the tip. Side mode: record a version
+      // that mirrors it.
+      const [name, email, date, body] = (await this.git.git(['log', '-1', '--format=%an%x1f%ae%x1f%aI%x1f%B', head!])).split('\x1f');
+      human = (await this.git.classifier())(name, email, body).self;
+      if (this.git.mode === 'side') {
+        sha = await this.git.commitDoc(
+          { author: { name, email }, message: stripTrailers(body ?? '') || 'Commit', kind: trailerKind(body ?? '') ?? undefined, date, branchCommit: head! },
+          disk,
+        );
+      }
+    } else {
+      sha = await this.git.commitDoc({ author: who.author, message: 'External edit' }, disk);
+      human = who.author.email === this.git.human.email;
     }
     if (human && this.onWrite) await this.onWrite({ prev, next: disk, author: this.git.human, source: 'external' });
     const version = hashText(disk);
     this.emit({ type: 'doc-changed', version, source: 'external' });
     this.emit({ type: 'changes-updated' });
-    if (sha && who.ask) this.emit({ type: 'outside-edit', sha, author: who.author.name, version });
+    if (branch === 'switched') this.emit({ type: 'repo-changed' });
+    if (!committed && sha && who.ask) this.emit({ type: 'outside-edit', sha, author: who.author.name, version });
     return true;
+  }
+
+  /**
+   * The newest recorded version changed underneath (side history replaced, e.g. by a review-state
+   * sync): compare the file with it again and record any difference. Caller holds locked().
+   */
+  async adoptTipHeld(): Promise<void> {
+    if (this.git.mode === 'side') this.known = (await this.git.tipText()) ?? this.known;
+    await this.sync();
+  }
+
+  /** The file was changed by qwrite itself outside the normal write path (a merge); caller holds locked() and has recorded it. */
+  setKnownHeld(text: string): void {
+    this.known = text;
   }
 
   private async write(text: string, commit: { author: Identity; message: string; autosave?: boolean }, source: WriteSource) {

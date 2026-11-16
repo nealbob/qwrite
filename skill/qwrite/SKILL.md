@@ -20,8 +20,15 @@ app; you edit through the MCP tools or by editing the file directly.
   touch. Preserve the author's markdown style (setext headings, `*` or `+`
   bullets, `_emphasis_`, hard-wrapped lines, two spaces after full stops,
   straight quotes, `--` and `---`).
-- **One logical change per edit.** Each edit becomes a git commit whose
-  message is your rationale, which the human reads next to the redline.
+- **One logical change per edit.** Each edit is recorded as a version in
+  qwrite's own git history, with your rationale as its message, which the
+  human reads next to the redline.
+- **Never commit, push or pull.** qwrite records versions on private refs
+  (`refs/qwrite/*`) and does not touch the user's branch; committing the
+  document to the branch (File > Commit to branch) and syncing with a remote
+  are the human's decisions. There is no MCP tool for either, on purpose. Do
+  not run `git commit`, `git push`, `git pull`, `git rebase` or `git reset`
+  in the document's repository unless the human explicitly asks you to.
 - **Do not execute or alter code chunks** (```` ```{r} ````, ```` ```{python} ````,
   `#|` options) unless asked. Never run the document's code.
 
@@ -32,7 +39,7 @@ app; you edit through the MCP tools or by editing the file directly.
 | `get_document` | Read the current .qmd text and metadata. |
 | `get_selection` | Read the text the human has selected in the editor. |
 | `list_comments` | List comment threads; filter with `to: "ai"` for those addressed to you. |
-| `propose_edit` | Replace text in the document and commit it as the AI, with a rationale. |
+| `propose_edit` | Replace text in the document; recorded as your tracked change, with a rationale. |
 | `add_comment` | Add a comment thread on an anchor text (or address one to the human). |
 | `reply_comment` | Append a reply to an existing thread. |
 | `resolve_comment` | Remove a thread, keeping its anchor text (the human normally does this). |
@@ -142,14 +149,18 @@ anchor, via direct editing) only when nothing in the text can be anchored.
 
 - Edit the file in place with your normal edit tools; keep the diff to the
   lines you meant to change.
-- **Commit nothing yourself.** The app watches the file and auto-commits
-  outside edits, with message `External edit`. A file write carries no
+- **Commit nothing yourself.** The app watches the file and records outside
+  edits in its own history, with message `External edit`. A file write carries no
   identity, so these show as **"Outside edit"**, not under your name: the app
   asks the human who made the change, unless they have set the document's
   outside-edit author (to you, to themselves, or to another name). Prefer
   `propose_edit`, so your edits carry your name and your rationale.
-- Never touch `refs/qwrite/*` (review baseline refs) or the `.qwrite/`
-  folder (review log). Do not run git commands that rewrite history or move
-  refs in the document's repository.
+- If you do commit the document with git (only when asked), the commit is
+  credited to its git identity, which qwrite shows as a person, not as an
+  AI, unless the human marks that identity as AI in Repository settings.
+- Never touch `refs/qwrite/*` (qwrite's version history and review
+  baselines) or the `.qwrite/` folder (review log, settings, attribution).
+  Do not run git commands that rewrite history or move refs in the
+  document's repository.
 - Re-read the file before editing; the human may have saved since you last
   looked. Keep your edits small so concurrent changes merge cleanly.

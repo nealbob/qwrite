@@ -3,10 +3,11 @@
  * client, "Outside edit", other people committing to the repo) gets a stable
  * colour slot from the server (ChangesResponse.authors, persisted per
  * document), drawn from a small colour-blind-safe palette that wraps. Logic
- * (tracking, folding, "Mine") keeps using authorKind; colour uses the name.
+ * (tracking, folding, "Mine") uses self (the user's own edits; other people
+ * committing to the repo are kind 'human' but not self); colour uses the name.
  * Pure: unit-tested.
  */
-import { OUTSIDE_EDIT_AUTHOR, type AuthorInfo, type AuthorKind, type Change } from '@qwrite/core/types';
+import { OUTSIDE_EDIT_AUTHOR, isSelf, type AuthorInfo, type AuthorKind, type Change } from '@qwrite/core/types';
 import { handleOf, isAiHandle } from './comments';
 
 /** Number of colours in the non-human palette (`.qw-col-c0` … in styles.css). */
@@ -19,10 +20,11 @@ export function byFilter(name: string): AuthorFilter {
   return `by:${name}`;
 }
 
-export function matchesFilter(c: Pick<Change, 'author' | 'authorKind'>, f: AuthorFilter): boolean {
+export function matchesFilter(c: Pick<Change, 'author' | 'authorKind' | 'self'>, f: AuthorFilter): boolean {
   if (f === 'all') return true;
-  if (f === 'human' || f === 'ai') return c.authorKind === f;
-  return c.authorKind !== 'human' && c.author === f.slice(3);
+  if (f === 'human') return isSelf(c);
+  if (f === 'ai') return !isSelf(c);
+  return !isSelf(c) && c.author === f.slice(3);
 }
 
 function slot(color: string | undefined, name: string): string {
@@ -49,7 +51,7 @@ export class AuthorBook {
 
   /** CSS classes for an author: `qw-by-human`, or `qw-by-ai qw-col-cN` / `qw-col-outside`. */
   cls(name: string, kind: AuthorKind): string {
-    if (kind === 'human') return 'qw-by-human';
+    if (this.isMe(name, kind)) return 'qw-by-human';
     return `qw-by-ai qw-col-${slot(this.byName.get(name)?.color, name)}`;
   }
 
@@ -59,8 +61,18 @@ export class AuthorBook {
     if (!handle || handle === 'unknown') return { name: handle || 'unknown', human: false, cls: 'qw-by-ai qw-col-c0' };
     if (this.user && handle === handleOf(this.user)) return { name: this.user, human: true, cls: 'qw-by-human' };
     const a = this.byHandle.get(handle);
-    if (a) return { name: a.name, human: a.kind === 'human', cls: a.kind === 'human' ? 'qw-by-human' : `qw-by-ai qw-col-${slot(a.color, a.name)}` };
+    if (a) {
+      const me = a.self ?? a.kind === 'human';
+      return { name: a.name, human: me, cls: me ? 'qw-by-human' : `qw-by-ai qw-col-${slot(a.color, a.name)}` };
+    }
     return { name: handle, human: false, cls: 'qw-by-ai qw-col-c0' };
+  }
+
+  /** The user's own name? Known authors say so (self); otherwise kind 'human' means the user (older servers). */
+  isMe(name: string, kind: AuthorKind): boolean {
+    const a = this.byName.get(name);
+    if (a) return a.self ?? a.kind === 'human';
+    return kind === 'human' && (!this.user || name === this.user);
   }
 
   /** True if a comment author / addressee handle is an AI (or any other non-human author we know of). */
@@ -81,7 +93,7 @@ export class AuthorBook {
 /** Pending changes per non-human author, in the document's author order (first appearance). */
 export function countsByAuthor(changes: Change[], book: AuthorBook): Array<{ name: string; n: number; cls: string }> {
   const counts = new Map<string, number>();
-  for (const c of changes) if (c.authorKind !== 'human') counts.set(c.author, (counts.get(c.author) ?? 0) + 1);
+  for (const c of changes) if (!isSelf(c)) counts.set(c.author, (counts.get(c.author) ?? 0) + 1);
   const order = book.list.map((a) => a.name);
   return [...counts]
     .sort((a, b) => {

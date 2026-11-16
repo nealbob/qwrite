@@ -11,7 +11,7 @@
  * lands.
  */
 import { TextSelection } from '@tiptap/pm/state';
-import { OUTSIDE_EDIT_AUTHOR, type AuthorInfo, type AuthorKind, type Change, type ChangeActionRequest, type ChangesResponse, type CommentThread, type DocPayload, type ServerEvent } from '@qwrite/core/types';
+import { OUTSIDE_EDIT_AUTHOR, isSelf, type AuthorInfo, type AuthorKind, type Change, type ChangeActionRequest, type ChangesResponse, type CommentThread, type DocPayload, type ServerEvent } from '@qwrite/core/types';
 import { api, ApiError } from '../api';
 import { Store } from '../state/store';
 import type { DocController } from '../editor/controller';
@@ -126,7 +126,7 @@ export function responseMatches(res: ChangesResponse, payload: Pick<DocPayload, 
 
 /** Show the human's own changes in filters and counts: tracking is on, or some are still pending from before. */
 export function showMine(trackHuman: boolean | null, changes: Change[]): boolean {
-  return trackHuman !== false || changes.some((x) => x.authorKind === 'human');
+  return trackHuman !== false || changes.some((x) => isSelf(x));
 }
 
 /** `book` (the document's authors) also recognises AI clients by name, e.g. `@cursor`. */
@@ -334,7 +334,7 @@ export class ReviewController {
     // Ids include positions, so compare by content: an edit earlier in the
     // file must not make every later change look new.
     // Unclaimed outside edits are announced by the "who made this?" prompt instead.
-    const fresh = changes.filter((c) => !known.has(signature(c)) && c.authorKind === 'ai' && c.author !== OUTSIDE_EDIT_AUTHOR);
+    const fresh = changes.filter((c) => !known.has(signature(c)) && !isSelf(c) && c.author !== OUTSIDE_EDIT_AUTHOR);
     if (!fresh.length) return;
     const who = fresh[0].author || 'The AI';
     this.doc.toast(`${who} made ${fresh.length} change${fresh.length > 1 ? 's' : ''}`, {

@@ -13,6 +13,8 @@ export interface RunResult {
   code: number;
   stdout: Buffer;
   stderr: string;
+  /** The program was killed because it ran past timeoutMs. */
+  timedOut?: boolean;
 }
 
 export interface RunOptions {
@@ -34,8 +36,12 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): Promise
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     let timer: NodeJS.Timeout | undefined;
+    let timedOut = false;
     if (opts.timeoutMs) {
-      timer = setTimeout(() => child.kill(), opts.timeoutMs);
+      timer = setTimeout(() => {
+        timedOut = true;
+        child.kill();
+      }, opts.timeoutMs);
     }
     child.stdout.on('data', (d: Buffer) => out.push(d));
     child.stderr.on('data', (d: Buffer) => err.push(d));
@@ -45,7 +51,7 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): Promise
     });
     child.on('close', (code) => {
       if (timer) clearTimeout(timer);
-      resolve({ code: code ?? -1, stdout: Buffer.concat(out), stderr: Buffer.concat(err).toString('utf8') });
+      resolve({ code: code ?? -1, stdout: Buffer.concat(out), stderr: Buffer.concat(err).toString('utf8'), ...(timedOut ? { timedOut } : {}) });
     });
     child.stdin.on('error', () => {});
     if (opts.input !== undefined) child.stdin.write(opts.input);

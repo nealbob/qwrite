@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/core';
-import type { Change, CommentThread } from '@qwrite/core/types';
+import { isSelf, type Change, type CommentThread } from '@qwrite/core/types';
 import { diffTokens, tokenize } from '@qwrite/core';
 import { useStore } from '../state/store';
 import { useAppState, useController } from '../ui/context';
@@ -36,7 +36,7 @@ function AuthorChip({ name, ai, cls }: { name: string; ai: boolean; cls?: string
 /** Author chip of a change, in that author's colour. */
 function ChangeAuthor({ ch }: { ch: Change }) {
   const book = useBook();
-  return <AuthorChip name={ch.author} ai={ch.authorKind !== 'human'} cls={book.cls(ch.author, ch.authorKind)} />;
+  return <AuthorChip name={ch.author} ai={!isSelf(ch)} cls={book.cls(ch.author, ch.authorKind)} />;
 }
 
 /**
@@ -53,12 +53,12 @@ function ChangeAuthorMenu({ ch, onDone }: { ch: Change; onDone: () => void }) {
     onDone();
     void c.review.attributeChange(ch.id, name, human ? 'human' : 'ai');
   };
-  const others = book.aiAuthors().filter((a) => !(ch.authorKind !== 'human' && a.name === ch.author));
+  const others = book.aiAuthors().filter((a) => !(!isSelf(ch) && a.name === ch.author));
   return (
     <div className="qw-attr-menu" onClick={(e) => e.stopPropagation()}>
       <div className="qw-small qw-muted">Who made this change?</div>
       <div className="qw-attr-choices">
-        {ch.authorKind !== 'human' && (
+        {!isSelf(ch) && (
           <button className="qw-btn qw-btn-sm" disabled={busy} onClick={() => pick(user, true)}>
             <span className="qw-dot qw-by-human" /> Me
           </button>
@@ -747,7 +747,7 @@ export function StatusBar({ editor }: { editor: Editor | null }) {
   }, [editor]);
   const trackHuman = useReview((s) => s.trackHuman);
   const book = useBook();
-  const mine = changes.filter((x) => x.authorKind === 'human').length;
+  const mine = changes.filter((x) => isSelf(x)).length;
   const ai = changes.length - mine;
   const per = countsByAuthor(changes, book);
   const list = Object.values(threads);
@@ -756,7 +756,7 @@ export function StatusBar({ editor }: { editor: Editor | null }) {
   const authorship = useReview((s) => s.response?.authorship);
   const legend = useMemo(() => {
     const names: string[] = [];
-    for (const a of authorship ?? []) if (a.authorKind !== 'human' && !names.includes(a.author)) names.push(a.author);
+    for (const a of authorship ?? []) if (!isSelf(a) && !names.includes(a.author)) names.push(a.author);
     return names;
   }, [authorship]);
   const go = (tab: string, filter?: ReviewState['filter']) => {

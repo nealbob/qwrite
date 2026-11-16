@@ -1,0 +1,414 @@
+import { useEffect, useState } from 'react';
+import type { AuthorKind, CommitDraft, GitIdentity, QwriteSettings } from '@qwrite/core/types';
+import { api } from '../api';
+import { useAppState, useController } from '../ui/context';
+import { Modal } from '../ui/Dialogs';
+import { openFileDialog } from '../files/store';
+import { cloneFolderName, cloneUrlOk, docBadge, nextStep, syncBadge } from './logic';
+import { closeGitDialog, errText, gitUi, openGitDialog, publish, refreshStatus, runSync, startSync, useGitUi } from './store';
+
+/** Branch, committed state and the Sync button, beside the save indicator. */
+export function GitIndicator() {
+  const c = useController();
+  const st = useGitUi((s) => s.status);
+  const err = useGitUi((s) => s.statusError);
+  const syncing = useGitUi((s) => s.syncing);
+  const hasDoc = useAppState((s) => !!s.payload);
+  if (!hasDoc) return null;
+  if (err && !st)
+    return (
+      <button className="qw-tb-btn qw-git-chip is-warn" title={err} onClick={() => refreshStatus()}>
+        git: error · Retry
+      </button>
+    );
+  const d = docBadge(st);
+  const s = syncBadge(st);
+  if (!st || !d) return null;
+  return (
+    <span className="qw-git">
+      <button className={`qw-tb-btn qw-git-chip is-${d.tone}`} title={`${d.title}\nClick to commit.`} onClick={() => openGitDialog('commit')}>
+        <span className="qw-git-branch">⎇ {st.branch ?? 'detached'}</span> · {d.label}
+      </button>
+      <button className={`qw-tb-btn qw-git-sync is-${s?.tone ?? 'muted'}`} title={s?.title ?? 'Sync'} disabled={syncing} onClick={() => void startSync(c)}>
+        {syncing ? 'Syncing…' : 'Sync'} {s && !syncing && <span className="qw-git-badge">{s.label}</span>}
+      </button>
+    </span>
+  );
+}
+
+export function GitDialogs() {
+  const dialog = useGitUi((s) => s.dialog);
+  if (dialog === 'commit') return <CommitDialog />;
+  if (dialog === 'sync') return <SyncDialog />;
+  if (dialog === 'settings') return <RepoSettingsDialog />;
+  if (dialog === 'clone') return <CloneDialog />;
+  return null;
+}
+
+function CommitDialog() {
+  const c = useController();
+  const thenSync = useGitUi((s) => s.syncAfterCommit);
+  const st = useGitUi((s) => s.status);
+  const [draft, setDraft] = useState<CommitDraft | null>(null);
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      await c.flush().catch(() => {});
+      try {
+        const d = await api.gitCommitDraft();
+        if (!alive) return;
+        setDraft(d);
+        setMsg(d.message);
+      } catch (e) {
+        if (alive) setErr(errText(e));
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [c]);
+  const commit = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await c.flush().catch(() => {});
+      const r = await api.gitCommit(msg);
+      gitUi.set({ status: r.status });
+      if (thenSync) await runSync();
+      else {
+        closeGitDialog();
+        c.toast(`Committed to ${r.status.branch ?? 'HEAD'} (${r.sha.slice(0, 7)}). Pending changes stay pending until you review them.`);
+      }
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const files = draft?.files ?? [];
+  return (
+    <Modal title={thenSync ? 'Commit before syncing' : `Commit to branch${st?.branch ? ` “${st.branch}”` : ''}`} onClose={closeGitDialog} wide>
+      <div className="qw-form">
+        <p className="qw-small qw-muted">
+          One commit on your branch with the document as it is now, as you, running the repository&apos;s hooks. Nothing else you have staged or changed is included.
+          Committing does not accept or reject anything: pending changes stay pending.
+        </p>
+        <label>
+          Message
+          <textarea className="qw-input qw-git-msg" rows={6} value={msg} autoFocus onChange={(e) => setMsg(e.target.value)} />
+        </label>
+        {draft && (
+          <div className="qw-small">
+            {files.length ? (
+              <>
+                Files: <code>{files.join(', ')}</code>
+              </>
+            ) : (
+              <span className="qw-muted">Nothing to commit: the document is already committed.</span>
+            )}
+          </div>
+        )}
+        {err && <pre className="qw-git-err">{err}</pre>}
+        <div className="qw-row" style={{ justifyContent: 'flex-end' }}>
+          <button className="qw-btn" onClick={closeGitDialog}>
+            Cancel
+          </button>
+          <button className="qw-btn qw-btn-primary" disabled={busy || !msg.trim() || !draft || !files.length} onClick={() => void commit()}>
+            {busy ? 'Committing…' : thenSync ? 'Commit and sync' : 'Commit'}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function SyncDialog() {
+  const c = useController();
+  const syncing = useGitUi((s) => s.syncing);
+  const r = useGitUi((s) => s.result);
+  const st = useGitUi((s) => s.status);
+  const statusErr = useGitUi((s) => s.statusError);
+  const [remote, setRemote] = useState('');
+  const [showDetails, setShowDetails] = useState(false);
+  const step = r ? nextStep(r) : 'none';
+  const remotes = r?.status.remotes ?? st?.remotes ?? [];
+  return (
+    <Modal title="Sync" onClose={closeGitDialog}>
+      <div className="qw-form">
+        {syncing && <p>Syncing with the remote… (fetch, merge, push)</p>}
+        {!syncing && !r && statusErr && <p className="qw-missing-note">{statusErr}</p>}
+        {r && (
+          <>
+            <p className={r.ok ? '' : 'qw-missing-note'}>{r.message}</p>
+            {r.warnings.map((w) => (
+              <p key={w} className="qw-small qw-muted">
+                {w}
+              </p>
+            ))}
+            {r.ok && r.incoming > 0 && <p className="qw-small">The incoming edits are shown as tracked changes by their authors.</p>}
+            {r.details && (
+              <>
+                <button className="qw-link-btn" onClick={() => setShowDetails(!showDetails)}>
+                  {showDetails ? 'Hide' : 'Show'} git output
+                </button>
+                {showDetails && <pre className="qw-git-err">{r.details.trim()}</pre>}
+              </>
+            )}
+          </>
+        )}
+        {step === 'publish' && remotes.length > 1 && (
+          <label>
+            Remote
+            <select className="qw-input" value={remote} onChange={(e) => setRemote(e.target.value)}>
+              <option value="">Choose…</option>
+              {remotes.map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        <div className="qw-row" style={{ justifyContent: 'flex-end' }}>
+          <button className="qw-btn" onClick={closeGitDialog} disabled={syncing}>
+            Close
+          </button>
+          {step === 'commit' && (
+            <button className="qw-btn qw-btn-primary" onClick={() => openGitDialog('commit', { syncAfterCommit: true })}>
+              Commit…
+            </button>
+          )}
+          {step === 'publish' && (
+            <button className="qw-btn qw-btn-primary" disabled={syncing || (remotes.length > 1 && !remote)} onClick={() => void publish(remote || undefined)}>
+              Publish branch
+            </button>
+          )}
+          {(step === 'retry' || (!r && statusErr)) && (
+            <button className="qw-btn qw-btn-primary" disabled={syncing} onClick={() => void startSync(c)}>
+              Retry
+            </button>
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+const KIND_LABEL: Record<string, string> = { '': 'Automatic', ai: 'AI', human: 'Person' };
+
+function RepoSettingsDialog() {
+  const st = useGitUi((s) => s.status);
+  const [s, setS] = useState<QwriteSettings | null>(null);
+  const [ids, setIds] = useState<GitIdentity[]>([]);
+  const [err, setErr] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const load = async () => {
+    try {
+      setS(await api.getSettings());
+      setIds(await api.gitIdentities());
+    } catch (e) {
+      setErr(errText(e));
+    }
+  };
+  useEffect(() => {
+    void load();
+  }, []);
+  const patch = async (p: Partial<QwriteSettings>) => {
+    setErr(null);
+    try {
+      setS(await api.patchSettings(p));
+      if ('authorKinds' in p) setIds(await api.gitIdentities());
+      refreshStatus();
+    } catch (e) {
+      setErr(errText(e));
+    }
+  };
+  const fetchNow = async () => {
+    setNote('Fetching…');
+    try {
+      const r = await api.gitFetch();
+      gitUi.set({ status: r.status });
+      setNote(r.error ?? 'Fetched.');
+    } catch (e) {
+      setNote(errText(e));
+    }
+  };
+  return (
+    <Modal title="Repository settings" onClose={closeGitDialog} wide>
+      {!s ? (
+        <p className="qw-muted">{err ?? 'Loading…'}</p>
+      ) : (
+        <div className="qw-form qw-git-settings">
+          {st && (
+            <p className="qw-small qw-muted">
+              Branch <b>{st.branch ?? '(detached)'}</b>
+              {st.upstream ? ` · tracking ${st.upstream}` : ' · not published'} · remotes: {st.remotes.length ? st.remotes.join(', ') : 'none'} · document {st.docPath}{' '}
+              <button className="qw-link-btn" onClick={() => void fetchNow()} disabled={!st.remotes.length}>
+                Fetch now
+              </button>
+              {note && <span> · {note}</span>}
+            </p>
+          )}
+          <fieldset>
+            <legend>Where qwrite records each edit</legend>
+            <label className="qw-radio">
+              <input type="radio" checked={s.historyMode === 'side'} onChange={() => void patch({ historyMode: 'side' })} />
+              <span>
+                <b>Its own history</b> (recommended). Your branch gets a commit only when you choose File › Commit to branch.
+              </span>
+            </label>
+            <label className="qw-radio">
+              <input type="radio" checked={s.historyMode === 'direct'} onChange={() => void patch({ historyMode: 'direct' })} />
+              <span>
+                <b>Directly on the branch.</b> Every save is a commit on the checked-out branch. Needs nothing pending to switch to.
+              </span>
+            </label>
+          </fieldset>
+          <fieldset>
+            <legend>.qwrite/ folder (review log, settings, attribution)</legend>
+            <label className="qw-radio">
+              <input type="radio" checked={s.companionFiles === 'commit'} onChange={() => void patch({ companionFiles: 'commit' })} />
+              <span>Include it in commits to the branch, so collaborators see the review log and settings.</span>
+            </label>
+            <label className="qw-radio">
+              <input type="radio" checked={s.companionFiles === 'ignore'} onChange={() => void patch({ companionFiles: 'ignore' })} />
+              <span>
+                Keep it out of git on this computer (adds it to <code>.git/info/exclude</code>; your <code>.gitignore</code> is not changed).
+              </span>
+            </label>
+          </fieldset>
+          <fieldset>
+            <legend>Sync</legend>
+            <label className="qw-check">
+              <input type="checkbox" checked={s.syncReviewState} onChange={(e) => void patch({ syncReviewState: e.target.checked })} />
+              <span>Share the review state (pending changes and who made them) with the remote when syncing</span>
+            </label>
+            <label className="qw-check">
+              <input type="checkbox" checked={s.backgroundFetch} onChange={(e) => void patch({ backgroundFetch: e.target.checked })} />
+              <span>Check the remote for new commits every 5 minutes</span>
+            </label>
+          </fieldset>
+          <fieldset>
+            <legend>People and AI</legend>
+            <p className="qw-small qw-muted">Anyone committing with another git identity is shown as a collaborator. Mark an identity as AI if it is an agent using git directly.</p>
+            <table className="qw-git-ids">
+              <tbody>
+                {ids.map((i) => (
+                  <tr key={i.email || i.name}>
+                    <td>
+                      {i.name} {i.self && <span className="qw-badge">you</span>}
+                    </td>
+                    <td className="qw-muted qw-small">{i.email}</td>
+                    <td>
+                      {i.self ? (
+                        <span className="qw-muted qw-small">You</span>
+                      ) : (
+                        <select
+                          className="qw-input"
+                          value={i.override ?? ''}
+                          onChange={(e) => void patch({ authorKinds: { [(i.email || i.name).toLowerCase()]: (e.target.value || null) as AuthorKind } })}
+                        >
+                          {Object.entries(KIND_LABEL).map(([v, l]) => (
+                            <option key={v} value={v}>
+                              {v ? l : `${l} (${i.kind === 'ai' ? 'AI' : 'person'})`}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </fieldset>
+          {err && <pre className="qw-git-err">{err}</pre>}
+          <div className="qw-row" style={{ justifyContent: 'flex-end' }}>
+            <button className="qw-btn qw-btn-primary" onClick={closeGitDialog}>
+              Done
+            </button>
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+function CloneDialog() {
+  const current = useAppState((s) => s.payload?.path);
+  const [url, setUrl] = useState('');
+  const [parent, setParent] = useState(current ? current.replace(/[\\/][^\\/]*[\\/][^\\/]*$/, '') : '');
+  const [name, setName] = useState('');
+  const [nameTouched, setNameTouched] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const folder = nameTouched ? name : cloneFolderName(url);
+  const ok = cloneUrlOk(url) && !!parent.trim() && !!folder;
+  const clone = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await api.gitClone({ url: url.trim(), parent: parent.trim(), name: folder });
+      closeGitDialog();
+      openFileDialog('open', { startDir: r.path, note: `Cloned into ${r.path}. Open a document, or create a new one here.` });
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title="Clone repository" onClose={() => !busy && closeGitDialog()} wide>
+      <div className="qw-form">
+        <label>
+          Repository URL
+          <input className="qw-input" autoFocus placeholder="https://github.com/me/paper.git, git@host:me/paper.git or a local path" value={url} onChange={(e) => setUrl(e.target.value)} />
+        </label>
+        {url && !cloneUrlOk(url) && <p className="qw-small qw-missing-note">Enter an https:// or ssh:// URL, user@host:path, or the full path of a local repository.</p>}
+        <label>
+          Into the folder
+          <span className="qw-row">
+            <input className="qw-input" value={parent} placeholder="Parent folder" onChange={(e) => setParent(e.target.value)} />
+            <button
+              className="qw-btn"
+              onClick={() =>
+                openFileDialog('folder', {
+                  startDir: parent || undefined,
+                  onFolder: (d) => {
+                    setParent(d);
+                    gitUi.set({ dialog: 'clone' });
+                  },
+                })
+              }
+            >
+              Browse…
+            </button>
+          </span>
+        </label>
+        <label>
+          New folder name
+          <input
+            className="qw-input"
+            value={folder}
+            onChange={(e) => {
+              setName(e.target.value);
+              setNameTouched(true);
+            }}
+          />
+        </label>
+        <p className="qw-small qw-muted">
+          Uses your computer&apos;s git and its saved sign-in. If git needs you to sign in, run <code>git clone</code> once in a terminal first.
+        </p>
+        {err && <pre className="qw-git-err">{err}</pre>}
+        <div className="qw-row" style={{ justifyContent: 'flex-end' }}>
+          <button className="qw-btn" disabled={busy} onClick={closeGitDialog}>
+            Cancel
+          </button>
+          <button className="qw-btn qw-btn-primary" disabled={!ok || busy} onClick={() => void clone()}>
+            {busy ? 'Cloning…' : 'Clone'}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}

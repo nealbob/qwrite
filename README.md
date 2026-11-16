@@ -50,10 +50,11 @@ npm run dev -w @qwrite/web
 ## How tracked changes and comments work
 
 Tracked changes are never written into the file. Each save by the human is
-committed as the human, each edit by an AI agent is committed under that
-agent's name (Claude, Claude Code, Cursor, ...) with its rationale as the
-commit message, and edits made to the file outside the app are committed as
-**"Outside edit"** (see below). The app compares the document with
+recorded as a version by the human, each edit by an AI agent is recorded
+under that agent's name (Claude, Claude Code, Cursor, ...) with its rationale
+as the message, and edits made to the file outside the app are recorded as
+**"Outside edit"** (see below). These versions are kept in qwrite's own git
+history, not on your branch (see [Working with git](#working-with-git)). The app compares the document with
 a baseline (the last state you reviewed), attributes each word to its author,
 and displays the differences as a redline. Accepting a change moves the
 baseline; rejecting a change rewrites the file and records the decision in
@@ -67,6 +68,65 @@ is resolved by the human. The editor saves only the lines you change, so
 paragraph wrapping, list markers and other formatting choices in the file are
 left as they were. The `fixtures/` folder holds documents in varied styles
 that are used to test this.
+
+## Working with git
+
+qwrite needs the document to be in a git repository (it runs `git init` if
+it is not). It works well in a repository that also holds code.
+
+**What qwrite records, and where.** Every version of the document (your
+autosaves, each AI edit, each outside edit, each reject) is recorded on a
+private ref, `refs/qwrite/work/<document>/<branch>`, holding only the
+document. Your branch, your index and anything you have staged are never
+touched: in `git status` the document is simply a modified file until you
+commit it. The last reviewed state is `refs/qwrite/base/<document>/<branch>`.
+Each branch has its own history and review state; on a branch qwrite has not
+seen before, it starts fresh (nothing pending). Beside the document, the
+`.qwrite/` folder holds the review log, the document's settings and author
+corrections.
+
+**Committing.** The indicator next to "Saved" shows the branch and whether the
+document is *Uncommitted* or *Committed*. File > **Commit to branch…** makes one
+normal commit on the checked-out branch, as you, with a message you edit (a
+suggestion is built from the rationales of the edits since your last commit).
+It contains only the document, its `.qwrite/` files and its bibliography if
+they changed, never other files you have staged or modified. Your hooks run
+and your signing settings apply; if a hook refuses, nothing is committed and
+the hook's output is shown. Committing does not accept anything: pending
+changes stay pending until you review them. You can also commit with git
+yourself; qwrite notices.
+
+**Syncing.** File > **Sync** (or the Sync button) commits first if needed, then
+fetches, brings in the remote's commits (a fast-forward, or a merge commit;
+never a rebase) and pushes. It uses your existing git sign-in; qwrite never
+asks for or stores passwords, and if git needs you to sign in it says so (run
+`git push` once in a terminal). If the remote's commits conflict with yours, or
+other uncommitted files are in the way, qwrite changes nothing and tells you to
+merge outside qwrite. A branch that is not on the remote yet can be published
+from the same dialog. The badge on the Sync button shows commits to send (↑)
+and to receive (↓) as of the last fetch; qwrite only fetches when you sync,
+press "Fetch now", or turn on the background check in Repository settings.
+
+**Collaborators.** Edits that arrive by sync appear as tracked changes by the
+person who committed them, in their own colour. Anyone committing with a git
+identity other than yours is shown as a person (not as an AI, and not as
+you): their changes are always tracked, even when "Track my changes" is off.
+In File > **Repository settings…** you can mark an identity as AI (an agent
+committing with git), keep `.qwrite/` out of git on this computer (it is then
+listed in `.git/info/exclude`, not in your `.gitignore`), and share the
+review state through the remote, so that pending changes and their authors
+appear on another computer after a sync.
+
+**Clone.** File > **Clone repository…** clones an https or ssh URL (or a local
+repository) into a new folder and then lets you open or create a document in it.
+
+**What qwrite never does.** It never commits to your branch on its own, never
+pushes or pulls unless you press Sync, never rebases, never rewrites your
+history, never stores credentials, and never lets an AI agent commit or push
+through its tools. The older behaviour, a commit on the branch for every save,
+is still available as "Directly on the branch" in Repository settings;
+documents edited that way are moved to qwrite's own history when opened, with
+their pending changes kept.
 
 ## Connecting Claude
 
@@ -97,8 +157,8 @@ CLI as the command.
 
 ### Who made which edit
 
-Every author gets their own colour (you are blue; each AI and "Outside edit"
-has a stable colour of its own), in the redlines, change cards, comments, the
+Every author gets their own colour (you are blue; each AI, each collaborator
+and "Outside edit" has a stable colour of its own), in the redlines, change cards, comments, the
 status bar and the authorship view. The Changes tab filters by author.
 
 - **MCP clients are named automatically** from the name the client sends when

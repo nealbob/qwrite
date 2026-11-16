@@ -3,7 +3,16 @@ import path from 'node:path';
 import type { QwriteSettings } from '@qwrite/core';
 import { HttpError, Mutex } from './util.js';
 
-export const DEFAULT_SETTINGS: QwriteSettings = { trackHuman: false, outsideEditAuthor: 'ask', authorColors: {} };
+export const DEFAULT_SETTINGS: QwriteSettings = {
+  trackHuman: false,
+  outsideEditAuthor: 'ask',
+  authorColors: {},
+  historyMode: 'side',
+  companionFiles: 'commit',
+  syncReviewState: false,
+  backgroundFetch: false,
+  authorKinds: {},
+};
 
 /** Longest author name accepted from a client. */
 export const MAX_AUTHOR_NAME = 60;
@@ -39,6 +48,13 @@ async function readJson(file: string): Promise<Record<string, any>> {
  */
 export class SettingsService {
   private lock = new Mutex();
+  /**
+   * Where author colour slots are kept on this machine (inside the git dir, set once the repository
+   * is known). Colours are a display detail: keeping them out of the committed settings file means
+   * a new author never makes the document "uncommitted" and two clones never conflict over them.
+   * `authorColors` already in settings.json (older versions) are still read.
+   */
+  localFile?: string;
 
   constructor(
     readonly dir: string,
@@ -52,19 +68,42 @@ export class SettingsService {
   async get(): Promise<QwriteSettings> {
     const all = await readJson(this.file);
     const mine = all.documents?.[this.name];
-    const out: QwriteSettings = { ...DEFAULT_SETTINGS, authorColors: {} };
+    const out: QwriteSettings = { ...DEFAULT_SETTINGS, authorColors: {}, authorKinds: {} };
     if (mine && typeof mine.trackHuman === 'boolean') out.trackHuman = mine.trackHuman;
     const oa = cleanAuthorName(mine?.outsideEditAuthor);
     if (oa) out.outsideEditAuthor = oa;
     if (mine?.authorColors && typeof mine.authorColors === 'object')
       for (const [k, v] of Object.entries(mine.authorColors)) if (Number.isInteger(v) && (v as number) >= 0) out.authorColors[k] = v as number;
+    if (this.localFile) {
+      const local = await readJson(this.localFile);
+      if (local.authorColors && typeof local.authorColors === 'object')
+        for (const [k, v] of Object.entries(local.authorColors)) if (Number.isInteger(v) && (v as number) >= 0) out.authorColors[k] = v as number;
+    }
+    if (mine?.historyMode === 'side' || mine?.historyMode === 'direct') out.historyMode = mine.historyMode;
+    if (mine?.companionFiles === 'commit' || mine?.companionFiles === 'ignore') out.companionFiles = mine.companionFiles;
+    if (typeof mine?.syncReviewState === 'boolean') out.syncReviewState = mine.syncReviewState;
+    if (typeof mine?.backgroundFetch === 'boolean') out.backgroundFetch = mine.backgroundFetch;
+    if (mine?.authorKinds && typeof mine.authorKinds === 'object')
+      for (const [k, v] of Object.entries(mine.authorKinds)) if (v === 'ai' || v === 'human') out.authorKinds[k] = v;
     return out;
+  }
+
+  /** Whether historyMode was ever stored for this document (absent: the default, side). */
+  async hasStored(key: keyof QwriteSettings): Promise<boolean> {
+    const all = await readJson(this.file);
+    return !!all.documents?.[this.name] && key in all.documents[this.name];
   }
 
   private async store(next: QwriteSettings): Promise<void> {
     const all = await readJson(this.file);
     const docs = all.documents && typeof all.documents === 'object' ? all.documents : {};
-    all.documents = { ...docs, [this.name]: { ...(docs[this.name] ?? {}), ...next } };
+    const entry: Record<string, unknown> = { ...(docs[this.name] ?? {}), ...next };
+    if (this.localFile) {
+      // colours live in the local file; leave whatever the shared file had
+      if (docs[this.name]?.authorColors) entry.authorColors = docs[this.name].authorColors;
+      else delete entry.authorColors;
+    }
+    all.documents = { ...docs, [this.name]: entry };
     await writeJson(this.file, all);
   }
 
@@ -81,6 +120,26 @@ export class SettingsService {
           const s = cleanAuthorName(v);
           if (!s) throw new HttpError(400, '`outsideEditAuthor` must be "ask", "me" or an author name');
           next.outsideEditAuthor = s.toLowerCase() === 'ask' ? 'ask' : s.toLowerCase() === 'me' ? 'me' : s;
+        } else if (k === 'historyMode') {
+          if (v !== 'side' && v !== 'direct') throw new HttpError(400, '`historyMode` must be "side" or "direct"');
+          next.historyMode = v;
+        } else if (k === 'companionFiles') {
+          if (v !== 'commit' && v !== 'ignore') throw new HttpError(400, '`companionFiles` must be "commit" or "ignore"');
+          next.companionFiles = v;
+        } else if (k === 'syncReviewState' || k === 'backgroundFetch') {
+          if (typeof v !== 'boolean') throw new HttpError(400, `\`${k}\` must be true or false`);
+          next[k] = v;
+        } else if (k === 'authorKinds') {
+          if (!v || typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, '`authorKinds` must be an object of identity -> "ai" | "human" | null');
+          const kinds = { ...next.authorKinds };
+          for (const [id, kind] of Object.entries(v as Record<string, unknown>)) {
+            const key = cleanAuthorName(id)?.toLowerCase();
+            if (!key) throw new HttpError(400, 'empty identity in `authorKinds`');
+            if (kind === null) delete kinds[key];
+            else if (kind === 'ai' || kind === 'human') kinds[key] = kind;
+            else throw new HttpError(400, `\`authorKinds.${id}\` must be "ai", "human" or null`);
+          }
+          next.authorKinds = kinds;
         } else if (k === 'authorColors') {
           throw new HttpError(400, '`authorColors` is assigned by qwrite and cannot be set');
         } else throw new HttpError(400, `unknown setting: ${k}`);
@@ -105,7 +164,10 @@ export class SettingsService {
         colors[n] = next++;
         changed = true;
       }
-      if (changed) await this.store({ ...cur, authorColors: colors });
+      if (changed) {
+        if (this.localFile) await writeJson(this.localFile, { document: this.name, authorColors: colors });
+        else await this.store({ ...cur, authorColors: colors });
+      }
       return { colors, changed };
     });
   }
@@ -134,6 +196,20 @@ export class AttributionStore {
       if (/^[0-9a-f]{40}$/.test(sha) && author && (v.authorKind === 'human' || v.authorKind === 'ai')) out[sha] = { author, authorKind: v.authorKind };
     }
     return out;
+  }
+
+  /** Copy overrides to new shas (old -> new), e.g. after commits were replayed onto side history. */
+  remap(map: Record<string, string>): Promise<void> {
+    return this.lock.run(async () => {
+      const raw = await readJson(this.file);
+      let changed = false;
+      for (const [from, to] of Object.entries(map))
+        if (raw[from] && !raw[to]) {
+          raw[to] = raw[from];
+          changed = true;
+        }
+      if (changed) await writeJson(this.file, raw);
+    });
   }
 
   set(shas: string[], o: { author: string; authorKind: 'human' | 'ai' }): Promise<void> {

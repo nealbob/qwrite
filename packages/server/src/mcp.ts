@@ -351,7 +351,8 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
     {
       description:
         'Edit the document by exact text replacement. `find` must match the file text exactly once (or pass `occurrence`, 1-based). ' +
-        'The edit is written to the file and committed as the AI author with `rationale` as the commit message; the human then reviews it as a tracked change. ' +
+        'The edit is written to the file and recorded in qwrite\'s history as the AI author with `rationale` as the message; the human then reviews it as a tracked change. ' +
+          'Do not run `git commit` / `git push` yourself for the document: committing to the branch is the human\'s decision. ' +
         'Keep `find` short but unique, and do not touch CriticMarkup comments you are not answering.',
       inputSchema: {
         find: z.string().min(1).describe('Exact text to replace, as it appears in the markdown source.'),
@@ -382,8 +383,11 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
           },
           { actor: actor(who), message: rationale, source: 'mcp' },
         );
-        const sha = await doc.git.headSha();
-        return text(`Edit applied and committed as ${actor(who).name}${sha ? ` (${sha.slice(0, 8)})` : ''}. New document version ${res.doc.version}.`);
+        const sha = await doc.git.tipSha();
+        return text(
+          `Edit applied and recorded as ${actor(who).name}${sha ? ` (${sha.slice(0, 8)})` : ''}; it is now a tracked change for the human to review. ` +
+            `New document version ${res.doc.version}. (qwrite records versions in its own history; committing to the user's branch is left to the human.)`,
+        );
       }),
   );
 

@@ -14,6 +14,8 @@ import { FileDialog } from '../files/FileDialog';
 import { StartScreen } from '../files/StartScreen';
 import { ReviewOverlays, StatusBar, reviewTabs } from '../review/ui';
 import { TableOverlays } from '../table/TableUI';
+import { GitDialogs } from '../git/GitUI';
+import { initGit } from '../git/store';
 
 function Desk({ editor }: { editor: ReturnType<typeof useEditor> }) {
   const mode = useAppState((s) => s.mode);
@@ -52,6 +54,8 @@ export function App({ controller, extraTabs }: { controller: DocController; extr
     if (editor) controller.attachEditor(editor);
   }, [editor, controller]);
 
+  useEffect(() => initGit(controller), [controller]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
@@ -86,6 +90,7 @@ export function App({ controller, extraTabs }: { controller: DocController; extr
         <Popovers />
         <SuggestMenu />
         <Dialogs />
+        <GitDialogs />
         <FileDialog />
         <Toast />
         <ReviewOverlays editor={editor} />

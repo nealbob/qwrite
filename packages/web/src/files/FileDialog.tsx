@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import type { FsEntry, FsListResponse } from '@qwrite/core/types';
 import { api } from '../api';
 import { useAppState, useController } from '../ui/context';
-import { closeFileDialog, openPath, useFileUi, type FileDialogMode } from './store';
+import { closeFileDialog, fileUi, openFileDialog, openPath, useFileUi, type FileDialogMode } from './store';
 
-const TITLES: Record<FileDialogMode, string> = { open: 'Open document', new: 'New document', saveas: 'Save a copy as' };
+const TITLES: Record<FileDialogMode, string> = { open: 'Open document', new: 'New document', saveas: 'Save a copy as', folder: 'Choose a folder' };
 
 const sepOf = (p: string) => (p.includes('\\') || /^[A-Za-z]:/.test(p) ? '\\' : '/');
 const dirname = (p: string) => p.replace(/[\\/][^\\/]*$/, '') || p;
@@ -13,13 +13,16 @@ const join = (dir: string, name: string) => (dir.endsWith('/') || dir.endsWith('
 /** The in-app file chooser (a browser page has no native file paths). */
 export function FileDialog() {
   const mode = useFileUi((s) => s.dialog);
+  const startDir = useFileUi((s) => s.startDir);
   if (!mode) return null;
-  return <Chooser key={mode} mode={mode} />;
+  return <Chooser key={`${mode}:${startDir ?? ''}`} mode={mode} />;
 }
 
 function Chooser({ mode }: { mode: FileDialogMode }) {
   const c = useController();
   const current = useAppState((s) => s.payload);
+  const startDir = useFileUi((s) => s.startDir);
+  const note = useFileUi((s) => s.note);
   const [list, setList] = useState<FsListResponse | null>(null);
   const [dirInput, setDirInput] = useState('');
   const [name, setName] = useState(mode === 'new' ? 'untitled.qmd' : mode === 'saveas' ? (current?.name ?? 'document.qmd').replace(/(\.[^.]+)$/, ' copy$1') : '');
@@ -45,7 +48,7 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
     let alive = true;
     (async () => {
       try {
-        const start = current?.path ? dirname(current.path) : '';
+        const start = startDir ?? (current?.path ? dirname(current.path) : '');
         const first = await api.fsList(start);
         if (!alive) return;
         if (first.dir === '' && first.places.length) await go(first.places[0].path);
@@ -60,7 +63,7 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
     return () => {
       alive = false;
     };
-  }, [current?.path, go]);
+  }, [current?.path, startDir, go]);
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && closeFileDialog();
@@ -69,13 +72,19 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
   }, []);
 
   const dir = list?.dir ?? '';
-  const target = mode === 'open' ? selected : dir && name.trim() ? join(dir, name.trim()) : null;
+  const target = mode === 'folder' ? dir || null : mode === 'open' ? selected : dir && name.trim() ? join(dir, name.trim()) : null;
 
   const submit = async (overwrite = false) => {
     if (!target) return;
     setBusy(true);
     setError(null);
     try {
+      if (mode === 'folder') {
+        const cb = fileUi.get().onFolder;
+        closeFileDialog();
+        cb?.(target);
+        return;
+      }
       if (mode === 'open') await openPath(c, target);
       else if (mode === 'new') {
         await c.flush().catch(() => {});
@@ -96,7 +105,7 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
 
   const pick = (e: FsEntry) => {
     if (e.kind === 'dir') void go(e.path);
-    else {
+    else if (mode !== 'folder') {
       setSelected(e.path);
       setName(e.name);
       setConfirmReplace(false);
@@ -152,7 +161,8 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
               {list && !list.entries.length && <li className="qw-muted qw-fd-empty">No folders or .qmd / .md files here.</li>}
             </ul>
           </div>
-          {mode !== 'open' && (
+          {note && <p className="qw-small qw-fd-note">{note}</p>}
+          {mode !== 'open' && mode !== 'folder' && (
             <div className="qw-form" style={{ marginTop: 10 }}>
               <label>
                 File name
@@ -166,10 +176,15 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
               )}
             </div>
           )}
-          <p className="qw-muted qw-small qw-fd-note">qwrite saves your changes as git commits, and runs <code>git init</code> in the document&apos;s folder if it is not a repository yet.</p>
+          <p className="qw-muted qw-small qw-fd-note">qwrite keeps a history of every edit in git (without committing to your branch until you choose File &gt; Commit to branch), and runs <code>git init</code> in the document&apos;s folder if it is not a repository yet.</p>
           {error && <p className="qw-missing-note">{error}</p>}
           {confirmReplace && <p className="qw-missing-note">A file with that name already exists. Replace it?</p>}
           <div className="qw-row" style={{ justifyContent: 'flex-end' }}>
+            {mode === 'open' && dir && (
+              <button className="qw-btn" style={{ marginRight: 'auto' }} onClick={() => openFileDialog('new', { startDir: dir })}>
+                New document here…
+              </button>
+            )}
             <button className="qw-btn" onClick={closeFileDialog}>
               Cancel
             </button>
@@ -179,7 +194,7 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
               </button>
             ) : (
               <button className="qw-btn qw-btn-primary" disabled={!target || busy} onClick={() => void submit()}>
-                {mode === 'open' ? 'Open' : mode === 'new' ? 'Create' : 'Save'}
+                {mode === 'open' ? 'Open' : mode === 'new' ? 'Create' : mode === 'folder' ? 'Choose this folder' : 'Save'}
               </button>
             )}
           </div>

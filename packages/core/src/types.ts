@@ -109,9 +109,24 @@ export interface Version {
   /** Commit message: the rationale for the change. */
   message?: string;
   date?: string;
+  /**
+   * True when this is the user's own edit ("me"), false for anyone else (an AI,
+   * an outside edit, or another human collaborator). Absent: derived from
+   * authorKind ('human' = me), as before human collaborators existed.
+   */
+  self?: boolean;
 }
 
+/**
+ * 'human' or 'ai'. A human is not necessarily the user: other people
+ * committing to the repository are 'human' with `self: false`.
+ */
 export type AuthorKind = 'human' | 'ai';
+
+/** True if a version / change / authorship range is the user's own (see Version.self). */
+export function isSelf(x: { self?: boolean; authorKind: AuthorKind }): boolean {
+  return x.self ?? x.authorKind === 'human';
+}
 
 export interface Change {
   /** Stable while the change itself is unchanged: hash of position + content. */
@@ -136,6 +151,8 @@ export interface Change {
    * re-attribute a change ("Change author…").
    */
   shas?: string[];
+  /** The user's own change (see Version.self). Tracking, folding, "Mine" and counts use this. */
+  self?: boolean;
 }
 
 /** A run of the current text written by one author (word-level blame). */
@@ -144,6 +161,7 @@ export interface AuthorRange {
   end: number;
   author: string;
   authorKind: AuthorKind;
+  self?: boolean;
 }
 
 export interface ChangeSet {
@@ -245,9 +263,13 @@ export interface AuthorInfo {
   handle: string;
   /**
    * Colour slot: 'human' (blue), 'outside' (neutral, for OUTSIDE_EDIT_AUTHOR),
-   * or 'c0', 'c1', ... (the n-th non-human author; the web palette wraps).
+   * or 'c0', 'c1', ... (the n-th author other than the user; the web palette wraps).
    */
   color: string;
+  /** True for the user ("me"); human collaborators are kind 'human' with self false. */
+  self?: boolean;
+  /** Git email of this author, when known (for per-identity classification overrides). */
+  email?: string;
 }
 
 /**
@@ -301,6 +323,120 @@ export interface QwriteSettings {
    * order of first appearance in this document, so colours never shuffle.
    */
   authorColors: Record<string, number>;
+  /**
+   * Where qwrite records each version of the document:
+   *  - 'side' (default): on a private ref (`refs/qwrite/work/<doc>/<branch>`),
+   *    never on the checked-out branch; the user commits with "Commit to branch".
+   *  - 'direct': every save is a commit on the checked-out branch (the old behaviour).
+   */
+  historyMode: HistoryMode;
+  /**
+   * `.qwrite/` beside the document: 'commit' (default) includes its files in
+   * "Commit to branch" commits; 'ignore' lists `.qwrite/` in `.git/info/exclude`.
+   */
+  companionFiles: CompanionFiles;
+  /** Sync also pushes / fetches this document's review refs (pending changes travel). Default false. */
+  syncReviewState: boolean;
+  /** Fetch from the remote in the background every few minutes. Default false. */
+  backgroundFetch: boolean;
+  /**
+   * Per-identity classification overrides: key is a git email (lower case) or,
+   * for identities without one, a name; value 'ai' or 'human'.
+   */
+  authorKinds: Record<string, AuthorKind>;
+}
+
+export type HistoryMode = 'side' | 'direct';
+export type CompanionFiles = 'commit' | 'ignore';
+
+// ---------------------------------------------------------------------------
+// Repository (/api/git/*)
+
+export interface RepoStatus {
+  /** Checked-out branch name, null when HEAD is detached (or the repo has no commits yet, see `unborn`). */
+  branch: string | null;
+  detached: boolean;
+  unborn: boolean;
+  /** Upstream of the branch, e.g. 'origin/main', or null. */
+  upstream: string | null;
+  /** Remote of the upstream (or the only remote), null when there is none. */
+  remote: string | null;
+  remotes: string[];
+  /** Commits to send / to receive, from the last fetch. */
+  ahead: number;
+  behind: number;
+  /** ISO time of the last fetch qwrite did, null if none this session. */
+  lastFetch: string | null;
+  /** The document relative to the branch's last commit. */
+  doc: 'committed' | 'uncommitted' | 'untracked';
+  /** Files "Commit to branch" would include (repo-relative), when they differ from HEAD. */
+  changedFiles: string[];
+  historyMode: HistoryMode;
+  /** A merge, rebase or similar is in progress in the repository (qwrite will not sync). */
+  operation: string | null;
+  /** Document path relative to the repository root. */
+  docPath: string;
+}
+
+export interface CommitDraft {
+  /** Suggested message, from the rationales of the edits since the last branch commit. */
+  message: string;
+  files: string[];
+}
+
+export interface CommitResult {
+  sha: string;
+  files: string[];
+  status: RepoStatus;
+}
+
+export type SyncErrorCode =
+  | 'uncommitted'
+  | 'no-remote'
+  | 'no-upstream'
+  | 'detached'
+  | 'operation'
+  | 'auth'
+  | 'timeout'
+  | 'network'
+  | 'conflict'
+  | 'dirty'
+  | 'rejected'
+  | 'busy'
+  | 'git';
+
+export interface SyncResult {
+  ok: boolean;
+  /** Set when ok is false. */
+  code?: SyncErrorCode;
+  /** Plain-language summary for the user. */
+  message: string;
+  integrated: 'none' | 'fast-forward' | 'merge';
+  pushed: boolean;
+  /** Commits received that changed the document. */
+  incoming: number;
+  warnings: string[];
+  /** git's own output, for the details view on failure. */
+  details?: string;
+  status: RepoStatus;
+}
+
+export interface CloneRequest {
+  url: string;
+  /** Existing folder to clone into (a new sub-folder is created). */
+  parent: string;
+  /** Name of the new folder (default: from the URL). */
+  name?: string;
+}
+
+/** An identity that has edited the document, for classification overrides. */
+export interface GitIdentity {
+  name: string;
+  email: string;
+  kind: AuthorKind;
+  self: boolean;
+  /** The override in QwriteSettings.authorKinds, if any. */
+  override?: AuthorKind;
 }
 
 export interface BibEntry {
@@ -364,7 +500,9 @@ export type ServerEvent =
    */
   | { type: 'outside-edit'; sha: string; author: string; version: string }
   /** The server's active document changed (File > Open/New/Save a copy/Close); reload everything. `path` is null when no document is open. */
-  | { type: 'doc-switched'; path: string | null };
+  | { type: 'doc-switched'; path: string | null }
+  /** Repository state changed (branch switched, commit, fetch, sync): GET /api/git/status. */
+  | { type: 'repo-changed' };
 
 // ---------------------------------------------------------------------------
 // File dialog (/api/fs/*)

@@ -1,4 +1,4 @@
-import type { AuthorRange, Change, ChangeSet, Version } from './types.js';
+import { isSelf, type AuthorRange, type Change, type ChangeSet, type Version } from './types.js';
 import { diffRuns, Interner, merge3Seq } from './diff.js';
 import { hashText } from './blocks.js';
 import { diffKey, tokenizeForDiff } from './tokens.js';
@@ -84,7 +84,7 @@ export function computeChanges(versions: Version[], opts: ComputeOptions = {}): 
   const baseText = versions[0].text;
   const curText = versions[versions.length - 1].text;
   const intern = new Interner();
-  const keyOf = (v: number) => `${versions[v].author}\u0000${versions[v].authorKind}`;
+  const keyOf = (v: number) => `${versions[v].author}\u0000${versions[v].authorKind}\u0000${isSelf(versions[v]) ? 1 : 0}`;
 
   // ---- 1. attributed token sequence over the chain ----
   const baseToks = tokensOf(baseText, intern);
@@ -157,8 +157,8 @@ export function computeChanges(versions: Version[], opts: ComputeOptions = {}): 
       const len = curToks[j].text.length;
       const last = authorship[authorship.length - 1];
       const ver = versions[v];
-      if (last && last.author === ver.author && last.authorKind === ver.authorKind) last.end += len;
-      else authorship.push({ start: pos, end: pos + len, author: ver.author, authorKind: ver.authorKind });
+      if (last && last.author === ver.author && last.authorKind === ver.authorKind && isSelf(last) === isSelf(ver)) last.end += len;
+      else authorship.push({ start: pos, end: pos + len, author: ver.author, authorKind: ver.authorKind, ...(ver.self !== undefined ? { self: ver.self } : {}) });
       pos += len;
     }
   }
@@ -232,11 +232,11 @@ export function computeChanges(versions: Version[], opts: ComputeOptions = {}): 
     for (let k = 0; k < delV.length; k++) if (delV[k] < 0) delV[k] = fallback;
     for (let k = 0; k < insV.length; k++) if (insV[k] < 0) insV[k] = fallback;
     if (opts.absorbHuman) {
-      // Credit the human's part of a region to the (latest) AI edit in it.
-      const ai = [...insV, ...delV].filter((v) => versions[v].authorKind === 'ai').sort((x, y) => y - x)[0];
+      // Credit the user's part of a region to the (latest) edit by someone else (an AI, a collaborator) in it.
+      const ai = [...insV, ...delV].filter((v) => !isSelf(versions[v])).sort((x, y) => y - x)[0];
       if (ai !== undefined) {
-        for (let k = 0; k < delV.length; k++) if (versions[delV[k]].authorKind === 'human') delV[k] = ai;
-        for (let k = 0; k < insV.length; k++) if (versions[insV[k]].authorKind === 'human') insV[k] = ai;
+        for (let k = 0; k < delV.length; k++) if (isSelf(versions[delV[k]])) delV[k] = ai;
+        for (let k = 0; k < insV.length; k++) if (isSelf(versions[insV[k]])) insV[k] = ai;
       }
     }
 
@@ -336,6 +336,7 @@ export function computeChanges(versions: Version[], opts: ComputeOptions = {}): 
       deleted,
       inserted,
     };
+    if (versions[v0].self !== undefined) ch.self = versions[v0].self;
     if (msgs.length) ch.message = msgs.join('\n');
     if (versions[v0].date) ch.date = versions[v0].date;
     const shas: string[] = [];

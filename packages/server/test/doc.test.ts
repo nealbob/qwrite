@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { DocPayload, PandocBlock, SaveItem } from '@qwrite/core';
 import { DocService } from '../src/doc.js';
 import { ReviewService } from '../src/review.js';
-import { git, makeRepo, rmDir, SAMPLE } from './helpers.js';
+import { git, makeRepo, rmDir, SAMPLE, lastVersion, versionCount, tipRef } from './helpers.js';
 
 const open: DocService[] = [];
 const dirs: string[] = [];
@@ -61,12 +61,12 @@ describe('document service', () => {
   it('save of all-keep items is byte-identical (LF)', async () => {
     const { svc, docPath, dir } = await setup();
     const before = await fs.readFile(docPath);
-    const commits = git(dir, 'rev-list', '--count', 'HEAD');
+    const commits = String(versionCount(dir));
     const doc = await svc.load();
     const res = await svc.saveBlocks({ baseVersion: doc.version, items: keepAll(doc) });
     expect(res.merged).toBe(false);
     expect(Buffer.compare(await fs.readFile(docPath), before)).toBe(0);
-    expect(git(dir, 'rev-list', '--count', 'HEAD')).toBe(commits);
+    expect(String(versionCount(dir))).toBe(commits);
   });
 
   it('save of all-keep items is byte-identical (CRLF) and CRLF survives an edit', async () => {
@@ -90,7 +90,7 @@ describe('document service', () => {
     expect(after).toBe(SAMPLE.replace('Last paragraph', 'Final paragraph'));
     expect(res.doc.text).toBe(after);
     expect(res.doc.version).not.toBe(doc.version);
-    expect(git(dir, 'log', '-1', '--format=%an')).toContain('Tester');
+    expect(lastVersion(dir, '%an')).toContain('Tester');
 
     // A wrapped paragraph with emphasis and a citation keeps its wrapping and markup.
     const doc2 = await svc.load();
@@ -179,7 +179,7 @@ describe('document service', () => {
 
     res = await svc.replyComment(id, 'Done', svc.aiActor('Claude'));
     expect(res.doc.threads[id].entries.map((e) => e.author)).toEqual(['tester', 'claude']);
-    expect(git(dir, 'log', '-1', '--format=%an')).toContain('Claude');
+    expect(lastVersion(dir, '%an')).toContain('Claude');
 
     res = await svc.resolveComment(id, svc.humanActor());
     text = await fs.readFile(docPath, 'utf8');
@@ -194,7 +194,7 @@ describe('document service', () => {
     expect((await review.changes()).changes).toHaveLength(0);
     await fs.writeFile(docPath, SAMPLE.replace('Last paragraph here.', 'Final paragraph, rewritten here.'));
     expect(await svc.checkExternal()).toBe(true);
-    expect(git(dir, 'log', '-1', '--format=%an|%ae|%s')).toBe('Outside edit|outside-edit@qwrite.local|External edit\n');
+    expect(lastVersion(dir, '%an|%ae|%s')).toBe('Outside edit|outside-edit@qwrite.local|External edit\n');
     const ch = await review.changes();
     expect(ch.changes.length).toBeGreaterThan(0);
     expect(ch.changes.every((c) => c.authorKind === 'ai' && c.author === 'Outside edit')).toBe(true);
@@ -223,7 +223,7 @@ describe('document service', () => {
     const rej = await review.reject(ch.changes[0].id);
     expect(rej.changes.changes).toHaveLength(0);
     expect(await fs.readFile(docPath, 'utf8')).toBe(v1);
-    expect(git(dir, 'log', '-1', '--format=%an|%s')).toMatch(/^Tester\|Reject: /);
+    expect(lastVersion(dir, '%an|%s')).toMatch(/^Tester\|Reject: /);
 
     const log = (await fs.readFile(review.logPath, 'utf8')).trim().split('\n').map((l) => JSON.parse(l));
     expect(log.map((l) => l.action)).toEqual(['accept', 'reject']);

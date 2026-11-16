@@ -21,6 +21,13 @@ import type {
   SaveTextRequest,
   SelectionInfo,
   ServerEvent,
+  RepoStatus,
+  CommitDraft,
+  CommitResult,
+  SyncResult,
+  SyncErrorCode,
+  GitIdentity,
+  CloneRequest,
 } from '@qwrite/core/types';
 
 export class ApiError extends Error {
@@ -96,6 +103,15 @@ export const api = {
   rejectAll: () => call<{ doc: DocPayload; changes: ChangesResponse }>('POST', '/api/changes/reject-all'),
   replyComment: (id: string, body: string) => call<SaveResponse>('POST', `/api/comments/${encodeURIComponent(id)}/reply`, { body }),
   resolveComment: (id: string) => call<SaveResponse>('POST', `/api/comments/${encodeURIComponent(id)}/resolve`),
+  // Repository (git)
+  gitStatus: () => call<RepoStatus>('GET', '/api/git/status'),
+  gitIdentities: () => call<GitIdentity[]>('GET', '/api/git/identities'),
+  gitCommitDraft: () => call<CommitDraft>('GET', '/api/git/commit-draft'),
+  gitCommit: (message: string) => call<CommitResult>('POST', '/api/git/commit', { message }),
+  gitFetch: () => call<{ status: RepoStatus; error?: string; code?: SyncErrorCode }>('POST', '/api/git/fetch'),
+  gitSync: () => call<SyncResult>('POST', '/api/git/sync'),
+  gitPublish: (remote?: string) => call<SyncResult>('POST', '/api/git/publish', { remote }),
+  gitClone: (req: CloneRequest) => call<{ path: string }>('POST', '/api/git/clone', req),
 };
 
 /** Connect to /ws with automatic reconnect. Returns a disposer. */

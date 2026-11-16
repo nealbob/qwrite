@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createQwriteApp, safeResolve, type QwriteApp } from '../src/app.js';
 import { buildTrackedMarkdown, parseRenderLog } from '../src/export.js';
 import { extractSection } from '../src/mcp.js';
-import { git, makeRepo, rmDir, SAMPLE } from './helpers.js';
+import { git, makeRepo, rmDir, SAMPLE, lastVersion, versionCount, tipRef } from './helpers.js';
 
 const apps: QwriteApp[] = [];
 const dirs: string[] = [];
@@ -198,7 +198,7 @@ describe('MCP', () => {
 
     r = await call('propose_edit', { find: 'Last paragraph here.', replace: 'Closing paragraph here.', rationale: 'Clearer ending' });
     expect(r.result.isError).toBeFalsy();
-    expect(git(dir, 'log', '-1', '--format=%an|%s')).toBe('Claude|Clearer ending\n');
+    expect(lastVersion(dir, '%an|%s')).toBe('Claude|Clearer ending\n');
     r = await call('propose_edit', { find: 'paragraph', replace: 'para', rationale: 'second', occurrence: 2 });
     expect(r.result.isError).toBeFalsy();
 
@@ -239,7 +239,7 @@ describe('MCP', () => {
     const other = await init('my-cool_agent');
     const edit = (session: string | null, find: string, replace: string, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}, url?: string) =>
       mcp('tools/call', { name: 'propose_edit', arguments: { find, replace, rationale: `edit ${replace}`, ...extra } }, { ...(session ? { 'mcp-session-id': session } : {}), ...headers }, url);
-    const last = () => git(dir, 'log', '-1', '--format=%an|%ae').trim();
+    const last = () => lastVersion(dir, '%an|%ae').trim();
 
     expect((await edit(code.session, 'Intro', 'Introduction')).result.isError).toBeFalsy();
     expect(last()).toBe('Claude Code|claude-code@qwrite.local');
@@ -261,7 +261,7 @@ describe('MCP', () => {
     const ch = (await call('GET', '/api/changes')).json;
     expect(ch.changes.map((c: any) => c.author)).toEqual(expect.arrayContaining(['Claude Code', 'Cursor', 'My Cool Agent', 'Gemini', 'Zoë Bot', 'Copilot', 'AI']));
     expect(ch.changes.every((c: any) => c.authorKind === 'ai')).toBe(true);
-    expect(ch.authors[0]).toEqual({ name: 'Tester', kind: 'human', handle: 'tester', color: 'human' });
+    expect(ch.authors[0]).toEqual({ name: 'Tester', kind: 'human', self: true, handle: 'tester', color: 'human', email: 'tester@example.com' });
     const colors = Object.fromEntries(ch.authors.slice(1).map((a: any) => [a.name, a.color]));
     expect(colors).toEqual({ 'Claude Code': 'c0', Cursor: 'c1', 'My Cool Agent': 'c2', Gemini: 'c3', 'Zoë Bot': 'c4', Copilot: 'c5', AI: 'c6' });
     expect((await call('GET', '/api/doc')).json.text).toContain('{>>@cursor (');
@@ -281,7 +281,7 @@ describe('MCP', () => {
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'propose_edit', arguments: { find: 'Intro', replace: 'Start', rationale: 'r' } } }),
     });
     expect(((await res.json()) as any).result.isError).toBeFalsy();
-    expect(git(dir, 'log', '-1', '--format=%an').trim()).toBe('Claude');
+    expect(lastVersion(dir, '%an').trim()).toBe('Claude');
   });
 });
 

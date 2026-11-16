@@ -81,13 +81,30 @@ describe('git service', () => {
     expect(chain.versions.length).toBe(3);
     expect(chain.versions[2].authorKind).toBe('ai');
 
-    // Rewrite history so Qwrite-Head is no longer an ancestor.
+    // Rewrite history so Qwrite-Head is no longer an ancestor: the chain is rebuilt from the
+    // commit that holds the baseline text (the rewritten root), not given up.
     git(dir, 'reset', '-q', '--hard', 'HEAD~1');
     git(dir, 'commit', '-q', '--amend', '--allow-empty', '-m', 'rewritten');
-    await fs.writeFile(docPath, SAMPLE + 'human now\n');
-    chain = await g.versionChain(SAMPLE + 'human now\n');
+    const rewritten = git(dir, 'rev-parse', 'HEAD').trim();
+    git(dir, '-c', 'user.name=Rebaser', '-c', 'user.email=rebaser@example.com', 'commit', '-q', '--allow-empty', '-m', 'unrelated');
+    await fs.writeFile(docPath, SAMPLE + 'by a colleague\n');
+    git(dir, '-c', 'user.name=Colleague', '-c', 'user.email=colleague@example.com', 'commit', '-q', '-am', 'colleague edit');
+    chain = await g.versionChain(SAMPLE + 'by a colleague\n');
+    expect(chain.fellBack).toBe(false);
+    expect(chain.baseline.head).toBe(rewritten);
+    expect(chain.versions.map((v) => [v.author, v.authorKind, v.self])).toEqual([
+      ['Tester', 'human', true],
+      ['Colleague', 'human', false],
+    ]);
+
+    // Nothing to recover from (the baseline text never existed in this history): the branch commit
+    // holding the current text keeps its author rather than everything becoming the user's.
+    await g.writeBaseline('Completely different.\n', 'f'.repeat(40));
+    chain = await g.versionChain(SAMPLE + 'by a colleague\n');
     expect(chain.fellBack).toBe(true);
-    expect(chain.versions.length).toBe(2);
-    expect(chain.versions.every((v) => v.authorKind === 'human')).toBe(true);
+    expect(chain.versions.map((v) => [v.author, v.self])).toEqual([
+      ['Tester', true],
+      ['Colleague', false],
+    ]);
   });
 });

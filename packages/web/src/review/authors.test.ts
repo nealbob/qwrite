@@ -45,3 +45,26 @@ describe('author colours', () => {
     ]);
   });
 });
+
+describe('human collaborators', () => {
+  const people: AuthorInfo[] = [
+    { name: 'Neal', kind: 'human', self: true, handle: 'neal', color: 'human' },
+    { name: 'Rosa', kind: 'human', self: false, handle: 'rosa', color: 'c0' },
+    { name: 'Claude', kind: 'ai', self: false, handle: 'claude', color: 'c1' },
+  ];
+  const book = new AuthorBook(people, 'Neal');
+  const rosa = { author: 'Rosa', authorKind: 'human', self: false } as Change;
+  const mine = { author: 'Neal', authorKind: 'human', self: true } as Change;
+  it('are coloured from the palette, are not "mine", and count with the others', () => {
+    expect(book.cls('Rosa', 'human')).toBe('qw-by-ai qw-col-c0');
+    expect(book.cls('Neal', 'human')).toBe('qw-by-human');
+    expect(book.handle('rosa')).toEqual({ name: 'Rosa', human: false, cls: 'qw-by-ai qw-col-c0' });
+    expect(book.isAi('rosa')).toBe(false);
+    expect(matchesFilter(rosa, 'human')).toBe(false);
+    expect(matchesFilter(mine, 'human')).toBe(true);
+    expect(matchesFilter(rosa, byFilter('Rosa'))).toBe(true);
+    expect(countsByAuthor([rosa, mine], book).map((x) => [x.name, x.n])).toEqual([['Rosa', 1]]);
+    // only AI authors are offered when re-attributing ("Who made this?")
+    expect(book.aiAuthors().map((a) => a.name)).toEqual(['Claude']);
+  });
+});

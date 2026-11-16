@@ -15,6 +15,8 @@ import { SCHEMES } from '../source/themes';
 import { lookupMeta, metaKeys } from '../pandoc/shortcode';
 import { MenuPanel } from './MenuPanel';
 import { closeDocument, openFileDialog, openPath, revealDocument } from '../files/store';
+import { GitIndicator } from '../git/GitUI';
+import { openGitDialog, startSync } from '../git/store';
 
 function Menu({ label, title, children, disabled }: { label: React.ReactNode; title?: string; disabled?: boolean; children: (close: () => void) => React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -188,6 +190,11 @@ function FileMenu() {
                 ] as const
               ).map(([label, f, tc]) => item(label, () => void run(f, tc), { disabled: !!busy }))}
             </Sub>
+            <div className="qw-menu-sep" />
+            {item('Commit to branch…', () => openGitDialog('commit'), { disabled: !hasDoc })}
+            {item('Sync', () => void startSync(c), { disabled: !hasDoc, hint: 'fetch, merge, push' })}
+            {item('Repository settings…', () => openGitDialog('settings'), { disabled: !hasDoc })}
+            {item('Clone repository…', () => openGitDialog('clone'))}
             <div className="qw-menu-sep" />
             {item('Show in folder', () => void revealDocument(c), { disabled: !hasDoc })}
             {item('Close document', () => void closeDocument(c).catch((e) => c.toast(e instanceof Error ? e.message : String(e))), { disabled: !hasDoc })}
@@ -404,6 +411,7 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
       <ReviewToolbar />
       <div className="qw-tb-spacer" />
       <div className="qw-tb-group qw-tb-right">
+        <GitIndicator />
         <SaveIndicator />
       </div>
     </div>

@@ -4,11 +4,11 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { hashText, stripComments, type Change, type ChangesResponse } from '@qwrite/core';
 import { DocService } from '../src/doc.js';
 import { ReviewService } from '../src/review.js';
-import { git, makeRepo, rmDir } from './helpers.js';
+import { git, makeRepo, rmDir, setMode, tipRef, versionCount, baselineRefOf, MODES } from './helpers.js';
 
 const DOC = `---
 title: "draft"
@@ -26,6 +26,7 @@ afterEach(async () => {
 async function setup(opts: { trackHuman?: boolean; doc?: string } = {}) {
   const r = await makeRepo({ doc: opts.doc ?? DOC, bib: null });
   dirs.push(r.dir);
+  await setMode(r.dir, MODE);
   const svc = await DocService.open(r.docPath, { watch: false });
   open.push(svc);
   const review = new ReviewService(svc);
@@ -35,7 +36,7 @@ async function setup(opts: { trackHuman?: boolean; doc?: string } = {}) {
   const save = async (next: string) => svc.saveText({ baseVersion: hashText(await text()), text: next });
   const edit = async (fn: (t: string) => string) => save(fn(await text()));
   const ai = (next: string, message = 'AI edit') => svc.writeAs(next, { actor: svc.aiActor('Claude'), message, source: 'mcp' });
-  const commits = () => Number(git(r.dir, 'rev-list', '--count', 'HEAD').trim());
+  const commits = () => versionCount(r.dir);
   return { ...r, svc, review, text, save, edit, ai, commits };
 }
 
@@ -49,6 +50,13 @@ async function checkResponse(svc: DocService, res: ChangesResponse) {
 }
 
 const hint = (res: ChangesResponse, c: Change) => ({ change: c, baseline: res.baseline });
+
+let MODE: (typeof MODES)[number] = 'side';
+
+describe.each(MODES)('%s history', (mode) => {
+beforeAll(() => {
+  MODE = mode;
+});
 
 describe('accept / reject while autosaves continue (trackHuman on)', () => {
   it('accepts a change whose id went stale because the user kept typing', async () => {
@@ -150,8 +158,8 @@ describe('accept / reject while autosaves continue (trackHuman on)', () => {
         rejected++;
       }
       // the baseline's Qwrite-Head is always an ancestor of HEAD
-      const head = git(dir, 'rev-parse', 'HEAD').trim();
-      const baseMsg = git(dir, 'log', '-1', '--format=%B', 'refs/qwrite/reviewed/paper.qmd');
+      const head = git(dir, 'rev-parse', tipRef(dir)).trim();
+      const baseMsg = git(dir, 'log', '-1', '--format=%B', baselineRefOf(dir));
       const qh = /Qwrite-Head:\s*(\w+)/.exec(baseMsg)![1];
       git(dir, 'merge-base', '--is-ancestor', qh, head);
     }
@@ -166,10 +174,12 @@ describe('accept / reject while autosaves continue (trackHuman on)', () => {
 describe('trackHuman setting', () => {
   it('defaults to off, persists per document in .qwrite/settings.json and validates', async () => {
     const { review, dir } = await setup();
-    expect(await review.getSettings()).toEqual({ trackHuman: false, outsideEditAuthor: 'ask', authorColors: {} });
-    expect(await review.patchSettings({ trackHuman: true })).toEqual({ trackHuman: true, outsideEditAuthor: 'ask', authorColors: {} });
+    const defaults = { trackHuman: false, outsideEditAuthor: 'ask', authorColors: {}, historyMode: mode, companionFiles: 'commit', syncReviewState: false, backgroundFetch: false, authorKinds: {} };
+    expect(await review.getSettings()).toEqual(defaults);
+    expect(await review.patchSettings({ trackHuman: true })).toEqual({ ...defaults, trackHuman: true });
     const file = JSON.parse(await fs.readFile(path.join(dir, '.qwrite', 'settings.json'), 'utf8'));
-    expect(file.documents['paper.qmd']).toEqual({ trackHuman: true, outsideEditAuthor: 'ask', authorColors: {} });
+    const { authorColors: _colours, ...shared } = defaults; // colours are kept locally, not in the shared file
+    expect(file.documents['paper.qmd']).toEqual({ ...shared, trackHuman: true });
     await expect(review.patchSettings({ trackHuman: 'yes' as unknown as boolean })).rejects.toMatchObject({ status: 400 });
     await expect(review.patchSettings({ other: 1 } as never)).rejects.toMatchObject({ status: 400 });
   });
@@ -185,7 +195,7 @@ describe('trackHuman setting', () => {
     await checkResponse(svc, res);
     // all in git, as one squashed autosave commit
     expect(commits()).toBe(before + 1);
-    expect(git(dir, 'show', 'HEAD:paper.qmd')).toContain('Line 14 words.');
+    expect(git(dir, 'show', `${tipRef(dir)}:paper.qmd`)).toContain('Line 14 words.');
     // the version chain stays short
     const chain = await svc.git.versionChain(await svc.currentText());
     expect(chain.versions.length).toBeLessThanOrEqual(3);
@@ -239,4 +249,5 @@ describe('trackHuman setting', () => {
     const res = await review.changes();
     expect(res.changes.map((c) => [c.authorKind, c.inserted.trim()])).toEqual([['ai', 'edited']]);
   });
+});
 });
