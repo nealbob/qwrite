@@ -128,18 +128,37 @@ is still available as "Directly on the branch" in Repository settings;
 documents edited that way are moved to qwrite's own history when opened, with
 their pending changes kept.
 
-## Connecting Claude
+## Starting qwrite from an icon (Windows)
 
-The running app serves an MCP endpoint at `http://127.0.0.1:4777/mcp`.
-
-Claude Code:
-
-```sh
-claude mcp add --transport http qwrite http://127.0.0.1:4777/mcp
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install-shortcut.ps1
 ```
 
-Claude Desktop, which launches stdio servers (`qwrite mcp` forwards to the
-running app). Add to `claude_desktop_config.json`:
+creates a `qwrite` shortcut on the Desktop and in the Start menu. It starts the
+app without a console window and opens the start screen; if qwrite is already
+running it just opens a tab on it. The app keeps running in the background
+until File > Quit qwrite or `qwrite stop`. From a terminal, `qwrite
+--background [file.qmd]` does the same, and a second `qwrite file.qmd` opens
+the file in the running app instead of starting another one.
+
+## Connecting Claude
+
+`qwrite mcp` is a stdio MCP server that forwards to the app and **starts the
+app in the background if it is not running**, so Claude connects whether or
+not qwrite was opened first. It also offers `open_document`, so you can ask
+Claude to open a file in qwrite.
+
+Claude Code (all projects):
+
+```sh
+claude mcp add -s user qwrite -- node /path/to/qwrite/packages/server/dist/cli.js mcp
+```
+
+The running app also serves the tools over HTTP at
+`http://127.0.0.1:4777/mcp` (`claude mcp add --transport http qwrite
+http://127.0.0.1:4777/mcp`); that form only connects while the app is running.
+
+Claude Desktop: add to `claude_desktop_config.json`:
 
 ```json
 {

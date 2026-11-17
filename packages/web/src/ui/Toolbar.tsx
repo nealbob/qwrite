@@ -18,7 +18,7 @@ import { SCHEMES } from '../source/themes';
 import { lookupMeta, metaKeys } from '../pandoc/shortcode';
 import { isMac, modeKeyHint } from './modeKey';
 import { MenuPanel } from './MenuPanel';
-import { closeDocument, openFileDialog, openPath, revealDocument } from '../files/store';
+import { closeDocument, openFileDialog, openPath, quitApp, revealDocument } from '../files/store';
 import { GitIndicator } from '../git/GitUI';
 import { openGitDialog, startSync } from '../git/store';
 
@@ -199,6 +199,7 @@ function FileMenu() {
             <div className="qw-menu-sep" />
             {item('Show in folder', () => void revealDocument(c), { disabled: !hasDoc })}
             {item('Close document', () => void closeDocument(c).catch((e) => c.toast(e instanceof Error ? e.message : String(e))), { disabled: !hasDoc })}
+            {item('Quit qwrite', () => void quitApp(c))}
           </>
         );
       }}

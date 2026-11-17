@@ -704,8 +704,21 @@ creates `.qmd` / `.md` files; the Host/Origin checks apply as everywhere.
 `add_comment`, `reply_comment`, `resolve_comment`, `get_pending_changes`,
 `check_render`, `list_references`, `add_reference`, `update_reference`,
 `remove_reference`, `search_references`. Served over Streamable HTTP at
-`/mcp` by the running app, and over stdio by `qwrite mcp` (which forwards to
-the running app's HTTP API, for clients that only launch stdio servers).
+`/mcp` by the running app, and over stdio by `qwrite mcp`, which forwards to
+the running app's HTTP endpoint and starts the app first when none is running
+(again if it was quit meanwhile). The forwarder adds one tool of its own,
+`open_document {path}`: it opens the file in the app and, when no browser tab
+is connected, opens one.
+
+## One app per machine (`server/src/launch.ts`)
+
+`GET /api/health` answers `{ app: 'qwrite', pid, document, viewers }`. Before
+starting, `qwrite [file]` probes the port: a running app is reused (the file
+is opened in it with `/api/fs/open`, the browser brought up) unless `--new` or
+`npm run dev`. `--background` starts the app as a detached, windowless process
+and returns; the Windows shortcut (`scripts/install-shortcut.ps1` →
+`scripts/qwrite-launch.vbs`) uses it. `POST /api/quit` (File > Quit qwrite,
+`qwrite stop`) closes the app through `QwriteApp.onQuit`, set by the CLI.
 
 Writing memory (`get_memory`, `propose_memory_update`) is planned for v0.5.
 

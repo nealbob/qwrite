@@ -90,6 +90,7 @@ export const api = {
   fsSaveAs: (path: string, overwrite = false) => call<{ path: string }>('POST', '/api/fs/save-as', { path, overwrite }),
   fsReveal: () => call<{ ok: true }>('POST', '/api/fs/reveal'),
   fsClose: () => call<{ ok: true }>('POST', '/api/fs/close'),
+  quit: () => call<{ ok: true }>('POST', '/api/quit'),
   // Review
   getChanges: () => call<ChangesResponse>('GET', '/api/changes'),
   acceptChange: (id: string, req: ChangeActionRequest = {}) => call<ChangesResponse>('POST', `/api/changes/${encodeURIComponent(id)}/accept`, req),

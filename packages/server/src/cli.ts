@@ -2,21 +2,30 @@
 import path from 'node:path';
 import { createQwriteApp } from './app.js';
 import { runStdioForwarder } from './mcp.js';
+import { appUrl, openBrowser, openInApp, probe, quitApp, startDetached } from './launch.js';
 
-const USAGE = `qwrite [file.qmd] [--port 4777] [--no-open]
+const USAGE = `qwrite [file.qmd] [--port 4777] [--no-open] [--background] [--new]
 qwrite mcp [--port 4777] [--author "Name"]
+qwrite stop [--port 4777]
 
   <file.qmd>   start the editor for this document (created if missing).
                Without a file the app starts on a start screen (New, Open, recent).
-  mcp          run a stdio MCP server forwarding to a running qwrite app
+               If qwrite is already running, that app is used: the document is
+               opened in it and the browser brought up.
+  mcp          run a stdio MCP server forwarding to the qwrite app, which is
+               started in the background if it is not running
+  stop         stop the running qwrite app
   --port N     port to use (default 4777)
+  --background start the app without a console (it keeps running; \`qwrite stop\`
+               or File > Quit stops it)
+  --new        always start a new app, even if one is running (next free port)
   --author X   (mcp) author name for this client's edits; default: the
                launching MCP client's own name (e.g. Claude Code)
   --no-open    do not open the browser
 `;
 
 function parse(argv: string[]) {
-  const o = { positional: [] as string[], port: 4777, open: true, help: false, portGiven: false, author: undefined as string | undefined };
+  const o = { positional: [] as string[], port: 4777, open: true, help: false, portGiven: false, background: false, fresh: false, author: undefined as string | undefined };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--port' || a === '-p') {
@@ -28,6 +37,8 @@ function parse(argv: string[]) {
     } else if (a === '--author') o.author = argv[++i];
     else if (a.startsWith('--author=')) o.author = a.slice(9);
     else if (a === '--no-open') o.open = false;
+    else if (a === '--background') o.background = true;
+    else if (a === '--new') o.fresh = true;
     else if (a === '-h' || a === '--help') o.help = true;
     else o.positional.push(a);
   }
@@ -44,9 +55,27 @@ async function main() {
     await runStdioForwarder(o.port, { author: o.author });
     return;
   }
+  if (o.positional[0] === 'stop') {
+    if (!(await probe(o.port))) return void console.log(`qwrite: nothing is running on port ${o.port}`);
+    await quitApp(o.port);
+    console.log('qwrite: stopped');
+    return;
+  }
   // `npm run dev -w` runs with the package folder as cwd: resolve relative paths against where npm was invoked.
   const fromNpm = process.env.npm_lifecycle_event === 'dev' || process.env.npm_lifecycle_event === 'start';
   const file = o.positional[0] ? path.resolve(fromNpm && process.env.INIT_CWD ? process.env.INIT_CWD : process.cwd(), o.positional[0]) : null;
+  // One app per machine: a second `qwrite` hands its document to the running one. Not for `npm run dev`
+  // (a development server beside the installed app) or `--new`.
+  if (!o.fresh && process.env.npm_lifecycle_event !== 'dev') {
+    const running = await probe(o.port);
+    if (running || o.background) {
+      if (running && file) await openInApp(o.port, file);
+      else if (!running) await startDetached(o.port, file);
+      console.log(`qwrite: ${running ? 'already running' : 'started in the background'} at ${appUrl(o.port)}`);
+      if (o.open) await openBrowser(o.port);
+      return;
+    }
+  }
   const qw = await createQwriteApp(file);
   const port = await qw.listen(o.port, { tryNext: o.portGiven ? 0 : 20 });
   const url = `http://127.0.0.1:${port}/`;
@@ -64,6 +93,7 @@ qwrite: ${url}   (MCP: ${url}mcp)`);
     await qw.close();
     process.exit(0);
   };
+  qw.onQuit = () => void stop();
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
 }

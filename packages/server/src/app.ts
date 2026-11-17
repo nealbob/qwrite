@@ -59,6 +59,8 @@ export interface QwriteApp {
   port: number;
   listen(port: number, opts?: { tryNext?: number }): Promise<number>;
   close(): Promise<void>;
+  /** Called by `POST /api/quit` (File > Quit, `qwrite stop`). Unset: the route answers 501. */
+  onQuit?: () => void;
 }
 
 /**
@@ -270,6 +272,15 @@ export async function createQwriteApp(
       return { ok: true };
     }),
   );
+
+  // ------------------------------------------------------------------ app lifecycle
+  // `qwrite` asks this before starting: a running app is reused instead of starting a second one.
+  app.get('/api/health', (_req, res) => void res.json({ app: 'qwrite', pid: process.pid, document: cur?.doc.docPath ?? null, viewers: clients.size }));
+  app.post('/api/quit', (_req, res) => {
+    if (!qw.onQuit) return void res.status(501).json({ error: 'This qwrite cannot be stopped from here' });
+    res.json({ ok: true });
+    setTimeout(() => qw.onQuit?.(), 50);
+  });
 
   // ------------------------------------------------------------------ file dialog / switching documents
   app.get('/api/fs/list', wrap((req) => listDir(req.query.dir, cur?.doc.dir)));

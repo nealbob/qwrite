@@ -15,6 +15,7 @@ import type { ReviewService } from './review.js';
 import type { BibService } from './bib.js';
 import type { ExportService } from './export.js';
 import { HttpError, lazy } from './util.js';
+import { appUrl, ensureApp, openBrowser, openInApp, probe } from './launch.js';
 
 export interface AppContext {
   doc: DocService;
@@ -528,7 +529,6 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
  * the client that launched this process (its `initialize` clientInfo).
  */
 export async function runStdioForwarder(port: number, opts: { author?: string } = {}): Promise<void> {
-  const client = new Client({ name: 'qwrite-stdio-forwarder', version: '0.1.0' });
   const server = new Server({ name: 'qwrite', version: '0.1.0' }, { capabilities: { tools: {} } });
   const who = () => cleanAuthorName(opts.author) ?? clientDisplayName(server.getClientVersion());
   const withAuthor: typeof fetch = (url, init) => {
@@ -537,13 +537,58 @@ export async function runStdioForwarder(port: number, opts: { author?: string } 
     if (a) headers.set('X-Qwrite-Author', encodeURIComponent(a));
     return fetch(url, { ...init, headers });
   };
-  try {
-    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), { fetch: withAuthor }));
-  } catch (e) {
-    console.error(`qwrite mcp: cannot reach the qwrite app on port ${port}. Start it first with \`qwrite <file.qmd>\`.\n${(e as Error).message}`);
-    process.exit(1);
-  }
-  server.setRequestHandler(ListToolsRequestSchema, async () => client.listTools());
-  server.setRequestHandler(CallToolRequestSchema, async (req) => (await client.callTool(req.params)) as any);
+
+  // The app is started on first use if it is not running (and again if it was quit meanwhile), so an
+  // MCP client launched before qwrite still connects.
+  let client: Client | null = null;
+  const connect = async (): Promise<Client> => {
+    await ensureApp(port);
+    const c = new Client({ name: 'qwrite-stdio-forwarder', version: '0.1.0' });
+    await c.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), { fetch: withAuthor }));
+    return (client = c);
+  };
+  const forward = async <T>(fn: (c: Client) => Promise<T>): Promise<T> => {
+    if (client && (await probe(port))) {
+      try {
+        return await fn(client);
+      } catch (e) {
+        // A restarted app no longer knows this session: connect again, once. Tool errors pass through.
+        if (!/session|fetch failed|ECONNREFUSED|ECONNRESET|socket/i.test((e as Error).message ?? '')) throw e;
+      }
+    }
+    client?.close().catch(() => {});
+    return fn(await connect());
+  };
+
+  server.setRequestHandler(ListToolsRequestSchema, async () => {
+    const r = await forward((c) => c.listTools());
+    return { ...r, tools: [...r.tools.filter((t) => t.name !== OPEN_DOCUMENT_TOOL.name), OPEN_DOCUMENT_TOOL] };
+  });
+  server.setRequestHandler(CallToolRequestSchema, async (req) => {
+    if (req.params.name === OPEN_DOCUMENT_TOOL.name) {
+      return guarded(async () => {
+        const file = String((req.params.arguments as { path?: unknown } | undefined)?.path ?? '');
+        if (!path.isAbsolute(file)) throw new Error('`path` must be an absolute path to a .qmd or .md file');
+        const before = await ensureApp(port);
+        await openInApp(port, file);
+        const shown = before.viewers > 0;
+        if (!shown) await openBrowser(port);
+        return text(`Opened ${file} in qwrite (${appUrl(port)}).${shown ? '' : ' A browser tab was opened for the human.'}`);
+      }) as any;
+    }
+    return (await forward((c) => c.callTool(req.params))) as any;
+  });
   await server.connect(new StdioServerTransport());
 }
+
+/** Offered by `qwrite mcp` only: it needs no open document, and the forwarder can bring the app up. */
+const OPEN_DOCUMENT_TOOL = {
+  name: 'open_document',
+  description:
+    'Open a Quarto document (.qmd / .md, absolute path) in the qwrite app, starting the app if needed, and show it to the human in their browser. qwrite holds one document at a time: this replaces the open one (its edits are already saved). Use it before the other tools when they answer "No document is open", or when the human asks to work on another file.',
+  inputSchema: {
+    type: 'object' as const,
+    properties: { path: { type: 'string', description: 'Absolute path of the document to open.' } },
+    required: ['path'],
+  },
+};
