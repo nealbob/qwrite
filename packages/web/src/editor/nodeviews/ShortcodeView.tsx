@@ -1,7 +1,7 @@
 import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
 import { NodeSelection } from '@tiptap/pm/state';
 import { useAppState } from '../../ui/context';
-import { lookupMeta, metaKeyOf } from '../../pandoc/shortcode';
+import { lookupMeta, metaKeyOf, parseShortcode } from '../../pandoc/shortcode';
 
 /**
  * A Quarto shortcode as an inline, non-editable chip. `{{< meta key >}}` shows
@@ -27,13 +27,15 @@ export function ShortcodeView(props: NodeViewProps) {
     cls += ' qw-field';
     if (value !== null) {
       shown = value;
-      title = `${text} = ${value}`;
+      title = `Field: ${text}`;
     } else {
       cls += ' is-missing';
       shown = key;
-      title = `${text}: "${key}" is not set in the document details`;
+      title = `Field: ${text} ("${key}" is not set in the document details)`;
     }
   }
+  // A paragraph holding only this chip is drawn as a page-break rule (styles.css, `p:has(> .qw-pagebreak:only-child)`).
+  if (parseShortcode(text).name === 'pagebreak') cls += ' qw-pagebreak';
   return (
     <NodeViewWrapper as="span" className={`${cls}${props.selected ? ' is-selected' : ''}`} title={title} onClick={select} data-shortcode={text}>
       {shown}

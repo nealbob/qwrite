@@ -5,6 +5,7 @@
 import type { Editor } from '@tiptap/core';
 import { Fragment, Slice, type Node as PMNode, type Schema } from '@tiptap/pm/model';
 import { TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
+import { isTableNoteNode, TABLE_NOTE_ATTR } from '../editor/paraStyle';
 import {
   CellSelection,
   TableMap,
@@ -363,20 +364,32 @@ export const editCaption: Cmd = (state, dispatch) => {
   return true;
 };
 
-/** A note paragraph right below the table ("Note: ..."), cursor at its end. */
+/**
+ * A note paragraph right below the table ("*Note:* ..."), cursor at its end, inside a
+ * `::: {.table-note}` div: a new div, or the one already right after the table (a source after a note).
+ */
 export function addNote(prefix = 'Note: '): Cmd {
   return (state, dispatch) => {
     const t = findQwTable(state);
     if (!t) return false;
     if (dispatch) {
-      const at = t.pos + t.node.nodeSize;
+      const end = t.pos + t.node.nodeSize;
       // Only the word is italic: an emphasis ending in a space is not valid markdown.
       const word = prefix.trimEnd();
       const p = state.schema.nodes.paragraph.create({ plain: false }, [
         state.schema.text(word, [state.schema.marks.italic.create()]),
         state.schema.text(prefix.slice(word.length) || ' '),
       ]);
-      const tr = state.tr.insert(at, p);
+      const next = state.doc.resolve(end).nodeAfter;
+      const tr = state.tr;
+      let at: number;
+      if (isTableNoteNode(next)) {
+        at = end + next!.nodeSize - 1; // end of the existing note's content
+        tr.insert(at, p);
+      } else {
+        tr.insert(end, state.schema.nodes.div.create({ pattr: TABLE_NOTE_ATTR }, p));
+        at = end + 1;
+      }
       tr.setSelection(TextSelection.create(tr.doc, at + 1 + prefix.length)).setStoredMarks([]);
       dispatch(tr.scrollIntoView());
     }

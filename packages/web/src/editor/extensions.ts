@@ -18,7 +18,8 @@ import { CiteView } from './nodeviews/CiteView';
 import { FootnoteView } from './nodeviews/FootnoteView';
 import { ShortcodeView } from './nodeviews/ShortcodeView';
 import { FigureView } from './nodeviews/FigureView';
-import { CalloutView, DivView, LockedView, TableView } from './nodeviews/BlockViews';
+import { CalloutView, DivView, LockedView, RefsView, TableView } from './nodeviews/BlockViews';
+import { isHtmlComment, HtmlCommentSkip } from './htmlComment';
 import { stringify } from '../pandoc/text';
 import { reviewPlugin } from '../review/plugin';
 import { pagePlugin } from '../page/plugin';
@@ -41,6 +42,7 @@ const REACT_VIEWS: Record<string, ViewComponent> = {
   rawBlock: LockedView,
   opaqueBlock: LockedView,
   lockedBlock: LockedView,
+  refsBlock: RefsView,
 };
 
 function el(tag: string, cls: string, text?: string): HTMLElement {
@@ -53,7 +55,9 @@ function el(tag: string, cls: string, text?: string): HTMLElement {
 /** Small inline atoms rendered with plain DOM. */
 const DOM_VIEWS: Record<string, (node: PMNode) => HTMLElement> = {
   rawInline: (n) => {
-    const e = el('code', 'qw-raw-inline', n.attrs.text);
+    const comment = isHtmlComment(n.attrs.format, n.attrs.text);
+    const e = el('code', comment ? 'qw-raw-inline qw-html-comment' : 'qw-raw-inline', n.attrs.text);
+    if (comment) e.dataset.comment = 'true';
     e.title = `Raw ${n.attrs.format} (read-only)`;
     return e;
   },
@@ -155,5 +159,21 @@ export function editorExtensions(c: DocController): AnyExtension[] {
     },
   });
 
-  return [...exts, UndoRedo, Dropcursor, Gapcursor, ListKeymap, behaviour, TableBehaviour];
+  // Ctrl/Cmd+Enter inserts a page break, except in code and line blocks, which keep their own binding.
+  const pageBreakKey = Extension.create({
+    name: 'qwPageBreakKey',
+    // Above HardBreak's own Mod-Enter; code and line blocks are excluded below, so theirs still run.
+    priority: 1000,
+    addKeyboardShortcuts() {
+      return {
+        'Mod-Enter': () => {
+          const parent = this.editor.state.selection.$from.parent;
+          if (parent.type.spec.code || parent.type.name === 'lineBlock') return false;
+          return c.insertPageBreak();
+        },
+      };
+    },
+  });
+
+  return [...exts, UndoRedo, Dropcursor, Gapcursor, ListKeymap, HtmlCommentSkip, behaviour, TableBehaviour, pageBreakKey];
 }

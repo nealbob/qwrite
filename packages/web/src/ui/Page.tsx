@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { EditorContent } from '@tiptap/react';
 import type { Editor } from '@tiptap/core';
-import { useAppState } from './context';
+import { useAppState, useController } from './context';
+import { cleanTitle, requestTitle, titlePatch, titleUi } from '../page/title';
 import { useStore } from '../state/store';
 import { derivePageStyle, defaultTarget, availableTargets, type PreviewTarget } from '../page/style';
 import { sheetGeometry, styleToVars } from '../page/css';
 import { getPagePrefs, setPagePrefs, usePagePrefs, ZOOMS, type Zoom } from '../page/prefs';
 import { pageAt, pageConfig, pageLayout } from '../page/plugin';
+import { installLinkClicks } from './links';
 import '../page/page.css';
 
 export function metaString(v: unknown): string {
@@ -39,10 +41,11 @@ function authorsDetailed(v: unknown): Array<{ name: string; affiliation: string 
     .filter((a) => a.name);
 }
 
-/** Live reference list at the end of the page (not editable). */
+/** Live reference list at the end of the page (not editable); a `::: {#refs}` div places it instead. */
 export function ReferencesSection() {
   const html = useAppState((s) => s.bibliographyHtml);
-  if (!html) return null;
+  const placed = useAppState((s) => s.derived.refsPos !== null);
+  if (!html || placed) return null;
   return (
     <section className="qw-references" contentEditable={false} aria-label="References">
       <h2>References</h2>
@@ -51,17 +54,132 @@ export function ReferencesSection() {
   );
 }
 
-/** The title block as the selected format would print it (non-editable, off by default). */
-function TitleBlock({ meta }: { meta: Record<string, unknown> }) {
-  const title = metaString(meta.title);
-  const subtitle = metaString(meta.subtitle);
-  const authors = authorsDetailed(meta.author);
-  const date = metaString(meta.date);
-  const abstract = metaString(meta.abstract);
-  if (!title && !authors.length && !date && !abstract) return null;
+/**
+ * The document title (YAML `title:`), edited in place as plain text. Enter or leaving the field
+ * commits, Escape cancels; emptying it removes the `title` key. Not part of the ProseMirror document.
+ */
+function TitleField({ title }: { title: string | null }) {
+  const c = useController();
+  const ref = useRef<HTMLDivElement>(null);
+  const focusPending = useStore(titleUi, (s) => s.focusPending);
+  const cancelled = useRef(false);
+  // Keep the DOM text in step with the front matter while the field is not being edited.
+  useEffect(() => {
+    const el = ref.current;
+    if (el && document.activeElement !== el && el.textContent !== (title ?? '')) el.textContent = title ?? '';
+  }, [title]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!focusPending || !el) return;
+    titleUi.set({ focusPending: false });
+    el.focus();
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    r.collapse(false);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(r);
+  }, [focusPending]);
+  const commit = () => {
+    const el = ref.current;
+    if (!el) return;
+    const patch = titlePatch(title, el.textContent ?? '');
+    titleUi.set({ adding: false });
+    if (!patch) {
+      el.textContent = title ?? '';
+      return;
+    }
+    if (patch.set.title !== undefined) el.textContent = String(patch.set.title);
+    void c.saveFrontMatter(patch.set, patch.unset).catch((e) => c.toast(e instanceof Error ? e.message : String(e)));
+  };
+  const remove = () => {
+    titleUi.set({ adding: false });
+    if (title !== null) void c.saveFrontMatter({}, ['title']).catch((e) => c.toast(e instanceof Error ? e.message : String(e)));
+  };
+  return (
+    <div className="qw-title-wrap">
+      <div
+        ref={ref}
+        className="qw-tb-title qw-title-field"
+        contentEditable="plaintext-only"
+        suppressContentEditableWarning
+        spellCheck
+        role="textbox"
+        aria-label="Document title (front matter title:)"
+        data-placeholder="Title"
+        onFocus={() => {
+          cancelled.current = false;
+          titleUi.set({ focused: true });
+        }}
+        onBlur={(e) => {
+          // The style dropdown keeps showing "Title" while it is open from here.
+          if (!(e.relatedTarget as HTMLElement | null)?.classList?.contains('qw-style-select')) titleUi.set({ focused: false });
+          if (cancelled.current) {
+            cancelled.current = false;
+            titleUi.set({ adding: false });
+            if (ref.current) ref.current.textContent = title ?? '';
+            return;
+          }
+          commit();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            ref.current?.blur();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            cancelled.current = true;
+            ref.current?.blur();
+          }
+        }}
+        onPaste={(e) => {
+          e.preventDefault();
+          document.execCommand('insertText', false, cleanTitle(e.clipboardData.getData('text/plain')));
+        }}
+      />
+      <button
+        type="button"
+        className="qw-title-remove"
+        title="Remove title"
+        aria-label="Remove title"
+        contentEditable={false}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={remove}
+      >
+        ×
+      </button>
+    </div>
+  );
+}
+
+/** Faint "Add title" in the top margin, shown on hover when the document has no title (not printed). */
+function AddTitle() {
+  return (
+    <button type="button" className="qw-title-add" contentEditable={false} onMouseDown={(e) => e.preventDefault()} onClick={requestTitle} title="Add a title (front matter title:)">
+      Add title
+    </button>
+  );
+}
+
+/**
+ * The title block as the selected format would print it. The title itself is always shown (and
+ * editable) when the front matter has one; the rest (subtitle, authors, date, abstract) only with
+ * View > "Show authors and date (as printed)".
+ */
+function TitleBlock({ meta, showRest }: { meta: Record<string, unknown>; showRest: boolean }) {
+  const adding = useStore(titleUi, (s) => s.adding);
+  const hasTitle = meta.title !== undefined && meta.title !== null;
+  const title = hasTitle ? metaString(meta.title) : null;
+  const subtitle = showRest ? metaString(meta.subtitle) : '';
+  const authors = showRest ? authorsDetailed(meta.author) : [];
+  const date = showRest ? metaString(meta.date) : '';
+  const abstract = showRest ? metaString(meta.abstract) : '';
+  const field = hasTitle || adding;
+  if (!field && !subtitle && !authors.length && !date && !abstract) return <AddTitle />;
   return (
     <header className="qw-titleblock" contentEditable={false} aria-label="Title block (as exported)">
-      {title && <div className="qw-tb-title">{title}</div>}
+      {!field && <AddTitle />}
+      {field && <TitleField title={title} />}
       {subtitle && <div className="qw-tb-subtitle">{subtitle}</div>}
       {authors.length > 0 && (
         <div className="qw-tb-authors">
@@ -129,6 +247,8 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
   const wrapRef = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState(1);
 
+  useEffect(() => installLinkClicks(), []);
+
   useEffect(() => {
     pageConfig.set({ paging, contentHpx: geo.contentHpx, secDepth });
   }, [paging, geo.contentHpx, secDepth]);
@@ -149,11 +269,11 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
 
   const zoom = prefs.zoom === 'fit' ? fit : prefs.zoom;
   const vars = styleToVars(style, prefs.pageBreaks) as CSSProperties;
-  const cls = ['qw-page', 'qw-pv', `qw-pv-${style.engine}`, paging ? 'is-paged' : 'is-continuous', style.columns > 1 ? 'is-columns' : ''].join(' ');
+  const cls = ['qw-page', 'qw-pv', `qw-pv-${style.engine}`, paging ? 'is-paged' : 'is-continuous', style.columns > 1 ? 'is-columns' : '', prefs.htmlComments ? 'qw-show-comments' : ''].join(' ');
   return (
     <div ref={wrapRef} className="qw-zoom" style={{ zoom, display: visible ? undefined : 'none' }}>
       <article className={cls} style={vars} lang={style.lang}>
-        {prefs.titleBlock && meta && <TitleBlock meta={meta} />}
+        {meta && <TitleBlock meta={meta} showRest={prefs.titleBlock} />}
         {style.toc.enabled && <Toc editor={editor} depth={style.toc.depth} title={style.toc.title} numbered={style.sectionNumbers.enabled} withPages={paging} />}
         <EditorContent editor={editor} />
         <ReferencesSection />
@@ -235,7 +355,10 @@ export function PageMenuItems() {
         <span className="qw-menu-check">{prefs.pageBreaks && paged ? '✓' : ''}</span>Show page breaks
       </button>
       <button role="menuitemcheckbox" aria-checked={prefs.titleBlock} onMouseDown={keep} onClick={() => set({ titleBlock: !prefs.titleBlock })}>
-        <span className="qw-menu-check">{prefs.titleBlock ? '✓' : ''}</span>Show title block (as printed)
+        <span className="qw-menu-check">{prefs.titleBlock ? '✓' : ''}</span>Show authors and date (as printed)
+      </button>
+      <button role="menuitemcheckbox" aria-checked={prefs.htmlComments} onMouseDown={keep} onClick={() => set({ htmlComments: !prefs.htmlComments })}>
+        <span className="qw-menu-check">{prefs.htmlComments ? '✓' : ''}</span>Show HTML comments
       </button>
       <div className="qw-menu-head">Zoom</div>
       {ZOOMS.map((z: Zoom) => (

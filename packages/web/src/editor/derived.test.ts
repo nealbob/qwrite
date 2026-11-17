@@ -69,3 +69,20 @@ describe('derived', () => {
     expect(items.map((i) => i.key)).toEqual(['fig-a', 'fig-two', 'fig-missing', 'fisher1925'].filter((k) => k !== 'fig-missing'));
   });
 });
+
+describe('unnumbered headings', () => {
+  it('get no section number and do not advance the count', () => {
+    const md = '# Abstract {.unnumbered}\n\n# Intro {#sec-intro}\n\n## Aside {-}\n\n## Part {#sec-part}\n\n# Appendix {.unnumbered .unlisted}\n\n# Next {#sec-next}\n';
+    const blocks: DocBlock[] = pandoc(md).map((b, i) => ({ id: `b${i}`, index: i, start: 0, end: 0, source: '', kind: 'other', ast: [b] }));
+    const d = computeDerived(toPM(blocks, schema));
+    expect(d.outline.map((o) => [o.text, o.number])).toEqual([
+      ['Abstract', ''],
+      ['Intro', '1'],
+      ['Aside', ''],
+      ['Part', '1.1'],
+      ['Appendix', ''],
+      ['Next', '2'],
+    ]);
+    expect(d.xrefs['sec-part'].number).toBe('1.1');
+  });
+});

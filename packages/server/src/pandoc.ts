@@ -9,6 +9,8 @@ export interface PandocDoc {
 }
 
 /** Wraps the pandoc executable: stdin/stdout, UTF-8, serialised through a small queue. */
+const END_MARK = 'QWRITEENDMARKQWRITE';
+
 export class PandocService {
   private cmd: string | null = null;
   private prefix: string[] = [];
@@ -65,10 +67,22 @@ export class PandocService {
   async write(blocks: PandocBlock[], opts: { columns?: number } = {}): Promise<string> {
     if (blocks.length === 0) return '';
     await this.detect();
-    const doc = { 'pandoc-api-version': this.apiVersion, meta: {}, blocks };
+    // Pandoc's markdown writer drops a `Div ("refs", ...)` that is the last block of the document
+    // (it takes it for citeproc's own reference list), so an end marker keeps it.
+    const last = blocks[blocks.length - 1];
+    const guard = last.t === 'Div' && (last.c as [[string]])[0][0] === 'refs';
+    const all = guard ? [...blocks, { t: 'Para', c: [{ t: 'Str', c: END_MARK }] }] : blocks;
+    const doc = { 'pandoc-api-version': this.apiVersion, meta: {}, blocks: all };
     const wrap = opts.columns ? ['--wrap=auto', `--columns=${opts.columns}`] : ['--wrap=preserve'];
-    return restoreShortcodes(restoreChunks(await this.exec(['-f', 'json', '-t', 'markdown-smart', ...wrap], JSON.stringify(doc))));
+    let md = await this.exec(['-f', 'json', '-t', 'markdown-smart', ...wrap], JSON.stringify(doc));
+    if (guard) md = md.replace(new RegExp(`\\n*${END_MARK}\\n*$`), '\n');
+    return braceTableNote(restoreShortcodes(restoreChunks(md)));
   }
+}
+
+/** Pandoc writes a one-class div as `::: table-note`; qwrite writes table notes as `::: {.table-note}`. */
+export function braceTableNote(md: string): string {
+  return md.replace(/^([ \t]*:{3,}) table-note[ \t]*$/gm, '$1 {.table-note}');
 }
 
 /**

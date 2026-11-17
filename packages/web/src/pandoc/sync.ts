@@ -70,10 +70,31 @@ function offsets(doc: PMNode): number[] {
   return out;
 }
 
-/** Turn node `cur` at `pos` into `next` (same type) with a minimal inner replacement. */
+/**
+ * Turn node `cur` at `pos` into `next` (same type) with minimal changes. Where the two have the
+ * same shape (same number and types of children: table rows and cells, list items...) it recurses,
+ * so a difference only in attributes (e.g. the column specs on every cell of a table whose widths
+ * came back from the server re-derived) is a set of attribute steps, which leave positions and
+ * the cursor alone. A plain replace there would map a cursor inside the table out of it.
+ */
 function patchNode(tr: Transaction, pos: number, cur: PMNode, next: PMNode) {
-  tr.setNodeMarkup(pos, undefined, next.attrs, next.marks);
+  if (!cur.hasMarkup(next.type, next.attrs, next.marks)) tr.setNodeMarkup(pos, undefined, next.attrs, next.marks);
   if (cur.isLeaf) return;
+  if (!cur.isTextblock && cur.childCount === next.childCount && cur.childCount > 0) {
+    let same = true;
+    for (let i = 0; i < cur.childCount && same; i++) same = cur.child(i).type === next.child(i).type;
+    if (same) {
+      const offs: number[] = [];
+      cur.forEach((_c, off) => offs.push(off));
+      // Back to front, so the offsets of earlier children stay valid.
+      for (let i = cur.childCount - 1; i >= 0; i--) {
+        const a = cur.child(i);
+        const b = next.child(i);
+        if (!a.eq(b)) patchNode(tr, pos + 1 + offs[i], a, b);
+      }
+      return;
+    }
+  }
   const start = cur.content.findDiffStart(next.content);
   if (start == null) return;
   let { a: endA, b: endB } = cur.content.findDiffEnd(next.content)!;

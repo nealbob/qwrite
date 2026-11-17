@@ -51,6 +51,15 @@
 .qw-pv .qw-references { font-size: inherit; text-align: left; border-top: 0; margin-top: 1.4em; padding-top: 0; }
 .qw-pv .qw-references h2 { font-family: var(--pv-head); font-weight: var(--pv-hweight); color: var(--pv-hcolor); font-size: var(--pv-h2); margin: var(--pv-hmt) 0 var(--pv-hmb); line-height: 1.2; }
 .qw-pv .qw-references .csl-entry { font-size: inherit; margin: 0 0 0.5em; }
+/* `::: {#refs}`: the reference list drawn where the div is (an atom block; no padding, so page breaks inside line up) */
+.qw-refs-block { margin: 0.6em 0; border-radius: 2px; user-select: text; cursor: default; }
+.qw-refs-block.is-selected, .qw-refs-block.ProseMirror-selectednode { outline: 2px solid var(--qw-accent); outline-offset: 2px; }
+.qw-refs-list .csl-entry { margin: 0 0 0.5em; padding-left: 2em; text-indent: -2em; text-align: left; }
+.qw-refs-empty { color: var(--qw-muted); font: italic 13px var(--qw-sans); border: 1px dashed var(--qw-line); padding: 6px 10px; }
+.qw-refs-notice { font: 12px var(--qw-sans); color: var(--qw-muted); background: var(--qw-line-soft, #f3f3f3); padding: 4px 8px; margin: 0 0 6px; border-radius: 3px; }
+.qw-refs-notice code { font-size: 11px; }
+.qw-refs-notice button { font: inherit; margin-left: 4px; cursor: pointer; }
+.qw-div-refs > .qw-refs-list { margin-top: 0.8em; border-top: 1px solid var(--qw-line-soft, #ddd); padding-top: 0.5em; }
 
 /* columns (typst `columns: n`): shown continuous, without page breaks */
 .qw-pv.is-columns .qw-doc { column-count: var(--pv-cols); column-gap: 1.5em; }
@@ -71,6 +80,25 @@
 .qw-pv-html .qw-titleblock .qw-tb-subtitle { font-weight: 400; color: #555; }
 .qw-pv-html .qw-titleblock .qw-tb-authors { justify-content: flex-start; }
 .qw-pv-html .qw-titleblock .qw-tb-abstract { margin-left: 0; margin-right: 0; text-align: left; }
+/* The title (front matter `title:`), edited in place; × removes the key. */
+.qw-titleblock { opacity: 1; }
+.qw-title-wrap { position: relative; }
+.qw-title-field { user-select: text; cursor: text; outline: none; border-radius: 2px; min-height: 1.25em; }
+.qw-title-field:hover { box-shadow: 0 0 0 4px rgba(0, 0, 0, 0.03); background: rgba(0, 0, 0, 0.03); }
+.qw-title-field:focus { box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.08); background: rgba(37, 99, 235, 0.08); }
+.qw-title-field:empty::before { content: attr(data-placeholder); color: var(--qw-muted, #999); font-weight: inherit; }
+.qw-title-remove {
+  position: absolute; top: 0; right: -1.8em; width: 1.4em; height: 1.4em; padding: 0; border: 0; border-radius: 50%;
+  font: 14px/1.4em var(--qw-sans); color: var(--qw-muted, #888); background: transparent; cursor: pointer; opacity: 0;
+}
+.qw-title-wrap:hover .qw-title-remove, .qw-title-field:focus + .qw-title-remove { opacity: 1; }
+.qw-title-remove:hover { color: #b42318; background: rgba(180, 35, 24, 0.08); }
+/* No title: a faint "Add title" in the top margin, on hover only (zero height in the flow). */
+.qw-title-add {
+  position: absolute; left: var(--pv-ml); right: var(--pv-mr); top: 0; height: var(--pv-mt); padding: 0; border: 0;
+  background: transparent; font: 12px var(--qw-sans); color: var(--qw-muted, #888); cursor: pointer; opacity: 0; transition: opacity 0.15s;
+}
+.qw-title-add:hover { opacity: 0.8; }
 
 /* generated table of contents (non-editable) */
 .qw-toc { margin: 0 0 1.6em; padding: 0.2em 0; text-align: left; user-select: none; }
@@ -103,4 +131,5 @@
 
 @media print {
   .qw-pgbreak, .qw-pgb-last { display: none; }
+  .qw-title-add, .qw-title-remove { display: none; }
 }

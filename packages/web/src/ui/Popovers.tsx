@@ -9,6 +9,7 @@ import type { DocController } from '../editor/controller';
 import type { PopoverTarget } from '../state/app';
 import { useAppState, useController } from './context';
 import { placeBox } from './placement';
+import { externalUrl } from './links';
 
 function nodeAt(c: DocController, pos: number, type: string) {
   const n = c.editor?.state.doc.nodeAt(pos);
@@ -33,7 +34,7 @@ function deleteNode(c: DocController, pos: number, type: string) {
  * Floating panel next to its anchor, kept inside the viewport (shifted, flipped, scrolling).
  * Closed by Escape or a click outside (closing also discards a new, still empty equation or footnote).
  */
-function Shell({ target, children, wide }: { target: PopoverTarget; children: React.ReactNode; wide?: boolean }) {
+function Shell({ target, children, wide, fit, className }: { target: PopoverTarget; children: React.ReactNode; wide?: boolean; fit?: boolean; className?: string }) {
   const c = useController();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -65,9 +66,23 @@ function Shell({ target, children, wide }: { target: PopoverTarget; children: Re
     el.style.visibility = 'visible';
   };
   useLayoutEffect(place);
+  // A popover sized by its content (the math box) follows the user resizing it, staying on screen.
+  useEffect(() => {
+    const el = ref.current;
+    if (!fit || !el || typeof ResizeObserver === 'undefined') return;
+    let w = el.offsetWidth;
+    const ro = new ResizeObserver(() => {
+      if (el.offsetWidth !== w) {
+        w = el.offsetWidth;
+        place();
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [fit]);
   const width = Math.min(wide ? 440 : 340, window.innerWidth - 16);
   return (
-    <div className="qw-popover" ref={ref} role="dialog" style={{ left: 8, top: 8, width, visibility: 'hidden', overflowY: 'auto' }}>
+    <div className={`qw-popover${className ? ' ' + className : ''}`} ref={ref} role="dialog" style={{ left: 8, top: 8, width: fit ? 'max-content' : width, maxWidth: 'calc(100vw - 16px)', visibility: 'hidden', overflowY: 'auto' }}>
       {children}
     </div>
   );
@@ -78,6 +93,8 @@ function close(c: DocController) {
   c.openPopover(null);
   c.editor?.commands.focus();
 }
+
+const MATH_MAX_ROWS = 18;
 
 function MathPopover({ target, display }: { target: PopoverTarget; display: boolean }) {
   const c = useController();
@@ -101,13 +118,14 @@ function MathPopover({ target, display }: { target: PopoverTarget; display: bool
     close(c);
   };
   return (
-    <Shell target={target} wide={display}>
+    <Shell target={target} fit className="qw-pop-math">
       <div className="qw-pop-title">{display ? 'Display equation' : 'Inline math'} (TeX)</div>
       <textarea
         ref={ta}
-        className="qw-input qw-mono"
+        className="qw-input qw-math-input"
         autoFocus
-        rows={display ? 4 : 2}
+        rows={Math.min(MATH_MAX_ROWS, Math.max(display ? 8 : 3, tex.split('\n').length + 1))}
+        style={{ width: display ? 'min(640px, 90vw)' : 'min(420px, 90vw)', maxWidth: '90vw' }}
         placeholder={display ? '\\int_0^1 x^2\\,dx' : 'x^2 + y^2'}
         value={tex}
         onChange={(e) => setTex(e.target.value)}
@@ -345,6 +363,7 @@ function LinkPopover({ target }: { target: PopoverTarget }) {
   const current = editor?.getAttributes('link') ?? {};
   const [href, setHref] = useState<string>(current.href ?? '');
   if (!editor) return null;
+  const openUrl = externalUrl(href);
   const apply = () => {
     const url = href.trim();
     const chain = editor.chain().focus().extendMarkRange('link');
@@ -374,6 +393,11 @@ function LinkPopover({ target }: { target: PopoverTarget }) {
         <button className="qw-btn qw-btn-primary" onClick={apply}>
           Apply
         </button>
+        {openUrl && (
+          <a className="qw-btn" href={openUrl} target="_blank" rel="noopener noreferrer" title="Open the link in a new tab">
+            Open
+          </a>
+        )}
         {editor.isActive('link') && (
           <button
             className="qw-btn"

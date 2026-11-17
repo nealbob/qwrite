@@ -64,6 +64,10 @@ body.qw-col-resizing, body.qw-col-resizing * { cursor: col-resize !important; us
 
 /* A Note:/Source: paragraph right after a table. */
 .qw-doc .qw-table-note { font-size: 0.86em; color: #3b4048; margin-top: -0.6em; }
+/* `::: {.table-note}` (style "Table note"): the same look, no frame; tight paragraphs inside. */
+.qw-doc .qw-table-note-div { line-height: 1.35; margin-bottom: var(--pv-pgap, 0.8em); }
+.qw-doc .qw-table-note-div p, .qw-pv .qw-doc .qw-table-note-div p { margin: 0 0 0.3em; text-indent: 0; }
+.qw-doc .qw-table-note-div > :last-child, .qw-pv .qw-doc .qw-table-note-div p:last-child { margin-bottom: 0; }
 
 /* Menus. */
 .qw-table-menu { max-height: 70vh; overflow-y: auto; min-width: 230px; }

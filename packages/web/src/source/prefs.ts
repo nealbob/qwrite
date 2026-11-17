@@ -6,10 +6,11 @@ export interface SourcePrefs {
   scheme: string;
   lineNumbers: boolean;
   wrap: boolean;
+  vim: boolean;
 }
 
 const KEY = 'qwrite.source.prefs';
-const DEFAULTS: SourcePrefs = { scheme: DEFAULT_SCHEME, lineNumbers: true, wrap: true };
+const DEFAULTS: SourcePrefs = { scheme: DEFAULT_SCHEME, lineNumbers: true, wrap: true, vim: false };
 
 function load(): SourcePrefs {
   try {
@@ -18,6 +19,7 @@ function load(): SourcePrefs {
       scheme: SCHEMES.some((s) => s.id === j.scheme) ? j.scheme : DEFAULTS.scheme,
       lineNumbers: typeof j.lineNumbers === 'boolean' ? j.lineNumbers : DEFAULTS.lineNumbers,
       wrap: typeof j.wrap === 'boolean' ? j.wrap : DEFAULTS.wrap,
+      vim: typeof j.vim === 'boolean' ? j.vim : DEFAULTS.vim,
     };
   } catch {
     return { ...DEFAULTS };

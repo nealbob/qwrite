@@ -308,6 +308,27 @@ export const inserts = {
   callout: (kind: string): SourceCommand => block(`::: {.callout-${kind}}\n`, '\n:::', { contentFromSelection: true }),
   codeBlock: (): SourceCommand => block('```\n', '\n```', { contentFromSelection: true }),
   horizontalRule: (): SourceCommand => block('---', '', {}),
+  /** `{{< pagebreak >}}` as its own block after the paragraph holding the cursor (blank lines around it, none doubled). */
+  pageBreak: (): SourceCommand => (state) => {
+    const doc = state.doc;
+    let line = doc.lineAt(state.selection.main.head);
+    if (line.text.trim() !== '') while (line.number < doc.lines && doc.line(line.number + 1).text.trim() !== '') line = doc.line(line.number + 1);
+    const at = line.text.trim() === '' ? line.from : line.to;
+    return block('{{< pagebreak >}}', '', {})(state.update({ selection: { anchor: at } }).state);
+  },
+  /**
+   * `::: {#refs}` / `:::` (the reference list goes here) after the paragraph holding the cursor.
+   * If the text already has a refs div, its opening fence line is selected instead.
+   */
+  refsDiv: (): SourceCommand => (state) => {
+    const doc = state.doc;
+    const existing = /^[ \t]{0,3}:{3,}[ \t]*\{[^}\n]*#refs\b[^}\n]*\}.*$/m.exec(doc.toString());
+    if (existing) return { selection: { anchor: existing.index, head: existing.index + existing[0].length }, scrollIntoView: true };
+    let line = doc.lineAt(state.selection.main.head);
+    if (line.text.trim() !== '') while (line.number < doc.lines && doc.line(line.number + 1).text.trim() !== '') line = doc.line(line.number + 1);
+    const at = line.text.trim() === '' ? line.from : line.to;
+    return block('::: {#refs}\n:::', '', {})(state.update({ selection: { anchor: at } }).state);
+  },
   /** Line block: `| ` in front of every selected line (or one empty `| ` line). */
   lineBlock: (): SourceCommand => (state) => {
     if (state.selection.main.empty) return block('| ', '', {})(state);
@@ -341,3 +362,181 @@ export const inserts = {
     return block(head, body.slice(head.length), { content: '' });
   },
 };
+
+// ---------------------------------------------------------------------------
+// Paragraph styles: unnumbered headings, table notes (`::: {.table-note}`)
+
+const HEAD_LINE = /^(#{1,6})[ \t]+(.*?)([ \t]*\{([^{}]*)\})?[ \t]*$/;
+
+/** Attribute words of `{#id .class key="v"}` content (quoted values kept whole). */
+function attrWords(s: string): string[] {
+  return s.match(/(?:[^\s"]+(?:"[^"]*")?)+/g) ?? [];
+}
+
+const isAttrBlock = (inner: string) => {
+  const w = attrWords(inner);
+  return w.length > 0 && w.every((x) => /^[#.]\S|^-$|^[\w-]+=/.test(x));
+};
+
+/** A heading line's trailing `{...}` attribute: offsets within the line, or null. */
+function headingAttr(text: string): { level: number; start: number; end: number; inner: string; innerStart: number } | null {
+  const m = HEAD_LINE.exec(text);
+  if (!m || m[3] === undefined || !isAttrBlock(m[4])) return null;
+  const start = m[1].length + (/^[ \t]+/.exec(text.slice(m[1].length))![0].length) + m[2].length;
+  const open = text.indexOf('{', start);
+  return { level: m[1].length, start, end: start + m[3].length, inner: m[4], innerStart: open + 1 };
+}
+
+/** Heading level (0 = none) and whether the heading is `.unnumbered` (or `{-}`) on the cursor line. */
+export function headingInfo(state: EditorState): { level: number; unnumbered: boolean } {
+  const text = state.doc.lineAt(state.selection.main.head).text;
+  const level = headingLevel(state);
+  if (!level) return { level: 0, unnumbered: false };
+  const a = headingAttr(text);
+  return { level, unnumbered: !!a && attrWords(a.inner).some((w) => w === '.unnumbered' || w === '-') };
+}
+
+/**
+ * Set the `#` level (1-6) of the selected lines and add or remove `.unnumbered` in the trailing
+ * attribute: `{#sec-x}` -> `{#sec-x .unnumbered}`, none -> `{.unnumbered}`; removing it drops `{-}`
+ * too, and an attribute left empty. The id, other classes and key-values are kept.
+ */
+export function setHeadingStyle(level: number, unnumbered: boolean): SourceCommand {
+  return (state) => {
+    const base = setHeading(level)(state);
+    if (!base || level <= 0) return base;
+    const changes: ChangeSpec[] = Array.isArray(base.changes) ? [...(base.changes as ChangeSpec[])] : base.changes ? [base.changes] : [];
+    const sel = selectedLines(state).numbers;
+    for (const n of sel) {
+      const line = state.doc.line(n);
+      if (!line.text.trim() && sel.length > 1) continue;
+      const a = headingAttr(line.text);
+      const words = a ? attrWords(a.inner) : [];
+      const has = words.some((w) => w === '.unnumbered' || w === '-');
+      if (unnumbered === has) continue;
+      if (unnumbered) {
+        if (a) {
+          const at = line.from + a.end - 1; // before the closing brace
+          changes.push({ from: at, insert: a.inner.trim() ? ' .unnumbered' : '.unnumbered' });
+        } else {
+          const end = line.from + line.text.replace(/[ \t]+$/, '').length;
+          changes.push({ from: end, insert: ' {.unnumbered}' });
+        }
+      } else if (a) {
+        const rest = words.filter((w) => w !== '.unnumbered' && w !== '-');
+        if (rest.length) changes.push({ from: line.from + a.innerStart, to: line.from + a.end - 1, insert: rest.join(' ') });
+        else changes.push({ from: line.from + a.start, to: line.from + a.end });
+      }
+    }
+    return { changes, userEvent: 'input.format' };
+  };
+}
+
+interface OpenFence {
+  line: number;
+  info: string;
+}
+
+const CODE_OPEN = /^[ \t]{0,3}(`{3,}|~{3,})/;
+const DIV_FENCE = /^[ \t]{0,3}(:{3,})[ \t]*(.*)$/;
+
+/** The fenced divs open at line `upTo` (outermost first), skipping fenced code. */
+function openDivs(state: EditorState, upTo: number): OpenFence[] {
+  const stack: OpenFence[] = [];
+  let code: { ch: string; len: number } | null = null;
+  for (let i = 1; i <= upTo; i++) {
+    const t = state.doc.line(i).text;
+    if (code) {
+      const m = /^[ \t]{0,3}(`+|~+)[ \t]*$/.exec(t);
+      if (m && m[1][0] === code.ch && m[1].length >= code.len) code = null;
+      continue;
+    }
+    const c = CODE_OPEN.exec(t);
+    if (c) {
+      code = { ch: c[1][0], len: c[1].length };
+      continue;
+    }
+    const d = DIV_FENCE.exec(t);
+    if (!d) continue;
+    const info = d[2].replace(/:+[ \t]*$/, '').trim();
+    if (info) stack.push({ line: i, info });
+    else stack.pop();
+  }
+  return stack;
+}
+
+const isNoteInfo = (info: string) => info === 'table-note' || /^\{[^}]*\.table-note(?![\w-])[^}]*\}$/.test(info);
+
+/** The opening fence line of the `.table-note` div around the cursor, or 0. */
+export function tableNoteLine(state: EditorState): number {
+  const open = openDivs(state, state.doc.lineAt(state.selection.main.head).number);
+  for (let i = open.length - 1; i >= 0; i--) if (isNoteInfo(open[i].info)) return open[i].line;
+  return 0;
+}
+
+/** Style id at the cursor, as the toolbar's dropdown uses them ('0', '2', '2u', 'note'). */
+export function sourceStyle(state: EditorState): string {
+  const h = headingInfo(state);
+  if (h.level) return `${h.level}${h.unnumbered ? 'u' : ''}`;
+  return tableNoteLine(state) ? 'note' : '0';
+}
+
+/** Wrap the paragraph(s) around the selection in `::: {.table-note}` / `:::` (null inside a note already). */
+export function wrapTableNote(): SourceCommand {
+  return (state) => {
+    if (tableNoteLine(state)) return null;
+    const doc = state.doc;
+    const nums = selectedLines(state).numbers;
+    let a = nums[0];
+    let b = nums[nums.length - 1];
+    const blank = (n: number) => doc.line(n).text.trim() === '';
+    if (blank(a) && a === b) return block('::: {.table-note}\n', '\n:::', { content: '' })(state);
+    while (a > 1 && !blank(a - 1)) a--;
+    while (b < doc.lines && !blank(b + 1)) b++;
+    while (a < b && blank(a)) a++;
+    while (b > a && blank(b)) b--;
+    return {
+      changes: [
+        { from: doc.line(a).from, insert: '::: {.table-note}\n' },
+        { from: doc.line(b).to, insert: '\n:::' },
+      ],
+      userEvent: 'input.format',
+    };
+  };
+}
+
+/** Remove the fences of the `.table-note` div around the cursor, keeping its content. */
+export function unwrapTableNote(): SourceCommand {
+  return (state) => {
+    const open = tableNoteLine(state);
+    if (!open) return null;
+    const doc = state.doc;
+    let depth = 0;
+    let code: { ch: string; len: number } | null = null;
+    let close = 0;
+    for (let i = open; i <= doc.lines && !close; i++) {
+      const t = doc.line(i).text;
+      if (code) {
+        const m = /^[ \t]{0,3}(`+|~+)[ \t]*$/.exec(t);
+        if (m && m[1][0] === code.ch && m[1].length >= code.len) code = null;
+        continue;
+      }
+      const c = CODE_OPEN.exec(t);
+      if (c) {
+        code = { ch: c[1][0], len: c[1].length };
+        continue;
+      }
+      const d = DIV_FENCE.exec(t);
+      if (!d) continue;
+      if (d[2].replace(/:+[ \t]*$/, '').trim()) depth++;
+      else if (--depth === 0) close = i;
+    }
+    const o = doc.line(open);
+    const changes: ChangeSpec[] = [{ from: o.from, to: Math.min(o.to + 1, doc.length) }];
+    if (close) {
+      const c = doc.line(close);
+      changes.push(close < doc.lines ? { from: c.from, to: c.to + 1 } : { from: Math.max(o.to + 1, c.from - 1), to: c.to });
+    }
+    return { changes, userEvent: 'input.format' };
+  };
+}

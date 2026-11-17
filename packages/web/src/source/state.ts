@@ -3,11 +3,13 @@ import { Store, useStore } from '../state/store';
 
 export interface SourceFmt {
   level: number;
+  /** Paragraph-style id at the cursor ('0', '2', '2u', 'note'; see editor/paraStyle.ts). */
+  style: string;
   canUndo: boolean;
   canRedo: boolean;
 }
 
-export const NO_SOURCE_FMT: SourceFmt = { level: 0, canUndo: false, canRedo: false };
+export const NO_SOURCE_FMT: SourceFmt = { level: 0, style: '0', canUndo: false, canRedo: false };
 
 export const sourceFmt = new Store<SourceFmt>(NO_SOURCE_FMT);
 

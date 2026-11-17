@@ -224,11 +224,28 @@ the cursor/selection, extending the table; HTML tables likewise (numeric
 columns right-aligned). Per-cell alignment overrides are kept when loaded but
 not offered: markdown cannot write them.
 
-**Notes under a table** ("Add note/source below") are ordinary paragraphs
-right after the table starting with *Source:* / Note:, styled smaller in the
-editor. They render as normal paragraphs below the table in HTML, DOCX and
-Typst; Quarto has no table-notes syntax, and putting them in the caption would
-place them above the table.
+**Notes under a table** ("Add note/source below", or the paragraph style
+"Table note") are a fenced div `::: {.table-note}` right after the table (or a
+figure); a second note/source goes into the same div. Quarto has no
+table-notes syntax, and putting them in the caption would place them above the
+table. In the editor the div is the generic `div` node, drawn frameless and
+small (`DivView` → `.qw-table-note.qw-table-note-div`); Enter in its empty
+last paragraph leaves it (`exitTableNoteOnEnter`). Pandoc writes a one-class
+div as `::: table-note`; the server's `braceTableNote` writes
+`::: {.table-note}`. Older plain paragraphs starting with *Note:* / *Source:*
+after a table keep their smaller look (a decoration) and are not rewritten.
+**Export** (`server/src/tableNote.ts`): when the text has a `.table-note` div,
+the export copy's `filters:` gets a Lua filter appended (after the user's own
+filters; the `.lua` is written next to the temp copy and removed with it). HTML:
+the div stays and a CSS rule (0.85em) is added to the head. Typst: the content
+is wrapped in `#block[#set text(size: 0.85em) …]`. LaTeX: `{\footnotesize …\par}`.
+Word: the div gets `custom-style="Table Note"`, a named paragraph style the
+user can restyle in Word. Pandoc creates that style (based on Body Text, full
+size) when the reference doc lacks it, so after rendering qwrite rewrites
+`word/styles.xml` in the .docx (a minimal zip reader/writer, no dependency)
+giving a pandoc-created `TableNote` style (one without run properties) 0.85 of
+the Normal size and tight spacing; a "Table Note" defined in the user's
+`reference-doc` is left as defined.
 
 **Review.** Changes inside a table map to the cells' text like any prose;
 the cell holding a change is also tinted in the author's colour. The
@@ -595,15 +612,91 @@ creates `.qmd` / `.md` files; the Host/Origin checks apply as everywhere.
   for fenced code (Quarto `{r}`, `{python, echo=FALSE}` info strings are mapped to
   the language), `@codemirror/lang-yaml` for front matter, a regex
   ViewPlugin for citations, cross-refs, `:::` lines, shortcodes, CriticMarkup and
-  math, and selectable colour schemes (preferences in localStorage).
-- **No title block.** Metadata is edited in the Details tab and in source mode.
-  `{{< meta key >}}` (dotted keys allowed) is a `shortcode` inline atom shown as a
+  math, and selectable colour schemes (preferences in localStorage). Display
+  math (`$$...$$`) ranges come from a StateField that scans the whole document
+  (`source/mathRanges.ts`, skipping fences and front matter), so off-screen
+  delimiters still pair; the ViewPlugin intersects them with the viewport.
+  Ctrl+F opens CodeMirror's search/replace panel (`@codemirror/search`); an
+  optional Vim mode (`@replit/codemirror-vim`, off by default, View menu) sits
+  first in the keymap order, with `:w` calling `controller.flush()`.
+- **Title.** The front matter `title:` is shown at the top of the page in visual
+  mode (`TitleField` in `ui/Page.tsx`, styled as the exported title for the
+  preview format) and edited in place as plain text (inline markdown is shown
+  raw): Enter / leaving the field commits through `PATCH /api/doc/frontmatter`,
+  Escape cancels, and emptying it or the hover × ("Remove title") *removes the
+  `title` key* (`page/title.ts`, `titlePatch`). It is not a body node, so
+  exports use Quarto's normal title block and the title appears once. Without
+  a title the page shows only a faint, non-printing "Add title" on hover in the
+  top margin (`.qw-title-add`); Insert ▸ Title shows and focuses an empty field
+  (in source mode it adds `title: Title`). While the field has focus the style
+  dropdown shows "Title". The title sits above the editor, so pagination counts
+  it on page 1 (the layout pass measures from the editor's top). View > "Show
+  authors and date (as printed)" (pref key `titleBlock`) adds the rest of the
+  title block (subtitle, authors, date, abstract). Other metadata is edited in
+  the Details tab and in source mode.
+- **Paragraph styles** (toolbar dropdown; `editor/paraStyle.ts`, source:
+  `setHeadingStyle` / `wrapTableNote` / `unwrapTableNote` / `sourceStyle` in
+  `source/commands.ts`). Ids: `0` Normal, `1`–`4` Heading N, `1u`–`3u` Heading N
+  (unnumbered) (levels 5–6 and `5u` shown when present), `note` Table note.
+  Unnumbered adds the `unnumbered` class to the heading's attr (id, other
+  classes and key-values kept; `{#sec-x}` → `{#sec-x .unnumbered}`, none →
+  `{.unnumbered}`, `{-}` is read as unnumbered); a plain Heading N removes it.
+  Unnumbered headings get no section number in the page view, outline, table
+  of contents or cross-references (`derived.outline`). Table note wraps the
+  paragraph(s) in `::: {.table-note}` (Normal inside one unwraps it); in visual
+  mode the div takes the first wrapped paragraph's origin, so the save is an
+  edit of that block.
+- `{{< meta key >}}` (dotted keys allowed) is a `shortcode` inline atom shown as a
   chip with the current value; other shortcodes are neutral chips. Pandoc delivers
   shortcodes as `Str` runs; `pandoc/shortcode.ts` recognises them and the node keeps
   the original inlines (`orig`), so untouched text is saved as `keep` and edits
   elsewhere in the paragraph leave the shortcode byte-identical. New chips are
   written as raw markdown, and the server undoes Pandoc's `\<` escaping inside
   shortcodes (`restoreShortcodes`).
+  A meta field renders as plain text in the surrounding style (highlight and a
+  `Field: {{< meta x >}}` tooltip only on hover/selection).
+- **HTML comments.** A raw html node whose text is entirely `<!-- ... -->`
+  (`editor/htmlComment.ts`, `isHtmlComment`) stays in the document and is saved
+  verbatim, but is `display: none` in visual mode; View > "Show HTML comments"
+  (page pref `htmlComments`, class `qw-show-comments` on the sheet) shows it as a
+  muted block/chip. `HtmlCommentSkip` moves a NodeSelection off a hidden comment.
+- **Links.** Links never navigate the app's tab: `ui/links.ts` installs a capture
+  click handler on the document; in the editor a plain click only places the
+  cursor and Ctrl/Cmd+click opens a new tab, elsewhere (reference list, popovers,
+  side panel) a click opens a new tab; `#anchors` are left alone and relative
+  paths go through `files/`. The link popover has an Open button.
+- **Page break and mode shortcut.** Insert > Page break (Ctrl/Cmd+Enter in visual
+  mode, bound at priority 1 in `extensions.ts` so code/line-block bindings win)
+  adds a paragraph holding only `{{< pagebreak >}}` after the enclosing
+  top-level block (`controller.insertPageBreak`; source mode uses
+  `inserts.pageBreak`); a paragraph that is only that chip is drawn as a dashed
+  "Page break" rule (`.qw-pagebreak`, CSS `:has`). Ctrl/Cmd+Shift+E or F4
+  switches Visual/Source from anywhere: a capture-phase window listener in
+  `ui/App.tsx` (`ui/modeKey.ts`) so ProseMirror, CodeMirror and Vim never see it.
+- **Reference list placement (`::: {#refs}`).** Pandoc/Quarto put the
+  bibliography inside a Div with id `refs` (after any content it has), else at
+  the end. An empty refs div is the `refsBlock` atom (`editor/schema.ts`; `json`
+  holds the Div verbatim, so an untouched one is `keep` and attributes survive);
+  its node view (`RefsView`) draws the live `bibliographyHtml` there (or a muted
+  "References appear here" placeholder), selectable and deletable as one block.
+  A refs div *with* content stays an editable `div`; its view draws the list
+  after the content, as citeproc does. `derived.refsPos` is set when either
+  exists, and the end-of-page `ReferencesSection` is then not drawn. Insert >
+  "Reference list here" (`editor/refs.ts` `insertRefsTr`; source mode
+  `inserts.refsDiv`) adds `::: {#refs}` / `:::` after the current top-level
+  block, or selects the existing one. `:::{#refs}:::` on one line is *not* an
+  empty div: Pandoc accepts colons after the attributes of an opening fence, so
+  it opens a div that runs to the next closing fence (usually the end of the
+  file, swallowing the appendices, so the list lands at the very end). The div
+  view says so (`ONE_LINE_REFS_RE`, from the block's first source line) and
+  offers "Put the references here" (`closeRefsDivTr`): an empty refs div
+  followed by the former content, all with the div's origin, so the save is one
+  reconciled edit of that block (in practice it adds a closing `:::` line after
+  the user's fence line). The server's markdown writer is given an end marker
+  when a refs Div is the last block, because Pandoc's writer drops a trailing
+  one (`PandocService.write`).
+- **Editor whitespace.** `.ProseMirror.qw-doc { white-space: pre-wrap }` overrides
+  the injected `break-spaces`, so a space at a wrap point hangs at the line end.
 
 ## MCP tools
 
@@ -633,14 +726,17 @@ pagination, one ProseMirror decoration plugin, `page.css`) and
   indent, justified vs ragged text, heading sizes, section numbers (the same
   numbers as the outline and cross-references: `derived.outline`), table of
   contents (`toc`, `toc-depth`, `toc-title`), `columns` (shown continuous),
-  `{{< pagebreak >}}`. The title block is hidden unless View > "Show title
-  block (as exported)" is on.
+  `{{< pagebreak >}}`. The title is always shown (and editable) when the
+  front matter has one; the rest of the title block only with View > "Show
+  authors and date (as printed)".
 - **Approximate**: fonts (Libertinus, Aptos, Computer Modern are rarely
   installed; a metrically close system font is used and nothing is
   downloaded), pagination (blocks are measured and never split, headings
   keep with the next block, so a page can end earlier than in the export;
   blocks taller than a page overflow; the reference list is paginated
-  per entry), LaTeX margins (KOMA defaults, unchecked), Word headers/footers,
+  per entry, both at the end of the page and in a top-level `::: {#refs}`
+  block, whose entries are measured separately and get plain-DOM breaks
+  inside the node view; a refs div with content is one tall block), LaTeX margins (KOMA defaults, unchecked), Word headers/footers,
   Quarto's table-of-contents page numbers. Page numbers are drawn on screen
   even when the export has none.
 - **Pagination**: on idle (220 ms after the last edit, ResizeObserver, font

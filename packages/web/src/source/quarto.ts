@@ -4,7 +4,8 @@
  * CriticMarkup comments and math. Regex based, applied to the visible ranges
  * only, and skipped inside code.
  */
-import { RangeSetBuilder } from '@codemirror/state';
+import { RangeSetBuilder, StateField } from '@codemirror/state';
+import { findMathRanges, type Range } from './mathRanges';
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
 
@@ -20,7 +21,6 @@ export const RULES: Rule[] = [
   { re: /\{\{<[\s\S]*?>\}\}/g, cls: 'cm-qw-shortcode' },
   { re: /\{==[\s\S]*?==\}/g, cls: 'cm-qw-anchor' },
   { re: /\{>>[\s\S]*?<<\}/g, cls: 'cm-qw-comment' },
-  { re: /\$\$[\s\S]+?\$\$/g, cls: 'cm-qw-math' },
   { re: /(?<![\\$\w])\$(?=[^\s$])(?:[^$\n]*[^\s$\\])?\$(?![\w$])/g, cls: 'cm-qw-math' },
   { re: new RegExp(`(?<![\\w@])-?@(?:${XREF})-[\\w.:-]*[\\w]`, 'g'), cls: 'cm-qw-xref' },
   { re: /(?<![\w@.])-?@[A-Za-z_][\w:.#$%&\-+?<>~/]*[\w/]/g, cls: 'cm-qw-cite' },
@@ -36,12 +36,27 @@ function inCode(view: EditorView, pos: number): boolean {
   return false;
 }
 
+/** Display-math ranges of the whole document (so off-screen `$$` still pair correctly). */
+const mathField = StateField.define<Range[]>({
+  create: (state) => findMathRanges(state.doc.toString()),
+  update: (value, tr) => (tr.docChanged ? findMathRanges(tr.state.doc.toString()) : value),
+});
+
 function build(view: EditorView): DecorationSet {
   const items: Array<{ from: number; to: number; cls: string }> = [];
+  const math = view.state.field(mathField);
   for (const { from, to } of view.visibleRanges) {
     const start = view.state.doc.lineAt(from).from;
     const end = view.state.doc.lineAt(to).to;
-    const text = view.state.sliceDoc(start, end);
+    let text = view.state.sliceDoc(start, end);
+    // Display math is decorated whole; the other rules see it blanked out.
+    for (const r of math) {
+      const a = Math.max(r.from, start);
+      const b = Math.min(r.to, end);
+      if (a >= b) continue;
+      items.push({ from: a, to: b, cls: 'cm-qw-math' });
+      text = text.slice(0, a - start) + text.slice(a - start, b - start).replace(/[^\n]/g, ' ') + text.slice(b - start);
+    }
     for (const rule of RULES) {
       rule.re.lastIndex = 0;
       let m: RegExpExecArray | null;
@@ -63,7 +78,7 @@ function build(view: EditorView): DecorationSet {
   return b.finish();
 }
 
-export const quartoDecorations = ViewPlugin.fromClass(
+const quartoPlugin = ViewPlugin.fromClass(
   class {
     decorations: DecorationSet;
     constructor(view: EditorView) {
@@ -75,6 +90,8 @@ export const quartoDecorations = ViewPlugin.fromClass(
   },
   { decorations: (v) => v.decorations },
 );
+
+export const quartoDecorations = [mathField, quartoPlugin];
 
 /** Colours for the decorations; they read well on light and dark schemes. */
 export const quartoTheme = EditorView.baseTheme({

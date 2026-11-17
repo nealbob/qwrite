@@ -12,6 +12,7 @@ import {
 import { patchYamlText, yamlParts, type DocService } from './doc.js';
 import type { ReviewService } from './review.js';
 import { HttpError, Mutex, run } from './util.js';
+import { appendFilter, shrinkDocxTableNoteStyle, TABLE_NOTE_FILTER, usesTableNote } from './tableNote.js';
 
 const PROSE_KINDS = new Set(['paragraph', 'heading', 'list', 'blockquote', 'div']);
 
@@ -178,8 +179,16 @@ export class ExportService {
    * does not set `number-sections` itself (top level or in the chosen format), the copy gets
    * `number-sections: true`. The user's document is never touched.
    */
-  adjustForExport(source: string, meta: Record<string, unknown>, formatKey: string): { source: string; notes: string[] } {
+  adjustForExport(
+    source: string,
+    meta: Record<string, unknown>,
+    formatKey: string,
+    /** File name of the table-note Lua filter, appended to `filters:` when the text has `.table-note` divs. */
+    tableNoteFilter?: string,
+  ): { source: string; notes: string[]; tableNote: boolean } {
     const notes: string[] = [];
+    const tableNote = !!tableNoteFilter && usesTableNote(source);
+    if (tableNote) source = appendFilter(source, tableNoteFilter!);
     const fmt = meta.format && typeof meta.format === 'object' ? (meta.format as Record<string, unknown>)[formatKey] : undefined;
     const own = fmt && typeof fmt === 'object' && 'number-sections' in (fmt as object);
     if (/@sec-[A-Za-z0-9_-]+/.test(source) && !('number-sections' in meta) && !own) {
@@ -192,7 +201,7 @@ number-sections: true
 ${source}`;
       notes.push('qwrite: the document has @sec- cross-references but does not set number-sections; added "number-sections: true" to the temporary export copy only (your document is unchanged).');
     }
-    return { source, notes };
+    return { source, notes, tableNote };
   }
 
   export(req: ExportRequest): Promise<ExportResponse> {
@@ -220,9 +229,12 @@ ${source}`;
       if (ext === 'html') args.push('-M', 'embed-resources:true');
     }
     args.push('--output', outName);
-    const { source, notes } = this.adjustForExport(raw, meta, formatKey);
+    // Same prefix as the temp copy, so cleanup removes it too.
+    const filterName = `.${this.stem()}.qwrite-export-table-note.lua`;
+    const { source, notes, tableNote } = this.adjustForExport(raw, meta, formatKey, filterName);
     let res: { code: number; log: string };
     try {
+      if (tableNote) await fs.writeFile(path.join(this.doc.dir, filterName), TABLE_NOTE_FILTER, 'utf8');
       await fs.writeFile(tmp, source, 'utf8');
       res = await this.quarto(args);
     } finally {
@@ -234,6 +246,14 @@ ${source}`;
         await fs.access(outPath);
       } catch {
         ok = false;
+      }
+    }
+    if (ok && tableNote && ext === 'docx') {
+      try {
+        const next = shrinkDocxTableNoteStyle(await fs.readFile(outPath));
+        if (next) await fs.writeFile(outPath, next);
+      } catch (e) {
+        notes.push(`qwrite: could not set the size of the "Table Note" style in the Word file (${(e as Error).message}); table notes use the style as Word defines it.`);
       }
     }
     const log = [...notes, res.log].filter(Boolean).join('\n');

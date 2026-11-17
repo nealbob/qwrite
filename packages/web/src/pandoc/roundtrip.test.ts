@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DocBlock } from '@qwrite/core/types';
 import { blockToPM, pmToBlocks } from './blocks';
 import { docToAst, fromPM, toPM, buildBookkeeping } from './doc';
+import { isHtmlComment } from '../editor/htmlComment';
 import { autoIdentifier } from './text';
 import { normalize, pandoc, schema } from './testutil';
 
@@ -136,6 +137,15 @@ describe('Pandoc AST <-> ProseMirror', () => {
     }
   });
 
+  it('keeps an html comment block as a raw node recognised as a comment', () => {
+    const b = blocks.find((x) => x.t === 'RawBlock' && isHtmlComment(x.c[0], x.c[1]))!;
+    expect(b).toBeTruthy();
+    const n = blockToPM(b, schema);
+    expect(n.type.name).toBe('rawBlock');
+    expect(isHtmlComment(n.attrs.format, n.attrs.text)).toBe(true);
+    expect(normalize(pmToBlocks(n))).toEqual([normalize(b)]);
+  });
+
   it('maps constructs to the intended node types', () => {
     const types = blocks.map((b) => blockToPM(b, schema).type.name);
     expect(types).toContain('equation');
@@ -241,4 +251,29 @@ describe('autoIdentifier matches pandoc', () => {
       expect(autoIdentifier(h.c[2])).toBe(h.c[1][0]);
     });
   }
+});
+
+describe('table notes and unnumbered headings', () => {
+  const MD = '# Abstract {.unnumbered}\n\n## Data {#sec-data .unnumbered}\n\n| a |\n|---|\n| 1 |\n\n::: {.table-note}\n*Note:* small.\n\n*Source:* data.\n:::\n';
+  const blocks = pandoc(MD);
+  it('a .table-note div is an editable div node and round-trips exactly', () => {
+    const div = blocks.find((b) => b.t === 'Div')!;
+    const n = blockToPM(div, schema);
+    expect(n.type.name).toBe('div');
+    expect(n.attrs.pattr).toEqual(['', ['table-note'], []]);
+    expect(normalize(pmToBlocks(n))).toEqual([normalize(div)]);
+  });
+  it('unnumbered headings keep their class and id', () => {
+    const hs = blocks.filter((b) => b.t === 'Header').map((b) => blockToPM(b, schema));
+    expect(hs.map((h) => h.attrs.pattr)).toEqual([
+      ['abstract', ['unnumbered'], []],
+      ['sec-data', ['unnumbered'], []],
+    ]);
+    hs.forEach((h, i) => expect(normalize(pmToBlocks(h))).toEqual([normalize(blocks.filter((b) => b.t === 'Header')[i])]));
+  });
+  it('unedited: only keep items', () => {
+    const docBlocks: DocBlock[] = blocks.map((b, i) => ({ id: `b${i}`, index: i, start: 0, end: 0, source: '', kind: 'other', ast: [b] }));
+    const doc = toPM(docBlocks, schema);
+    expect(fromPM(doc, buildBookkeeping(doc, docBlocks))).toEqual(docBlocks.map((b) => ({ keep: b.id })));
+  });
 });

@@ -464,7 +464,9 @@ export class BibService {
     const files = (await this.files()).filter((f) => existsSync(f));
     const mtimes = await Promise.all(files.map(async (f) => (await fs.stat(f)).mtimeMs));
     const csl = typeof meta.csl === 'string' ? (/^https?:/.test(meta.csl) ? meta.csl : path.resolve(this.host.docDir, meta.csl)) : '';
-    const cacheKey = JSON.stringify([files, mtimes, csl, cites]);
+    // `nocite` (e.g. '@*') adds uncited entries to the list, as in the export.
+    const nocite = typeof meta.nocite === 'string' ? meta.nocite.replace(/\s+/g, ' ').trim() : '';
+    const cacheKey = JSON.stringify([files, mtimes, csl, nocite, cites]);
     const hit = this.renderCache.get(cacheKey);
     if (hit) return hit;
 
@@ -484,6 +486,7 @@ export class BibService {
       `bibliography: ${JSON.stringify(files.map(fwd))}`,
       ...(csl ? [`csl: ${JSON.stringify(fwd(csl))}`] : []),
       'link-citations: false',
+      ...(nocite ? [`nocite: ${JSON.stringify(nocite)}`] : []),
       '---',
     ].join('\n');
     const body = cites.map((c) => (c.trim() ? c.replace(/\n+/g, ' ') : '.')).join('\n\n');

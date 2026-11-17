@@ -5,9 +5,13 @@ import { useAppState } from '../../ui/context';
 import { blocksToHtml, inlinesToHtml, tableToHtml } from '../../pandoc/html';
 import { renderTex } from '../katex';
 import { fileUrl } from '../schema';
+import { isHtmlComment } from '../htmlComment';
 import { tableLabel } from '../derived';
+import { ONE_LINE_REFS_RE } from '../../pandoc/blocks';
+import { closeRefsDivTr } from '../refs';
 import { setKv } from './FigureView';
 import { LabelChip } from '../../ui/LabelChip';
+import { isTableNoteAttr } from '../paraStyle';
 
 export const CALLOUT_TYPES = ['note', 'tip', 'warning', 'important', 'caution'];
 const htmlOpts = { math: renderTex, image: fileUrl };
@@ -52,13 +56,77 @@ function attrLabel(a: PandocAttr): string {
 }
 
 export function DivView(props: NodeViewProps) {
+  const isRefs = props.node.attrs.pattr[0] === 'refs';
+  if (isTableNoteAttr(props.node.attrs.pattr)) {
+    // `::: {.table-note}`: small text under a table or figure, no frame (style "Table note").
+    return (
+      <NodeViewWrapper className="qw-table-note qw-table-note-div" title="Table note (::: {.table-note})">
+        {props.node.attrs.pattr[0] && <LabelChip label={props.node.attrs.pattr[0]} props={props} />}
+        <NodeViewContent />
+      </NodeViewWrapper>
+    );
+  }
   return (
-    <NodeViewWrapper className="qw-div">
+    <NodeViewWrapper className={isRefs ? 'qw-div qw-div-refs' : 'qw-div'}>
       {props.node.attrs.pattr[0] && <LabelChip label={props.node.attrs.pattr[0]} props={props} />}
       <div className="qw-div-label" contentEditable={false}>
         {attrLabel(props.node.attrs.pattr) || 'div'}
       </div>
+      {isRefs && <RefsDivNotice props={props} />}
       <NodeViewContent />
+      {/* Pandoc's citeproc appends the bibliography after the content of a #refs div. */}
+      {isRefs && <ReferenceList />}
+    </NodeViewWrapper>
+  );
+}
+
+/**
+ * A `#refs` div that holds content: the reference list is drawn after that content, as Pandoc does.
+ * When it was opened by a one-line `:::{#refs}:::` (a fence that opens a div which then runs to
+ * the next closing fence, often the end of the file), offer to close it right there.
+ */
+function RefsDivNotice({ props }: { props: NodeViewProps }) {
+  const origin = props.node.attrs.origin as string | null;
+  const firstLine = useAppState((s) => (origin ? (s.payload?.blocks.find((b) => b.id === origin)?.source.split(/\r?\n/, 1)[0] ?? '') : ''));
+  const oneLine = ONE_LINE_REFS_RE.test(firstLine);
+  const closeHere = () => {
+    const pos = props.getPos();
+    if (typeof pos !== 'number') return;
+    const tr = closeRefsDivTr(props.editor.state, pos);
+    if (tr) props.editor.view.dispatch(tr);
+  };
+  return (
+    <div className="qw-refs-notice" contentEditable={false}>
+      {oneLine ? (
+        <>
+          <code>{firstLine.trim()}</code> on one line opens a div that holds everything up to the next <code>:::</code>, so the
+          references are placed after all of it.{' '}
+        </>
+      ) : (
+        <>The reference list is placed after the content of this <code>#refs</code> div. </>
+      )}
+      <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={closeHere} title="Make this an empty ::: {#refs} / ::: div and keep its content after it">
+        Put the references here
+      </button>
+    </div>
+  );
+}
+
+/** The live bibliography (from pandoc --citeproc), or a placeholder. Not editable. */
+function ReferenceList() {
+  const html = useAppState((s) => s.bibliographyHtml);
+  if (!html) return <div className="qw-refs-list qw-refs-empty" contentEditable={false}>References appear here (no citations yet)</div>;
+  return <div className="qw-refs-list" contentEditable={false} dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+/** An empty `::: {#refs}` div: the reference list, drawn in place. Selectable and deletable as one block. */
+export function RefsView(props: NodeViewProps) {
+  return (
+    <NodeViewWrapper
+      className={`qw-refs-block${props.selected ? ' is-selected' : ''}`}
+      title="Reference list (::: {#refs}): generated from the citations. Delete it to put the list back at the end."
+    >
+      <ReferenceList />
     </NodeViewWrapper>
   );
 }
@@ -105,6 +173,14 @@ export function LockedView(props: NodeViewProps) {
   } else {
     head = /^\s*(`{3,}|~{3,})/.test(node.attrs.source) ? 'Code chunk (shown as source; not run)' : 'Source (read-only)';
     body = <pre>{String(node.attrs.source).replace(/\s+$/, '')}</pre>;
+  }
+  if (node.type.name === 'rawBlock' && isHtmlComment(node.attrs.format, node.attrs.text)) {
+    // Hidden unless "Show HTML comments" is on (CSS keyed on .qw-show-comments).
+    return (
+      <NodeViewWrapper className={`qw-html-comment${props.selected ? ' is-selected' : ''}`} data-comment="true">
+        <div contentEditable={false}>{String(node.attrs.text).trim()}</div>
+      </NodeViewWrapper>
+    );
   }
   return (
     <NodeViewWrapper className={`qw-locked${props.selected ? ' is-selected' : ''}`}>

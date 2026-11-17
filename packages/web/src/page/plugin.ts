@@ -155,7 +155,9 @@ export function pagePlugin(c: DocController): Plugin<PState> {
         }, delay);
       };
 
-      const clearRefs = (article: Element | null) => article?.querySelectorAll('.qw-references .qw-pgbreak').forEach((e) => e.remove());
+      // Breaks inside reference lists (end of page, or an in-flow `::: {#refs}` block) are plain DOM, not decorations.
+      const clearRefs = (article: Element | null) =>
+        article?.querySelectorAll('.qw-references .qw-pgbreak, .qw-refs-block .qw-pgbreak').forEach((e) => e.remove());
 
       const run = () => {
         if (destroyed || !view.dom.isConnected) return;
@@ -178,8 +180,11 @@ export function pagePlugin(c: DocController): Plugin<PState> {
         }
         const z = zoomOf(article);
         const doc = view.state.doc;
+        clearRefs(article);
         const blocks: BlockMeasure[] = [];
-        const offsets: number[] = [];
+        // Per measured unit: the document offset of a top-level block (break = widget decoration),
+        // or an element inside a reference list (break = DOM inserted before it).
+        const targets: Array<number | HTMLElement> = [];
         const mbs: number[] = [];
         let prevEl: HTMLElement | null = null;
         let prevMb = 0;
@@ -198,19 +203,32 @@ export function pagePlugin(c: DocController): Plugin<PState> {
               if (!s.classList.contains('qw-pgbreak')) gap += s.getBoundingClientRect().height / z;
             }
           }
-          blocks.push({ h: r.height / z, gapBefore: gap, keepWithNext: node.type.name === 'heading', breakAfter: isPageBreakBlock(node) });
-          offsets.push(offset);
-          mbs.push(mb);
+          // An in-flow reference list (`::: {#refs}`) is paginated per entry, like the end-of-page one.
+          const entries = node.type.name === 'refsBlock' ? Array.from(el.querySelectorAll<HTMLElement>('.csl-entry')) : [];
+          if (entries.length > 1) {
+            entries.forEach((en, i) => {
+              const er = en.getBoundingClientRect();
+              const last = i === entries.length - 1;
+              const top = i === 0 ? r.top : er.top;
+              const bottom = last ? r.bottom : er.bottom;
+              const ecs = getComputedStyle(en);
+              blocks.push({ h: (bottom - top) / z, gapBefore: i === 0 ? gap : Math.max(0, (er.top - prevBottom) / z), keepWithNext: false });
+              targets.push(i === 0 ? offset : en);
+              mbs.push(last ? mb : Math.max(0, parseFloat(ecs.marginBottom) || 0));
+              prevBottom = bottom;
+            });
+          } else {
+            blocks.push({ h: r.height / z, gapBefore: gap, keepWithNext: node.type.name === 'heading', breakAfter: isPageBreakBlock(node) });
+            targets.push(offset);
+            mbs.push(mb);
+            prevBottom = r.bottom;
+          }
           prevEl = el;
           prevMb = mb;
-          prevBottom = r.bottom;
         });
         // The generated reference list continues the flow after the editor.
         const refs = article.querySelector('.qw-references');
-        const nPm = blocks.length;
-        const refEls: HTMLElement[] = [];
         if (refs) {
-          clearRefs(article);
           const items = Array.from(refs.querySelectorAll<HTMLElement>(':scope > h2, .csl-entry'));
           for (const el of items) {
             const r = el.getBoundingClientRect();
@@ -220,7 +238,7 @@ export function pagePlugin(c: DocController): Plugin<PState> {
             mbs.push(Math.max(0, parseFloat(cs.marginBottom) || 0));
             prevEl = el;
             prevBottom = r.bottom;
-            refEls.push(el);
+            targets.push(el);
           }
         }
         // Space above the editor (title block, table of contents) uses up page 1.
@@ -228,14 +246,15 @@ export function pagePlugin(c: DocController): Plugin<PState> {
         const aTop = article.getBoundingClientRect().top;
         const startY = Math.max(0, (view.dom.getBoundingClientRect().top - aTop) / z - pad);
         const pg = paginate(blocks, cfg.contentHpx, startY);
-        const pmBreaks = pg.breaks.filter((b) => b.index < nPm);
-        const refBreaks = pg.breaks.filter((b) => b.index >= nPm);
+        const pmBreaks = pg.breaks.filter((b) => typeof targets[b.index] === 'number');
+        const refBreaks = pg.breaks.filter((b) => typeof targets[b.index] !== 'number');
+        const offsetOf = (b: { index: number }) => targets[b.index] as number;
         const fillOf = (b: { index: number; fill: number }) => Math.max(0, b.fill - (mbs[b.index - 1] ?? 0));
-        const sig = pmBreaks.map((b) => `${offsets[b.index]}:${b.page}:${Math.round(fillOf(b))}`).join('|');
+        const sig = pmBreaks.map((b) => `${offsetOf(b)}:${b.page}:${Math.round(fillOf(b))}`).join('|');
         if (sig !== (pageKey.getState(view.state)?.sig ?? '')) {
           const decos = pmBreaks.map((b) => {
             const fill = fillOf(b);
-            return Decoration.widget(offsets[b.index], () => breakDom(b.page, fill), {
+            return Decoration.widget(offsetOf(b), () => breakDom(b.page, fill), {
               side: -1,
               key: `pg${b.page}:${Math.round(fill)}`,
               ignoreSelection: true,
@@ -244,9 +263,9 @@ export function pagePlugin(c: DocController): Plugin<PState> {
           });
           send({ breaks: DecorationSet.create(doc, decos), sig });
         }
-        for (const b of refBreaks) refEls[b.index - nPm].before(breakDom(b.page, fillOf(b)));
+        for (const b of refBreaks) (targets[b.index] as HTMLElement).before(breakDom(b.page, fillOf(b)));
         (article as HTMLElement).style.setProperty('--pv-trail', `${pg.trail.toFixed(1)}px`);
-        const starts = pmBreaks.map((b) => offsets[b.index]);
+        const starts = pmBreaks.map(offsetOf);
         const prev = pageLayout.get();
         if (prev.pages !== pg.pages || prev.starts.join() !== starts.join()) pageLayout.set({ pages: pg.pages, starts });
         lastSize = article.getBoundingClientRect().height;

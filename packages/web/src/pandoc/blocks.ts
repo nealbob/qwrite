@@ -15,6 +15,23 @@ export function isCalloutAttr(attr: PandocAttr): boolean {
   return attr[1].some((c) => CALLOUT_RE.test(c));
 }
 
+/** A Div with id `refs`: Pandoc's citeproc puts the bibliography inside it (after any content). */
+export function isRefsDiv(b: PandocBlock): boolean {
+  return b.t === 'Div' && (b.c as [PandocAttr, PandocBlock[]])[0][0] === 'refs';
+}
+
+/**
+ * `:::{#refs}:::` written on one line. Pandoc allows colons after the attributes of an
+ * *opening* fence, so this opens a div that runs to the next closing `:::` (often the end of
+ * the file) rather than being an empty div.
+ */
+export const ONE_LINE_REFS_RE = /^[ \t]{0,3}:{3,}[ \t]*\{[^}]*#refs\b[^}]*\}[ \t]*:{3,}[ \t]*$/;
+
+/** The Pandoc block of a new, empty reference-list div (`::: {#refs}` / `:::`). */
+export function newRefsDiv(): PandocBlock {
+  return { t: 'Div', c: [['refs', [], []], []] };
+}
+
 function blocksToPM(blocks: PandocBlock[], schema: Schema): PMNode[] {
   const nodes = blocks.map((b) => blockToPM(b, schema));
   return nodes.length ? nodes : [schema.nodes.paragraph.create({ plain: null })];
@@ -86,6 +103,8 @@ export function blockToPM(b: PandocBlock, schema: Schema): PMNode {
       return N.horizontalRule.create();
     case 'Div': {
       const [attr, blocks] = b.c as [PandocAttr, PandocBlock[]];
+      // `::: {#refs}` with nothing inside: the bibliography goes here (a Div with content stays editable).
+      if (isRefsDiv(b) && !blocks.length) return N.refsBlock.create({ json: b });
       return N[isCalloutAttr(attr) ? 'callout' : 'div'].create({ pattr: attr }, blocksToPM(blocks, schema));
     }
     case 'Figure': {
@@ -207,6 +226,7 @@ export function pmToBlocks(n: PMNode, ctx: Ctx = {}): PandocBlock[] {
       return [pmToTable(n, tableConverters)];
     case 'tableBlock':
     case 'opaqueBlock':
+    case 'refsBlock':
       return a.json ? [a.json] : [];
     case 'rawBlock':
       return [{ t: 'RawBlock', c: [a.format, a.text] }];

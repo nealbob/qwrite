@@ -11,9 +11,11 @@ export interface PagePrefs {
   zoom: Zoom;
   pageBreaks: boolean;
   titleBlock: boolean;
+  /** Show `<!-- -->` comments (hidden by default). */
+  htmlComments: boolean;
 }
 
-export const DEFAULT_PREFS: PagePrefs = { target: 'auto', zoom: 'fit', pageBreaks: true, titleBlock: false };
+export const DEFAULT_PREFS: PagePrefs = { target: 'auto', zoom: 'fit', pageBreaks: true, titleBlock: false, htmlComments: false };
 const PREFIX = 'qwrite.page.prefs:';
 
 export function sanitizePrefs(j: any): PagePrefs {
@@ -23,6 +25,7 @@ export function sanitizePrefs(j: any): PagePrefs {
     zoom: ZOOMS.includes(j?.zoom) ? j.zoom : d.zoom,
     pageBreaks: typeof j?.pageBreaks === 'boolean' ? j.pageBreaks : d.pageBreaks,
     titleBlock: typeof j?.titleBlock === 'boolean' ? j.titleBlock : d.titleBlock,
+    htmlComments: typeof j?.htmlComments === 'boolean' ? j.htmlComments : d.htmlComments,
   };
 }
 

@@ -161,6 +161,38 @@ describe('document service', () => {
     expect(await fs.readFile(docPath, 'utf8')).toBe(SAMPLE.replace('title: "Test doc"\n', ''));
   });
 
+  it('keeps a .table-note div byte-for-byte, and edits inside it touch one line', async () => {
+    const text =
+      '# T\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n: Cap {#tbl-x}\n\n::: {.table-note}\n*Note:* the first\nnote line.\n\n*Source:* data.\n:::\n\nLast paragraph here.\n';
+    const { svc, docPath } = await setup(text);
+    const doc = await svc.load();
+    const note = doc.blocks.find((b) => b.source.startsWith('::: {.table-note}'))!;
+    expect(note.ast![0].t).toBe('Div');
+    expect(note.ast![0].c[0]).toEqual(['', ['table-note'], []]);
+    await svc.saveBlocks({ baseVersion: doc.version, items: editBlock(doc, 'Last paragraph', 'Last', 'Final') });
+    expect(await fs.readFile(docPath, 'utf8')).toBe(text.replace('Last paragraph', 'Final paragraph'));
+    const doc2 = await svc.load();
+    await svc.saveBlocks({ baseVersion: doc2.version, items: editBlock(doc2, '::: {.table-note}', 'data.', 'survey.') });
+    expect(await fs.readFile(docPath, 'utf8')).toBe(text.replace('Last paragraph', 'Final paragraph').replace('data.', 'survey.'));
+  });
+
+  it('wrapping a paragraph in a table note writes a ::: {.table-note} fence', async () => {
+    const text = '# T\n\nNote: made up\nnumbers.\n\nLast.\n';
+    const { svc, docPath } = await setup(text);
+    const doc = await svc.load();
+    const items = doc.blocks.map((b): SaveItem =>
+      b.source.startsWith('Note:') ? { ast: [{ t: 'Div', c: [['', ['table-note'], []], b.ast!] }], origin: b.id } : { keep: b.id },
+    );
+    await svc.saveBlocks({ baseVersion: doc.version, items });
+    expect(await fs.readFile(docPath, 'utf8')).toBe('# T\n\n::: {.table-note}\nNote: made up\nnumbers.\n:::\n\nLast.\n');
+  });
+
+  it('replacing a block list value in the front matter keeps the next key on its own line', async () => {
+    const { svc, docPath } = await setup('---\nfilters:\n  - a.lua\nauthor: Me\n---\n\nText.\n');
+    await svc.patchFrontMatter({ set: { filters: ['a.lua', 'b.lua'] } });
+    expect(await fs.readFile(docPath, 'utf8')).toBe('---\nfilters:\n  - a.lua\n  - b.lua\nauthor: Me\n---\n\nText.\n');
+  });
+
   it('creates front matter when there is none', async () => {
     const { svc, docPath } = await setup('Just text.\n');
     await svc.patchFrontMatter({ set: { title: 'Hi' } });

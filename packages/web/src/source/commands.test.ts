@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EditorSelection, EditorState } from '@codemirror/state';
-import { headingLevel, indent, inserts, insertLink, outdent, setHeading, toggleList, toggleQuote, wrapInline, type SourceCommand } from './commands';
+import { headingInfo, headingLevel, indent, inserts, insertLink, outdent, setHeading, setHeadingStyle, sourceStyle, toggleList, toggleQuote, unwrapTableNote, wrapInline, wrapTableNote, type SourceCommand } from './commands';
 
 /**
  * Run a command on `input`, where `|` marks the cursor or `<` `>` mark the
@@ -129,5 +129,58 @@ describe('links and inserts', () => {
     expect(run(inserts.callout('tip'), 'p\n|')).toBe('p\n\n::: {.callout-tip}\n|\n:::');
     expect(run(inserts.horizontalRule(), 'a|')).toBe('a\n\n---|');
     expect(run(inserts.codeBlock(), '<x = 1>')).toBe('```\n<x = 1>\n```');
+  });
+  it('inserts a page break as its own block after the current paragraph', () => {
+    expect(run(inserts.pageBreak(), 'Some te|xt\nwrapped.\n\n# Next')).toBe('Some text\nwrapped.\n\n{{< pagebreak >}}|\n\n# Next');
+    expect(run(inserts.pageBreak(), 'abc|')).toBe('abc\n\n{{< pagebreak >}}|');
+    expect(run(inserts.pageBreak(), 'a\n\n|\n\nb')).toBe('a\n\n{{< pagebreak >}}|\n\nb');
+    expect(run(inserts.pageBreak(), '|')).toBe('{{< pagebreak >}}|');
+  });
+  it('inserts a reference list div after the current paragraph, or selects the existing one', () => {
+    expect(run(inserts.refsDiv(), '# References\n\n|')).toBe('# References\n\n::: {#refs}\n:::|');
+    expect(run(inserts.refsDiv(), 'Some te|xt\nwrapped.\n\n# Appendix')).toBe('Some text\nwrapped.\n\n::: {#refs}\n:::|\n\n# Appendix');
+    expect(run(inserts.refsDiv(), 'A|\n\n::: {#refs}\n:::\n')).toBe('A\n\n<::: {#refs}>\n:::\n');
+  });
+});
+
+describe('paragraph styles: unnumbered headings and table notes', () => {
+  const at = (doc: string) => EditorState.create({ doc: doc.replace('|', ''), selection: { anchor: doc.indexOf('|') } });
+  it('adds and removes .unnumbered in the heading attribute', () => {
+    expect(run(setHeadingStyle(1, true), 'Abstract|')).toBe('# Abstract| {.unnumbered}');
+    expect(run(setHeadingStyle(2, true), '# Abs|tract')).toBe('## Abs|tract {.unnumbered}');
+    expect(run(setHeadingStyle(1, true), '# Methods| {#sec-m}')).toBe('# Methods| {#sec-m .unnumbered}');
+    expect(run(setHeadingStyle(1, true), '# Methods| {#sec-m .x key="a b"}')).toBe('# Methods| {#sec-m .x key="a b" .unnumbered}');
+    expect(run(setHeadingStyle(1, true), '# A| {-}')).toBe('# A| {-}');
+    expect(run(setHeadingStyle(3, false), '# Methods| {#sec-m .unnumbered}')).toBe('### Methods| {#sec-m}');
+    expect(run(setHeadingStyle(1, false), '# A| {.unnumbered}')).toBe('# A|');
+    expect(run(setHeadingStyle(1, false), '# A| {-}')).toBe('# A|');
+    expect(run(setHeadingStyle(1, false), '# A| {#x}')).toBe('# A| {#x}');
+    // a shortcode at the end is not an attribute
+    const apply = (cmd: SourceCommand, doc: string) => at(doc).update(cmd(at(doc))!).state.doc.toString();
+    expect(apply(setHeadingStyle(1, true), '# {{< meta title >}}|')).toBe('# {{< meta title >}} {.unnumbered}');
+    expect(apply(setHeadingStyle(1, false), '# {{< meta title >}} {#meta-title .unnumbered}|')).toBe('# {{< meta title >}} {#meta-title}');
+  });
+  it('reads heading level, unnumbered and the style id', () => {
+    expect(headingInfo(at('# A {#x .unnumbered}|'))).toEqual({ level: 1, unnumbered: true });
+    expect(headingInfo(at('## A {-}|'))).toEqual({ level: 2, unnumbered: true });
+    expect(headingInfo(at('## A {#x}|'))).toEqual({ level: 2, unnumbered: false });
+    expect(sourceStyle(at('### A {.unnumbered}|'))).toBe('3u');
+    expect(sourceStyle(at('#### A|'))).toBe('4');
+    expect(sourceStyle(at('Plain|'))).toBe('0');
+  });
+  it('wraps the paragraph in a table note and detects it', () => {
+    expect(run(wrapTableNote(), 'Before.\n\nNote: line one\nline| two.\n\nAfter.')).toBe('Before.\n\n::: {.table-note}\nNote: line one\nline| two.\n:::\n\nAfter.');
+    expect(run(wrapTableNote(), '<A.\n\nB.>')).toBe('::: {.table-note}\n<A.\n\nB.>\n:::');
+    expect(sourceStyle(at('::: {.table-note}\nNote: x|\n:::\n'))).toBe('note');
+    expect(sourceStyle(at('::: table-note\nNote: x|\n:::\n'))).toBe('note');
+    expect(sourceStyle(at('::: {.table-note}\nx\n:::\n\nAfter|\n'))).toBe('0');
+    expect(sourceStyle(at('::: {.note}\nx|\n:::\n'))).toBe('0');
+    expect(sourceStyle(at('::: {.table-note}\n```\n:::\n```\nx|\n:::\n'))).toBe('note');
+    expect(run(wrapTableNote(), '::: {.table-note}\nx|\n:::')).toBe('::: {.table-note}\nx|\n:::');
+  });
+  it('unwraps a table note, keeping nested divs', () => {
+    expect(run(unwrapTableNote(), 'A.\n\n::: {.table-note}\nNote: x|.\n\nSource: y.\n:::\n\nB.\n')).toBe('A.\n\nNote: x|.\n\nSource: y.\n\nB.\n');
+    expect(run(unwrapTableNote(), '::: {.table-note}\n::: {.inner}\nx\n:::\ny|\n:::')).toBe('::: {.inner}\nx\n:::\ny|');
+    expect(run(unwrapTableNote(), 'plain|')).toBe('plain|');
   });
 });

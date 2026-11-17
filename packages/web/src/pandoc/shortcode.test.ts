@@ -129,6 +129,12 @@ describe('shortcode round trip', () => {
     expect(docToAst(doc2).length).toBe(blocks.length);
   });
 
+  it('an inserted page break paragraph is a single raw markdown paragraph', () => {
+    const para = schema.nodes.paragraph.create(null, schema.nodes.shortcode.create({ text: '{{< pagebreak >}}', orig: null }));
+    para.check();
+    expect(pmToBlocks(para)).toEqual([{ t: 'Para', c: [{ t: 'RawInline', c: ['markdown', '{{< pagebreak >}}'] }] }]);
+  });
+
   it('a newly inserted chip is written as raw markdown, byte for byte', () => {
     const para = schema.nodes.paragraph.create(null, [schema.text('Hi '), schema.nodes.shortcode.create({ text: '{{< meta title >}}', orig: null })]);
     expect(pmToBlocks(para)).toEqual([{ t: 'Para', c: [{ t: 'Str', c: 'Hi' }, { t: 'Space' }, { t: 'RawInline', c: ['markdown', '{{< meta title >}}'] }] }]);

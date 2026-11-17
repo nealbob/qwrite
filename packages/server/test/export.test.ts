@@ -7,6 +7,8 @@ import { DocService } from '../src/doc.js';
 import { ExportService } from '../src/export.js';
 import { ReviewService } from '../src/review.js';
 import { makeRepo, rmDir } from './helpers.js';
+import YAML from 'yaml';
+import { appendFilter, crc32, readZip, shrinkDocxTableNoteStyle, shrinkTableNoteStyleXml, usesTableNote, writeZip } from '../src/tableNote.js';
 
 const FIXTURES = path.resolve(import.meta.dirname, '../../../fixtures');
 const open: DocService[] = [];
@@ -40,6 +42,81 @@ describe('export', () => {
     const own = exp.adjustForExport('---\nformat:\n  typst:\n    number-sections: false\n---\n\nSee @sec-a.\n', { format: { typst: { 'number-sections': false } } }, 'typst');
     expect(own.source).not.toContain('number-sections: true');
   });
+
+  it('adds the table-note filter after the user\'s own filters, only when a .table-note div is present', async () => {
+    const { exp } = await setup('---\ntitle: x\n---\n\nText.\n');
+    const doc = '---\ntitle: x\nfilters:\n  - mine.lua\n  - other.lua\n---\n\n| a |\n|---|\n| 1 |\n\n::: {.table-note}\nNote: n.\n:::\n';
+    const r = exp.adjustForExport(doc, { title: 'x', filters: ['mine.lua', 'other.lua'] }, 'docx', '.x.qwrite-export-table-note.lua');
+    expect(r.tableNote).toBe(true);
+    const y = YAML.parse(r.source.split('---\n')[1]);
+    expect(y.filters).toEqual(['mine.lua', 'other.lua', '.x.qwrite-export-table-note.lua']);
+    expect(y.title).toBe('x');
+    expect(r.source.endsWith('::: {.table-note}\nNote: n.\n:::\n')).toBe(true);
+    // a single string filter, and no front matter at all
+    expect(YAML.parse(appendFilter('---\nfilters: one.lua\n---\n\nx\n', 'f.lua').split('---\n')[1]).filters).toEqual(['one.lua', 'f.lua']);
+    expect(YAML.parse(appendFilter('::: {.table-note}\nx\n:::\n', 'f.lua').split('---\n')[1]).filters).toEqual(['f.lua']);
+    // no table note: untouched
+    const none = exp.adjustForExport('---\nfilters: [a.lua]\n---\n\n::: {.note}\nx\n:::\n', {}, 'html', 'f.lua');
+    expect(none.tableNote).toBe(false);
+    expect(none.source).not.toContain('f.lua');
+    expect(usesTableNote('::: {#n .table-note}\nx\n:::\n')).toBe(true);
+    expect(usesTableNote('Text about .table-note here.\n')).toBe(false);
+  });
+
+  it('makes a pandoc-created Table Note style small, leaving a user-defined one alone', () => {
+    const styles = (tn: string) =>
+      '<w:styles><w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="22" /></w:rPr></w:rPrDefault></w:docDefaults>' +
+      '<w:style w:default="1" w:styleId="Normal" w:type="paragraph"><w:name w:val="Normal" /></w:style>' +
+      tn +
+      '</w:styles>';
+    const made = '<w:style w:type="paragraph" w:customStyle="1" w:styleId="TableNote"><w:name w:val="Table Note" /><w:basedOn w:val="BodyText" /><w:qFormat /></w:style>';
+    const out = shrinkTableNoteStyleXml(styles(made))!;
+    expect(out).toContain('<w:qFormat /><w:pPr><w:spacing w:before="0"');
+    expect(out).toContain('<w:sz w:val="19" />'); // 0.85 x 11 pt
+    const own = '<w:style w:type="paragraph" w:styleId="TableNote"><w:name w:val="Table Note" /><w:rPr><w:i /></w:rPr></w:style>';
+    expect(shrinkTableNoteStyleXml(styles(own))).toBeNull();
+    expect(shrinkTableNoteStyleXml(styles(''))).toBeNull();
+    // zip round trip: the rewritten entry is readable, the others are byte-identical
+    const entries = [
+      { name: 'a.txt', data: Buffer.from('hello hello hello') },
+      { name: 'word/styles.xml', data: Buffer.from(styles(made)) },
+    ];
+    const zip = writeZip(
+      entries.map((e) => {
+        const z = { name: e.name, nameRaw: Buffer.from(e.name), method: 0, time: 0, date: 0, crc: crc32(e.data), usize: e.data.length, compressed: e.data, extAttr: 0, verMade: 20 } as any;
+        return z;
+      }),
+    );
+    const next = shrinkDocxTableNoteStyle(zip)!;
+    const back = readZip(next);
+    expect(back.map((e) => e.name)).toEqual(['a.txt', 'word/styles.xml']);
+    expect(back[0].data().toString()).toBe('hello hello hello');
+    expect(back[1].data().toString()).toContain('w:sz w:val="19"');
+    expect(back[1].crc).toBe(crc32(back[1].data()));
+  });
+
+  it('renders .table-note divs small in docx, html and typst (pdf), keeping the user\'s filters', async () => {
+    const doc =
+      '---\ntitle: T\nfilters:\n  - mine.lua\n---\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n: Caption {#tbl-x}\n\n::: {.table-note}\n*Note:* small text.\n:::\n\nAfter.\n';
+    const { exp, dir } = await setup(doc);
+    await fs.writeFile(path.join(dir, 'mine.lua'), "function Str(s) if s.text == 'After.' then return pandoc.Str('AfterMine.') end end\n");
+    const docx = await exp.export({ format: 'docx' });
+    expect(docx.ok, docx.log).toBe(true);
+    const zip = readZip(await fs.readFile(docx.outputPath!));
+    const styles = zip.find((e) => e.name === 'word/styles.xml')!.data().toString('utf8');
+    expect(/w:styleId="TableNote"[\s\S]*?<w:sz w:val="\d+"/.test(styles)).toBe(true);
+    const body = zip.find((e) => e.name === 'word/document.xml')!.data().toString('utf8');
+    expect(body).toContain('w:val="TableNote"');
+    expect(body).toContain('AfterMine.');
+    const html = await exp.export({ format: 'html' });
+    expect(html.ok, html.log).toBe(true);
+    const h = await fs.readFile(html.outputPath!, 'utf8');
+    expect(h).toContain('.table-note{font-size:.85em');
+    expect(h).toContain('class="table-note"');
+    const pdf = await exp.export({ format: 'pdf' }); // typst: the raw #block wrapper must compile
+    expect(pdf.ok, pdf.log).toBe(true);
+    expect((await fs.readdir(dir)).filter((f) => f.includes('qwrite-export'))).toEqual([]);
+  }, 300_000);
 
   it('exports report-basic to pdf, docx and html, leaving no temp files and no change to the document', async () => {
     const text = await fs.readFile(path.join(FIXTURES, 'report-basic.qmd'), 'utf8');

@@ -8,11 +8,15 @@ import { CALLOUT_TYPES } from '../editor/nodeviews/BlockViews';
 import { ReviewToolbar } from '../review/ui';
 import { TableMenu, openInsertTable } from '../table/TableUI';
 import { PageMenuItems } from './Page';
-import { insertLink, indent, outdent, setHeading, toggleList, toggleQuote, wrapInline, type InlineKind } from '../source/commands';
+import { insertLink, indent, outdent, setHeading, setHeadingStyle, toggleList, toggleQuote, unwrapTableNote, wrapInline, wrapTableNote, type InlineKind } from '../source/commands';
+import { applyStyle, currentStyle, parseStyleId, styleLabel } from '../editor/paraStyle';
+import { requestTitle, titleUi } from '../page/title';
+import { useStore } from '../state/store';
 import { useSourceFmt } from '../source/state';
 import { setSourcePrefs, useSourcePrefs } from '../source/prefs';
 import { SCHEMES } from '../source/themes';
 import { lookupMeta, metaKeys } from '../pandoc/shortcode';
+import { isMac, modeKeyHint } from './modeKey';
 import { MenuPanel } from './MenuPanel';
 import { closeDocument, openFileDialog, openPath, revealDocument } from '../files/store';
 import { GitIndicator } from '../git/GitUI';
@@ -81,13 +85,9 @@ function Btn(props: { title: string; active?: boolean; disabled?: boolean; onCli
   );
 }
 
-const STYLES = [
-  { label: 'Normal', level: 0 },
-  { label: 'Heading 1', level: 1 },
-  { label: 'Heading 2', level: 2 },
-  { label: 'Heading 3', level: 3 },
-  { label: 'Heading 4', level: 4 },
-];
+/** Paragraph styles (ids: see editor/paraStyle.ts). */
+const STYLES = ['0', '1', '2', '3', '4'];
+const UNNUMBERED_STYLES = ['1u', '2u', '3u'];
 
 function useFormatState(editor: Editor | null) {
   return useEditorState({
@@ -98,6 +98,7 @@ function useFormatState(editor: Editor | null) {
       for (let l = 1; l <= 6; l++) if (e.isActive('heading', { level: l })) level = l;
       return {
         level,
+        style: currentStyle(e.state),
         bold: e.isActive('bold'),
         italic: e.isActive('italic'),
         underline: e.isActive('underline'),
@@ -210,6 +211,7 @@ function ViewMenu() {
   const scheme = useSourcePrefs((p) => p.scheme);
   const numbers = useSourcePrefs((p) => p.lineNumbers);
   const wrap = useSourcePrefs((p) => p.wrap);
+  const vimOn = useSourcePrefs((p) => p.vim);
   return (
     <Menu label="View" title="Page and source view options">
       {() => (
@@ -229,6 +231,9 @@ function ViewMenu() {
           <button role="menuitemcheckbox" aria-checked={wrap} onMouseDown={(e) => e.preventDefault()} onClick={() => setSourcePrefs({ wrap: !wrap })}>
             <span className="qw-menu-check">{wrap ? '✓' : ''}</span>Soft wrap
           </button>
+          <button role="menuitemcheckbox" aria-checked={vimOn} onMouseDown={(e) => e.preventDefault()} onClick={() => setSourcePrefs({ vim: !vimOn })}>
+            <span className="qw-menu-check">{vimOn ? '✓' : ''}</span>Vim keybindings
+          </button>
         </>
       )}
     </Menu>
@@ -241,6 +246,8 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
   const name = useAppState((s) => s.payload?.name ?? '');
   const meta = useAppState((s) => s.payload?.meta);
   const ready = useAppState((s) => !!s.payload);
+  // In source mode the derived data is from the last visual session; the source command checks the text itself.
+  const hasRefs = useAppState((s) => s.mode === 'visual' && s.derived.refsPos !== null);
   const f = useFormatState(editor);
   const sf = useSourceFmt((s) => s);
   const source = mode === 'source';
@@ -251,7 +258,31 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
   const src = (cmd: Parameters<NonNullable<typeof c.sourceView>['run']>[0]) => () => c.sourceView?.run(cmd);
   const act = (visual: () => void, cmd: Parameters<NonNullable<typeof c.sourceView>['run']>[0]) => (source ? src(cmd)() : visual());
   const inline = (kind: InlineKind, visual: () => void) => () => act(visual, wrapInline(kind));
-  const level = source ? sf.level : (f?.level ?? 0);
+  const inTitle = useStore(titleUi, (s) => s.focused) && !source;
+  const style = inTitle ? 'title' : source ? sf.style : (f?.style ?? '0');
+  /** Insert > Title: the title field at the top of the page (front matter `title:`), focused. */
+  const insertTitle = () => {
+    if (source) {
+      // No title field in source mode: add a placeholder title to the front matter (edit it there).
+      if (meta?.title == null) void c.saveFrontMatter({ title: 'Title' }, []).catch((e) => c.toast(e instanceof Error ? e.message : String(e)));
+      else c.toast('The document already has a title (front matter title:).');
+      return;
+    }
+    requestTitle();
+  };
+  const applyParaStyle = (id: string) => {
+    const p = parseStyleId(id);
+    if (source) {
+      if (p.kind === 'heading') c.sourceView?.run(setHeadingStyle(p.level, p.unnumbered));
+      else if (p.kind === 'note') c.sourceView?.run(wrapTableNote());
+      else if (p.kind === 'normal') c.sourceView?.run(sf.level === 0 && sf.style === 'note' ? unwrapTableNote() : setHeading(0));
+      return;
+    }
+    if (!editor) return;
+    const tr = applyStyle(editor.state, id);
+    if (tr) editor.view.dispatch(tr.scrollIntoView());
+    editor.view.focus();
+  };
 
   const linkAction = () => {
     if (source) {
@@ -276,10 +307,10 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
       </span>
       <div className="qw-tb-group">
         <div className="qw-mode-toggle" role="group" aria-label="Editing mode">
-          <button className={mode === 'visual' ? 'is-active' : ''} disabled={!ready} onClick={() => void c.setMode('visual')}>
+          <button className={mode === 'visual' ? 'is-active' : ''} disabled={!ready} title={mode === 'source' ? `Switch to Visual (${modeKeyHint})` : undefined} onClick={() => void c.setMode('visual')}>
             Visual
           </button>
-          <button className={mode === 'source' ? 'is-active' : ''} disabled={!ready} onClick={() => void c.setMode('source')}>
+          <button className={mode === 'source' ? 'is-active' : ''} disabled={!ready} title={mode === 'visual' ? `Switch to Source (${modeKeyHint})` : undefined} onClick={() => void c.setMode('source')}>
             Source
           </button>
         </div>
@@ -295,20 +326,34 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
       <div className="qw-tb-group">
         <select
           className="qw-style-select"
-          value={level}
-          disabled={!on}
-          title="Paragraph style"
+          value={style}
+          disabled={!on && !inTitle}
+          title={inTitle ? 'Paragraph style (the title is the front matter title: field)' : 'Paragraph style'}
+          onBlur={() => titleUi.set({ focused: false })}
           onChange={(e) => {
-            const l = Number(e.target.value);
-            act(() => (l === 0 ? chain().setParagraph().run() : chain().setHeading({ level: l as 1 | 2 | 3 | 4 }).run()), setHeading(l));
+            const id = e.target.value;
+            if (inTitle || id === 'title') {
+              // Styles do not apply to the title: back to it.
+              titleUi.set({ focused: false });
+              return;
+            }
+            applyParaStyle(id);
           }}
         >
-          {STYLES.map((s) => (
-            <option key={s.level} value={s.level}>
-              {s.label}
+          {STYLES.map((id) => (
+            <option key={id} value={id}>
+              {styleLabel(id)}
             </option>
           ))}
-          {level > 4 && <option value={level}>Heading {level}</option>}
+          <optgroup label="Unnumbered">
+            {UNNUMBERED_STYLES.map((id) => (
+              <option key={id} value={id}>
+                {styleLabel(id)}
+              </option>
+            ))}
+          </optgroup>
+          <option value="note">{styleLabel('note')}</option>
+          {![...STYLES, ...UNNUMBERED_STYLES, 'note'].includes(style) && <option value={style}>{styleLabel(style)}</option>}
         </select>
       </div>
       <div className="qw-tb-group">
@@ -372,6 +417,8 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
             );
             return (
               <>
+                {item('Title', () => insertTitle())}
+                <div className="qw-menu-sep" />
                 {item('Citation…', () => c.store.set({ dialog: 'cite' }))}
                 {item('Cross-reference…', () => c.store.set({ dialog: 'xref' }))}
                 {item('Footnote', () => c.insertFootnote())}
@@ -399,9 +446,31 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
                 <div className="qw-menu-sep" />
                 {item('Code block', () => c.insertCodeBlock())}
                 {item('Horizontal rule', () => c.insertRule())}
+                <button
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    close();
+                    c.insertPageBreak();
+                  }}
+                >
+                  Page break
+                  {!source && <span className="qw-menu-hint">{isMac ? '⌘↵' : 'Ctrl+Enter'}</span>}
+                </button>
                 <div className="qw-menu-sep" />
                 {item('Line block (verse, addresses)', () => c.insertLineBlock())}
                 {item('Definition list', () => c.insertDefinitionList())}
+                <div className="qw-menu-sep" />
+                <button
+                  title={hasRefs ? 'The document already has a reference list div (::: {#refs}): go to it' : 'Place the reference list here (::: {#refs}) instead of at the end of the document'}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    close();
+                    c.insertRefs();
+                  }}
+                >
+                  Reference list here
+                  {hasRefs && <span className="qw-menu-hint">— go to existing</span>}
+                </button>
               </>
             );
           }}

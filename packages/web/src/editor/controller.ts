@@ -18,6 +18,7 @@ import { syncWithServer } from '../pandoc/sync';
 import { textToInlines } from '../pandoc/text';
 import { createAppStore, type AppStore, type PopoverTarget } from '../state/app';
 import { computeDerived } from './derived';
+import { insertRefsTr } from './refs';
 import { suggestItems, type SuggestMatch } from './suggest';
 import { EMPTY_ATTR } from './schema';
 import { ReviewController } from '../review/review';
@@ -790,9 +791,53 @@ export class DocController {
     });
   }
 
+  /**
+   * `::: {#refs}` / `:::`: the reference list goes here (Pandoc/Quarto) instead of at the end.
+   * Placed after the current top-level block; if the document has one already, it is selected.
+   */
+  insertRefs(): void {
+    if (this.inSource(inserts.refsDiv())) return;
+    const editor = this.editor;
+    if (!editor) return;
+    const tr = insertRefsTr(editor.state);
+    if (!tr) return;
+    editor.view.dispatch(tr);
+    editor.view.focus();
+    this.scrollToPos(editor.state.selection.from);
+  }
+
   insertRule(): void {
     if (this.inSource(inserts.horizontalRule())) return;
     this.editor?.chain().focus().setHorizontalRule().run();
+  }
+
+  /**
+   * `{{< pagebreak >}}` in its own paragraph after the enclosing top-level block (or in the current
+   * top-level paragraph if it is empty), with the cursor in a new empty paragraph after it.
+   */
+  insertPageBreak(): boolean {
+    if (this.inSource(inserts.pageBreak())) return true;
+    const editor = this.editor;
+    if (!editor) return false;
+    const { state } = editor;
+    const { paragraph, shortcode } = state.schema.nodes;
+    const brk = paragraph.create(null, shortcode.create({ text: '{{< pagebreak >}}', orig: null }));
+    const sel = state.selection;
+    let tr = state.tr;
+    let at: number;
+    if (sel.$from.depth === 0) at = sel.to;
+    else {
+      const top = sel.$from.node(1);
+      if (top.type === paragraph && top.content.size === 0) {
+        at = sel.$from.before(1);
+        tr = tr.delete(at, at + top.nodeSize);
+      } else at = sel.$from.after(1);
+    }
+    tr = tr.insert(at, [brk, paragraph.create()]);
+    tr = tr.setSelection(TextSelection.create(tr.doc, at + brk.nodeSize + 1)).scrollIntoView();
+    editor.view.dispatch(tr);
+    editor.view.focus();
+    return true;
   }
 
   /** `{{< meta key >}}`: a document field reference. */

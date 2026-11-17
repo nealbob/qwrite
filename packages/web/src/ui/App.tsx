@@ -10,6 +10,7 @@ import { Popovers } from './Popovers';
 import { Dialogs } from './Dialogs';
 import { SuggestMenu, Toast } from './Overlays';
 import { SourceEditor } from './SourceEditor';
+import { isModeSwitchKey } from './modeKey';
 import { FileDialog } from '../files/FileDialog';
 import { StartScreen } from '../files/StartScreen';
 import { ReviewOverlays, StatusBar, reviewTabs } from '../review/ui';
@@ -57,6 +58,15 @@ export function App({ controller, extraTabs }: { controller: DocController; extr
   useEffect(() => initGit(controller), [controller]);
 
   useEffect(() => {
+    // Visual <-> Source from anywhere (capture phase, so ProseMirror, CodeMirror and Vim never see the key).
+    const onModeKey = (e: KeyboardEvent) => {
+      if (!isModeSwitchKey(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat || !controller.store.get().payload) return;
+      void controller.setMode(controller.store.get().mode === 'visual' ? 'source' : 'visual');
+    };
+    window.addEventListener('keydown', onModeKey, true);
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
         e.preventDefault();
@@ -73,6 +83,7 @@ export function App({ controller, extraTabs }: { controller: DocController; extr
     window.addEventListener('keydown', onKey);
     window.addEventListener('beforeunload', onUnload);
     return () => {
+      window.removeEventListener('keydown', onModeKey, true);
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('beforeunload', onUnload);
     };

@@ -24,6 +24,7 @@ import { BulletList, OrderedList, ListItem } from '@tiptap/extension-list';
 import type { PandocAttr } from '@qwrite/core/types';
 import { COMMENT_SPAN_ATTR, COMMENT_SPAN_CLASS } from '@qwrite/core/types';
 import { tableSchemaExtensions } from '../table/schema';
+import { exitTableNoteOnEnter } from './paraStyle';
 
 export const EMPTY_ATTR: PandocAttr = ['', [], []];
 
@@ -47,6 +48,7 @@ export const TOP_LEVEL_TYPES = [
   'rawBlock',
   'opaqueBlock',
   'lockedBlock',
+  'refsBlock',
 ];
 
 /** A Tiptap attribute spec that round-trips any JSON value via data-<name>. */
@@ -201,7 +203,20 @@ function containerNode(name: string, qw: string) {
 /** Quarto callout: a Div with class callout-<type>. */
 export const Callout = containerNode('callout', 'callout');
 /** Any other fenced Div, attributes preserved. */
-export const GenericDiv = containerNode('div', 'div');
+export const GenericDiv = containerNode('div', 'div').extend({
+  priority: 150,
+  addKeyboardShortcuts() {
+    return {
+      // Enter in an empty last paragraph of a `.table-note` div leaves the note.
+      Enter: () => {
+        const tr = exitTableNoteOnEnter(this.editor.state);
+        if (!tr) return false;
+        this.editor.view.dispatch(tr);
+        return true;
+      },
+    };
+  },
+});
 
 /** Figure: one image with an editable caption (the node's inline content). */
 export const Figure = Node.create({
@@ -328,6 +343,11 @@ export const RawBlock = atomBlock('rawBlock', { format: '', text: '' }, (a) => a
 export const OpaqueBlock = atomBlock('opaqueBlock', { json: null }, (a) => `[${a.json?.t ?? 'block'}]`);
 /** A source block Pandoc could not isolate (ast null): shown as source, always kept. */
 export const LockedBlock = atomBlock('lockedBlock', { source: '' }, (a) => a.source);
+/**
+ * An empty `::: {#refs}` Div: where Pandoc/Quarto place the bibliography. `json` is the Div
+ * itself (attributes kept verbatim); the node view draws the live reference list there.
+ */
+export const RefsBlock = atomBlock('refsBlock', { json: null }, () => '[references]');
 
 /**
  * Pandoc LineBlock (`| line`): one textblock whose lines are separated by hard breaks, so
@@ -655,6 +675,7 @@ export const schemaExtensions = [
   RawBlock,
   OpaqueBlock,
   LockedBlock,
+  RefsBlock,
   MathInline,
   Cite,
   Footnote,

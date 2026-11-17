@@ -429,9 +429,16 @@ textarea.qw-input { resize: vertical; }
 
 /* shortcodes: {{< meta title >}} and friends */
 .qw-shortcode { display: inline-block; padding: 0 6px; border-radius: 9px; background: #eef1f5; border: 1px solid #dfe3e8; font: 0.85em var(--qw-sans); color: #3a4452; cursor: default; white-space: nowrap; vertical-align: baseline; }
-.qw-shortcode.qw-field { background: #eaf1f9; border-color: #c9d9ec; color: #1d3f66; font-family: inherit; font-size: inherit; }
-.qw-shortcode.qw-field.is-missing { background: #f6f6f7; border-style: dashed; border-color: #cfd3d8; color: var(--qw-muted); font-style: italic; }
-.qw-shortcode.is-selected { outline: 2px solid #9cbbe0; }
+/* a meta field reads as plain text; only hover/selection reveal that it is a field */
+.qw-shortcode.qw-field { display: inline; padding: 0; border: 0; border-radius: 3px; background: none; color: inherit; font: inherit; white-space: inherit; cursor: text; }
+.qw-shortcode.qw-field:hover, .qw-shortcode.qw-field.is-selected { background: #eaf1f9; box-shadow: 0 0 0 2px #eaf1f9; }
+.qw-shortcode.qw-field.is-missing { color: var(--qw-muted); font-style: italic; }
+.qw-shortcode:not(.qw-field).is-selected { outline: 2px solid #9cbbe0; }
+/* a paragraph holding only {{< pagebreak >}}: a centred, muted dashed "Page break" rule (the text is hidden, not removed) */
+.ProseMirror p:has(> .qw-shortcode.qw-pagebreak:only-child) { text-align: center; text-indent: 0; }
+.qw-shortcode.qw-pagebreak:only-child { display: block; padding: 0; border: 0; border-top: 1px dashed #b9c0c9; border-radius: 0; background: none; font-size: 0; line-height: 0; color: transparent; text-align: center; margin: 0.6em 0; overflow: visible; }
+.qw-shortcode.qw-pagebreak:only-child::after { content: 'Page break'; display: inline-block; position: relative; top: -0.65em; padding: 0 10px; font: 11px var(--qw-sans); letter-spacing: 0.04em; color: var(--qw-muted); background: var(--qw-page-bg, #fff); }
+.qw-shortcode.qw-pagebreak:only-child.is-selected { outline: none; border-top-color: #9cbbe0; }
 
 /* review toolbar: room between the markup dropdown and the tracking switch */
 .qw-view-select + .qw-switch { margin-left: 16px; }
@@ -487,3 +494,17 @@ textarea.qw-input { resize: vertical; }
 .qw-git-ids { width: 100%; border-collapse: collapse; font-size: 13px; }
 .qw-git-ids td { padding: 3px 4px; border-top: 1px solid #f0f2f4; }
 .qw-git-ids select { width: auto; }
+
+/* editor text: spaces hang at the end of a wrapped line (ProseMirror's own rule is break-spaces) */
+.ProseMirror.qw-doc { white-space: pre-wrap; }
+
+/* HTML comments: hidden unless "Show HTML comments" is on */
+.qw-doc .qw-html-comment { display: none; margin: 0; }
+.qw-show-comments .qw-doc div.qw-html-comment { display: block; margin: 0.5em 0; padding: 2px 8px; border-left: 3px solid var(--qw-line); color: var(--qw-muted); background: #f6f7f9; font: 11.5px/1.4 var(--qw-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.qw-show-comments .qw-doc code.qw-html-comment { display: inline; padding: 0 4px; border-radius: 3px; color: var(--qw-muted); background: #f1f2f4; font: 11px var(--qw-mono); }
+
+/* math editing popover: sized by the textarea (inline width set in Popovers.tsx), user-resizable */
+.qw-popover.qw-pop-math { box-sizing: border-box; }
+textarea.qw-input.qw-math-input { display: block; box-sizing: border-box; resize: both; min-width: 260px; font: 13px/1.45 var(--qw-mono); }
+.qw-pop-math .qw-math-preview { width: 0; min-width: 100%; box-sizing: border-box; }
+a.qw-btn { text-decoration: none; color: inherit; display: inline-block; }

@@ -110,7 +110,9 @@ export function patchYamlText(inner: string, set: Record<string, unknown>, unset
       continue;
     }
     const keyStart = (p.key as YAML.Node).range![0];
-    edits.push({ start: keyStart, end: valueEnd(p), text: dump(k, v).replace(/\n$/, '') });
+    const end = valueEnd(p);
+    // A block value's range (a `- item` list) ends after its last newline: keep that newline.
+    edits.push({ start: keyStart, end, text: dump(k, v).replace(/\n$/, '') + (inner[end - 1] === '\n' ? '\n' : '') });
   }
   for (const k of unset) {
     const p = existing.get(k);
