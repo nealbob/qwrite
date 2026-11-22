@@ -27,6 +27,8 @@ import { buildSaveRequest } from '../review/comments';
 import { tableStore } from '../table/store';
 
 const AUTOSAVE_MS = 1500;
+/** Idle time before an autosave while the user's own edits are tracked: the redline then waits only for the server. */
+const AUTOSAVE_TRACKED_MS = 700;
 
 export interface SourceView {
   getCursor(): number;
@@ -245,7 +247,7 @@ export class DocController {
     this.scheduleSave();
   }
 
-  private scheduleSave(ms = AUTOSAVE_MS) {
+  private scheduleSave(ms = this.review.store.get().trackHuman === true ? AUTOSAVE_TRACKED_MS : AUTOSAVE_MS) {
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => void this.flush().catch(() => {}), ms);
   }
