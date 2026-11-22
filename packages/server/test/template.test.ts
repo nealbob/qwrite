@@ -24,6 +24,7 @@ import {
   templateStatus,
   typstBeforeBody,
   typstPagePartial,
+  templateProvidesFilters,
 } from '../src/template.js';
 import { readReferenceDoc } from '../src/refdoc.js';
 import { readZip, writeZip, zipEntry } from '../src/tableNote.js';
@@ -260,8 +261,8 @@ describe('Typst, HTML and _extension.yml generators', () => {
     const ext = YAML.parse(y);
     const f = ext.contributes.formats;
     expect(f.common).toEqual({ 'tbl-cap-location': 'bottom', 'fig-cap-location': 'bottom', 'number-sections': true, crossref: { 'title-delim': '.' } });
-    expect(f.docx).toEqual({ 'reference-doc': 'reference.docx' });
-    expect(f.typst).toMatchObject({ papersize: 'us-letter', mainfont: 'Charter', fontsize: '10pt', 'section-numbering': '1.1.1', 'template-partials': ['page.typ'], 'include-before-body': ['qwrite-before.typ'] });
+    expect(f.docx).toEqual({ 'reference-doc': 'reference.docx', filters: ['qwrite-tables.lua'] });
+    expect(f.typst).toMatchObject({ papersize: 'us-letter', mainfont: 'Charter', fontsize: '10pt', 'section-numbering': '1.1.1', 'template-partials': ['page.typ'], 'include-before-body': ['qwrite-before.typ'], filters: ['qwrite-typst.lua', 'qwrite-tables.lua'] });
     expect(f.typst.margin).toEqual({ top: '2cm', right: '2cm', bottom: '2cm', left: '2cm' });
     expect(f.html).toEqual({ css: ['qwrite-template.css'] });
   });
@@ -308,8 +309,14 @@ describe('templates on disk', () => {
   it('generates next to the spec and is then up to date', async () => {
     const dir = path.join(root, '_extensions', 'house');
     const r = await generateTemplate(dir, { base: fakeBase() });
-    expect(r.written.sort()).toEqual(['_brand.yml', '_extension.yml', 'page.typ', 'qwrite-before.typ', 'qwrite-template.css', 'reference.docx']);
+    expect(r.written.sort()).toEqual(['_brand.yml', '_extension.yml', 'page.typ', 'qwrite-before.typ', 'qwrite-tables.lua', 'qwrite-template.css', 'qwrite-typst.lua', 'reference.docx']);
     expect(await isStale(dir)).toBe(false);
+    // The export does not add its own copies of the filters the extension runs.
+    const docDir = path.join(root, 'paper', 'sub');
+    expect(templateProvidesFilters(docDir, 'house-typst')).toBe(true);
+    expect(templateProvidesFilters(docDir, 'house-docx')).toBe(true);
+    expect(templateProvidesFilters(docDir, 'plain-typst')).toBe(false);
+    expect(templateProvidesFilters(docDir, 'typst')).toBe(false);
     expect((await generateTemplate(dir, { base: fakeBase() })).written).toEqual([]);
     await fs.appendFile(path.join(dir, SPEC_FILE), 'justify: true\n');
     expect(await isStale(dir)).toBe(true);

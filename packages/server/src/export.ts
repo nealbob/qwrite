@@ -16,7 +16,7 @@ import { appendFilter, shrinkDocxTableNoteStyle, TABLE_NOTE_FILTER, usesTableNot
 import { isTypstFormat, TYPST_LABEL_FILTER, usesTables, usesUnnumberedIds } from './typstLabels.js';
 import { unwrapDocxFloatTables } from './docxFloats.js';
 import { TABLE_HEADER_FILTER, wantsTableHeaderFilter } from './tableHeader.js';
-import { formatKeys, refreshUsedTemplates } from './template.js';
+import { formatKeys, refreshUsedTemplates, templateProvidesFilters } from './template.js';
 
 const PROSE_KINDS = new Set(['paragraph', 'heading', 'list', 'blockquote', 'div']);
 
@@ -250,7 +250,16 @@ ${source}`;
     const filterName = `.${this.stem()}.qwrite-export-table-note.lua`;
     const labelFilterName = `.${this.stem()}.qwrite-export-typst-labels.lua`;
     const headerFilterName = `.${this.stem()}.qwrite-export-table-header.lua`;
-    const { source, notes, tableNote, typstLabels, tableHeader } = this.adjustForExport(raw, meta, formatKey, filterName, labelFilterName, headerFilterName);
+    // A qwrite template's extension runs the Typst-label and table-header filters itself.
+    const own = templateProvidesFilters(this.doc.dir, formatKey);
+    const { source, notes, tableNote, typstLabels, tableHeader } = this.adjustForExport(
+      raw,
+      meta,
+      formatKey,
+      filterName,
+      own ? undefined : labelFilterName,
+      own ? undefined : headerFilterName,
+    );
     notes.unshift(...templateNotes);
     let res: { code: number; log: string };
     try {
