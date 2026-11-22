@@ -5,7 +5,7 @@ import { editorExtensions } from '../editor/extensions';
 import { ControllerContext, useAppState } from './context';
 import { Toolbar } from './Toolbar';
 import { PageSheet } from './Page';
-import { SidePanel, type SidePanelTab } from './SidePanel';
+import { LeftPanel, RightPanel, type SidePanelTab } from './SidePanel';
 import { Popovers } from './Popovers';
 import { Dialogs } from './Dialogs';
 import { SuggestMenu, Toast } from './Overlays';
@@ -97,8 +97,9 @@ export function App({ controller, extraTabs }: { controller: DocController; extr
       <div className="qw-app">
         <Toolbar editor={editor} />
         <div className="qw-main">
+          <LeftPanel />
           <Desk editor={editor} />
-          <SidePanel extraTabs={[...reviewTabs, ...(extraTabs ?? [])]} />
+          <RightPanel tabs={[...reviewTabs, ...(extraTabs ?? [])]} />
         </div>
         <StatusBar editor={editor} />
         <Popovers />

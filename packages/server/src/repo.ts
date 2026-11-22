@@ -271,6 +271,35 @@ export class RepoService {
     return cands.filter((c) => changed.has(c));
   }
 
+  /** Lines added / removed across `files` relative to HEAD; untracked (or unborn) files count every line as added. */
+  private async lineDelta(files: string[], head: string | null): Promise<{ added: number; removed: number }> {
+    const g = this.git;
+    let added = 0;
+    let removed = 0;
+    if (!files.length) return { added, removed };
+    const seen = new Set<string>();
+    if (head) {
+      const r = await g.gitRaw(['diff', '--numstat', '--no-renames', 'HEAD', '--', ...files]);
+      for (const l of r.stdout.toString().split('\n')) {
+        const m = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(l.trim());
+        if (!m) continue;
+        seen.add(m[3]);
+        added += m[1] === '-' ? 0 : Number(m[1]);
+        removed += m[2] === '-' ? 0 : Number(m[2]);
+      }
+    }
+    for (const f of files) {
+      if (seen.has(f)) continue;
+      try {
+        const t = await fs.readFile(path.join(g.repoRoot, f), 'utf8');
+        if (t) added += t.split(/\r?\n/).length - (t.endsWith('\n') ? 1 : 0);
+      } catch {
+        /* deleted or unreadable */
+      }
+    }
+    return { added, removed };
+  }
+
   async status(): Promise<RepoStatus> {
     const g = this.git;
     const branch = await g.currentBranch();
@@ -297,6 +326,7 @@ export class RepoService {
     }
     const files = await this.changedFiles();
     const tracked = head ? (await g.gitRaw(['cat-file', '-e', `HEAD:${g.relPath}`])).code === 0 : false;
+    const delta = await this.lineDelta(files, head);
     return {
       branch,
       detached: !branch,
@@ -309,6 +339,8 @@ export class RepoService {
       lastFetch: this.lastFetch,
       doc: !tracked ? 'untracked' : files.includes(g.relPath) ? 'uncommitted' : 'committed',
       changedFiles: files,
+      linesAdded: delta.added,
+      linesRemoved: delta.removed,
       historyMode: g.mode,
       operation: await this.operation(),
       docPath: g.relPath,

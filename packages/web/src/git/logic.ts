@@ -11,9 +11,9 @@ export function docBadge(st: RepoStatus | null): { label: string; title: string;
   const where = st.branch ? `the branch "${st.branch}"` : 'the checked-out commit';
   if (st.doc === 'committed' && !st.changedFiles.length)
     return { label: 'Committed', title: `The document is committed on ${where}.`, tone: 'ok' };
-  if (st.doc === 'untracked') return { label: 'Not committed yet', title: `The document has never been committed to ${where}. Use File > Commit to branch…`, tone: 'warn' };
+  if (st.doc === 'untracked') return { label: 'Not committed yet', title: `The document has never been committed to ${where}. Use Commit changes in the Source control pane.`, tone: 'warn' };
   const files = st.changedFiles.length ? `\nFiles: ${st.changedFiles.join(', ')}` : '';
-  return { label: 'Uncommitted', title: `Saved, but not committed to ${where} yet. Use File > Commit to branch…${files}`, tone: 'warn' };
+  return { label: 'Uncommitted', title: `Saved, but not committed to ${where} yet. Use Commit changes in the Source control pane.${files}`, tone: 'warn' };
 }
 
 /** The Sync button's badge: up to date / N to send / N to receive / both, from the last fetch. */

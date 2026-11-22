@@ -377,6 +377,9 @@ export interface RepoStatus {
   doc: 'committed' | 'uncommitted' | 'untracked';
   /** Files "Commit to branch" would include (repo-relative), when they differ from HEAD. */
   changedFiles: string[];
+  /** Lines added / removed in those files relative to HEAD (untracked files count as all added). */
+  linesAdded: number;
+  linesRemoved: number;
   historyMode: HistoryMode;
   /** A merge, rebase or similar is in progress in the repository (qwrite will not sync). */
   operation: string | null;

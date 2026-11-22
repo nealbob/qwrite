@@ -121,10 +121,11 @@ export class DocController {
     this.citeKey = '';
     this.lastSelection = '';
     this.chain = Promise.resolve();
-    const { sideTab } = this.store.get();
+    const { sideTab, leftTab } = this.store.get();
     this.store.set({
       ...initialState,
       sideTab,
+      leftTab,
       connected: this.store.get().connected,
       noDocument: path === null,
     });

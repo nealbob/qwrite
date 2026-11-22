@@ -190,7 +190,7 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
               )}
             </div>
           )}
-          {mode !== 'image' && <p className="qw-muted qw-small qw-fd-note">qwrite keeps a history of every edit in git (without committing to your branch until you choose File &gt; Commit to branch), and runs <code>git init</code> in the document&apos;s folder if it is not a repository yet.</p>}
+          {mode !== 'image' && <p className="qw-muted qw-small qw-fd-note">qwrite keeps a history of every edit in git (without committing to your branch until you choose Commit changes), and runs <code>git init</code> in the document&apos;s folder if it is not a repository yet.</p>}
           {error && <p className="qw-missing-note">{error}</p>}
           {confirmReplace && <p className="qw-missing-note">A file with that name already exists. Replace it?</p>}
           <div className="qw-row" style={{ justifyContent: 'flex-end' }}>

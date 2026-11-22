@@ -19,7 +19,7 @@ import { lookupMeta, metaKeys } from '../pandoc/shortcode';
 import { isMac, modeKeyHint } from './modeKey';
 import { MenuPanel } from './MenuPanel';
 import { closeDocument, openFileDialog, openPath, quitApp, revealDocument } from '../files/store';
-import { GitIndicator } from '../git/GitUI';
+import { setPanes, usePanes } from './panes';
 import { openGitDialog, startSync } from '../git/store';
 
 function Menu({ label, title, children, disabled }: { label: React.ReactNode; title?: string; disabled?: boolean; children: (close: () => void) => React.ReactNode }) {
@@ -192,7 +192,7 @@ function FileMenu() {
               ).map(([label, f, tc]) => item(label, () => void run(f, tc), { disabled: !!busy }))}
             </Sub>
             <div className="qw-menu-sep" />
-            {item('Commit to branch…', () => openGitDialog('commit'), { disabled: !hasDoc })}
+            {item('Commit changes…', () => openGitDialog('commit'), { disabled: !hasDoc })}
             {item('Sync', () => void startSync(c), { disabled: !hasDoc, hint: 'fetch, merge, push' })}
             {item('Repository settings…', () => openGitDialog('settings'), { disabled: !hasDoc })}
             {item('Clone repository…', () => openGitDialog('clone'))}
@@ -213,10 +213,20 @@ function ViewMenu() {
   const numbers = useSourcePrefs((p) => p.lineNumbers);
   const wrap = useSourcePrefs((p) => p.wrap);
   const vimOn = useSourcePrefs((p) => p.vim);
+  const left = usePanes((p) => p.left);
+  const right = usePanes((p) => p.right);
   return (
     <Menu label="View" title="Page and source view options">
       {() => (
         <>
+          <div className="qw-menu-head">Panes</div>
+          <button role="menuitemcheckbox" aria-checked={left} onMouseDown={(e) => e.preventDefault()} onClick={() => setPanes({ left: !left })}>
+            <span className="qw-menu-check">{left ? '✓' : ''}</span>Outline and details (left)
+          </button>
+          <button role="menuitemcheckbox" aria-checked={right} onMouseDown={(e) => e.preventDefault()} onClick={() => setPanes({ right: !right })}>
+            <span className="qw-menu-check">{right ? '✓' : ''}</span>Review and source control (right)
+          </button>
+          <div className="qw-menu-sep" />
           <PageMenuItems />
           <div className="qw-menu-head">Source mode colours</div>
           {SCHEMES.map((s) => (
@@ -297,15 +307,96 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
     c.openPopover({ kind: 'link', pos: from, rect: { left: r.left, top: r.top, bottom: r.bottom, right: r.right } });
   };
   const v = (k: keyof NonNullable<typeof f>) => !source && !!f && !!f[k];
+  const rightOpen = usePanes((p) => p.right);
   const fields = metaKeys(meta);
 
   return (
     <div className="qw-toolbar">
-      <FileMenu />
-      <ViewMenu />
+      <div className="qw-tb-main">
+      <div className="qw-tb-menus">
+        <FileMenu />
+        <ViewMenu />
+        <Menu label="Insert" disabled={!on}>
+          {(close) => {
+            const item = (label: string, fn: () => void, disabled = false) => (
+              <button
+                key={label}
+                disabled={disabled}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  close();
+                  fn();
+                }}
+              >
+                {label}
+              </button>
+            );
+            return (
+              <>
+                {item('Title', () => insertTitle())}
+                <div className="qw-menu-sep" />
+                {item('Citation…', () => c.store.set({ dialog: 'cite' }))}
+                {item('Cross-reference…', () => c.store.set({ dialog: 'xref' }))}
+                {item('Footnote', () => c.insertFootnote())}
+                {item('Inline math', () => c.insertMath(false))}
+                {item('Display equation', () => c.insertMath(true))}
+                {item('Image / figure…', () => c.store.set({ dialog: 'figure' }))}
+                {item('Table…', openInsertTable)}
+                <Sub label="Document field…" disabled={!fields.length}>
+                  {fields.map((k) => (
+                    <button
+                      key={k}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        close();
+                        c.insertMetaField(k);
+                      }}
+                    >
+                      {k}
+                      <span className="qw-menu-hint">{(lookupMeta(meta, k) ?? '').slice(0, 28)}</span>
+                    </button>
+                  ))}
+                </Sub>
+                <div className="qw-menu-sep" />
+                {CALLOUT_TYPES.map((t) => item(`Callout: ${t}`, () => c.insertCallout(t)))}
+                <div className="qw-menu-sep" />
+                {item('Code block', () => c.insertCodeBlock())}
+                {item('Horizontal rule', () => c.insertRule())}
+                <button
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    close();
+                    c.insertPageBreak();
+                  }}
+                >
+                  Page break
+                  {!source && <span className="qw-menu-hint">{isMac ? '⌘↵' : 'Ctrl+Enter'}</span>}
+                </button>
+                <div className="qw-menu-sep" />
+                {item('Line block (verse, addresses)', () => c.insertLineBlock())}
+                {item('Definition list', () => c.insertDefinitionList())}
+                <div className="qw-menu-sep" />
+                <button
+                  title={hasRefs ? 'The document already has a reference list div (::: {#refs}): go to it' : 'Place the reference list here (::: {#refs}) instead of at the end of the document'}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    close();
+                    c.insertRefs();
+                  }}
+                >
+                  Reference list here
+                  {hasRefs && <span className="qw-menu-hint">— go to existing</span>}
+                </button>
+              </>
+            );
+          }}
+        </Menu>
+        <TableMenu editor={editor} />
+      </div>
       <span className="qw-docname" title={name}>
         {name || 'qwrite'}
       </span>
+      {ready && <SaveIndicator />}
       <div className="qw-tb-group">
         <div className="qw-mode-toggle" role="group" aria-label="Editing mode">
           <button className={mode === 'visual' ? 'is-active' : ''} disabled={!ready} title={mode === 'source' ? `Switch to Visual (${modeKeyHint})` : undefined} onClick={() => void c.setMode('visual')}>
@@ -400,89 +491,10 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
           ❝
         </Btn>
       </div>
-      <div className="qw-tb-group">
-        <Menu label="Insert" disabled={!on}>
-          {(close) => {
-            const item = (label: string, fn: () => void, disabled = false) => (
-              <button
-                key={label}
-                disabled={disabled}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  close();
-                  fn();
-                }}
-              >
-                {label}
-              </button>
-            );
-            return (
-              <>
-                {item('Title', () => insertTitle())}
-                <div className="qw-menu-sep" />
-                {item('Citation…', () => c.store.set({ dialog: 'cite' }))}
-                {item('Cross-reference…', () => c.store.set({ dialog: 'xref' }))}
-                {item('Footnote', () => c.insertFootnote())}
-                {item('Inline math', () => c.insertMath(false))}
-                {item('Display equation', () => c.insertMath(true))}
-                {item('Image / figure…', () => c.store.set({ dialog: 'figure' }))}
-                {item('Table…', openInsertTable)}
-                <Sub label="Document field…" disabled={!fields.length}>
-                  {fields.map((k) => (
-                    <button
-                      key={k}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => {
-                        close();
-                        c.insertMetaField(k);
-                      }}
-                    >
-                      {k}
-                      <span className="qw-menu-hint">{(lookupMeta(meta, k) ?? '').slice(0, 28)}</span>
-                    </button>
-                  ))}
-                </Sub>
-                <div className="qw-menu-sep" />
-                {CALLOUT_TYPES.map((t) => item(`Callout: ${t}`, () => c.insertCallout(t)))}
-                <div className="qw-menu-sep" />
-                {item('Code block', () => c.insertCodeBlock())}
-                {item('Horizontal rule', () => c.insertRule())}
-                <button
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    close();
-                    c.insertPageBreak();
-                  }}
-                >
-                  Page break
-                  {!source && <span className="qw-menu-hint">{isMac ? '⌘↵' : 'Ctrl+Enter'}</span>}
-                </button>
-                <div className="qw-menu-sep" />
-                {item('Line block (verse, addresses)', () => c.insertLineBlock())}
-                {item('Definition list', () => c.insertDefinitionList())}
-                <div className="qw-menu-sep" />
-                <button
-                  title={hasRefs ? 'The document already has a reference list div (::: {#refs}): go to it' : 'Place the reference list here (::: {#refs}) instead of at the end of the document'}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    close();
-                    c.insertRefs();
-                  }}
-                >
-                  Reference list here
-                  {hasRefs && <span className="qw-menu-hint">— go to existing</span>}
-                </button>
-              </>
-            );
-          }}
-        </Menu>
-        <TableMenu editor={editor} />
       </div>
-      <ReviewToolbar />
-      <div className="qw-tb-spacer" />
-      <div className="qw-tb-group qw-tb-right">
-        <GitIndicator />
-        <SaveIndicator />
+      {/* Review controls sit over the right pane, which shows the changes and comments they act on. */}
+      <div className={`qw-tb-review${rightOpen ? ' is-over-pane' : ''}`}>
+        <ReviewToolbar />
       </div>
     </div>
   );

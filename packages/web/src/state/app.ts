@@ -49,7 +49,10 @@ export interface AppState {
   /** Open modal dialog, if any. */
   dialog: null | 'cite' | 'xref' | 'addRef' | 'figure' | 'exportLog';
   exportLog: string;
+  /** Active tab of the right pane (Changes, Comments, ...). */
   sideTab: string;
+  /** Active tab of the left pane (Outline, Details). */
+  leftTab: string;
   connected: boolean;
 }
 
@@ -73,7 +76,8 @@ export const initialState: AppState = {
   suggest: { active: false, query: '', from: 0, to: 0, rect: null, index: 0 },
   dialog: null,
   exportLog: '',
-  sideTab: 'outline',
+  sideTab: 'changes',
+  leftTab: 'outline',
   connected: false,
 };
 

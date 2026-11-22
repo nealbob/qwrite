@@ -11,6 +11,7 @@ import { api, type ResolvedComment } from '../api';
 import { useStore } from '../state/store';
 import { useAppState, useController } from '../ui/context';
 import type { SidePanelTab } from '../ui/SidePanel';
+import { setPanes } from '../ui/panes';
 import { cleanMarkdown } from './plan';
 import { rationale, relTime, showMine, threadForAi, threadIsAi, waitingForAi, type ReviewState, type ReviewView } from './review';
 import { byFilter, countsByAuthor, type AuthorBook } from './authors';
@@ -850,6 +851,7 @@ export function StatusBar({ editor }: { editor: Editor | null }) {
   const go = (tab: string, filter?: ReviewState['filter']) => {
     if (filter) c.review.store.set({ filter });
     c.store.set({ sideTab: tab });
+    setPanes({ right: true });
   };
   return (
     <footer className="qw-status">

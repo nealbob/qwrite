@@ -14,6 +14,8 @@ const base: RepoStatus = {
   lastFetch: null,
   doc: 'committed',
   changedFiles: [],
+  linesAdded: 0,
+  linesRemoved: 0,
   historyMode: 'side',
   operation: null,
   docPath: 'paper.qmd',

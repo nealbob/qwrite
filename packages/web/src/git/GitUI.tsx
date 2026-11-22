@@ -4,40 +4,90 @@ import { api } from '../api';
 import { useAppState, useController } from '../ui/context';
 import { Modal } from '../ui/Dialogs';
 import { openFileDialog } from '../files/store';
-import { cloneFolderName, cloneUrlOk, docBadge, nextStep, syncBadge } from './logic';
+import { cloneFolderName, cloneUrlOk, docBadge, needsCommit, nextStep, syncBadge } from './logic';
+import { setPanes, usePanes } from '../ui/panes';
 import { closeGitDialog, errText, gitUi, openGitDialog, publish, refreshStatus, runSync, startSync, useGitUi } from './store';
 
-/** Branch, committed state and the Sync button, beside the save indicator. */
-export function GitIndicator() {
+/** Source control, pinned at the bottom of the right pane: branch, Commit changes (with +/- lines), Sync. */
+export function SourceControl() {
   const c = useController();
   const st = useGitUi((s) => s.status);
   const err = useGitUi((s) => s.statusError);
   const syncing = useGitUi((s) => s.syncing);
   const hasDoc = useAppState((s) => !!s.payload);
+  const open = usePanes((p) => p.sourceControl);
   if (!hasDoc) return null;
-  if (err && !st)
-    return (
-      <button className="qw-tb-btn qw-git-chip is-warn" title={err} onClick={() => refreshStatus()}>
-        git: error · Retry
-      </button>
-    );
   const d = docBadge(st);
   const s = syncBadge(st);
-  if (!st || !d) return null;
+  const head = (
+    <div className="qw-sc-head">
+      <button className="qw-sc-toggle" aria-expanded={open} onClick={() => setPanes({ sourceControl: !open })}>
+        <span className="qw-caret">{open ? '▾' : '▸'}</span> Source control
+        {!open && st && (
+          <span className="qw-sc-summary">
+            {st.branch ?? 'detached'}
+            {needsCommit(st) && <span className="qw-sc-dot" title="Uncommitted changes" />}
+          </span>
+        )}
+      </button>
+      <button className="qw-icon-btn qw-icon-sm" title="Repository settings…" aria-label="Repository settings" onClick={() => openGitDialog('settings')}>
+        <GearIcon />
+      </button>
+    </div>
+  );
+  if (!open) return <section className="qw-sc is-collapsed">{head}</section>;
+  if (err && !st)
+    return (
+      <section className="qw-sc">
+        {head}
+        <div className="qw-sc-body">
+          <p className="qw-small qw-missing-note">{err}</p>
+          <button className="qw-btn qw-btn-sm" onClick={() => refreshStatus()}>
+            Retry
+          </button>
+        </div>
+      </section>
+    );
+  if (!st || !d) return <section className="qw-sc">{head}</section>;
   const where = st.branch ? `“${st.branch}”` : 'the checked-out commit';
-  const commitTip = `Commit: record your saved work as a commit on ${where}. ${d.title.split(/\r?\n/)[0]}`;
-  const syncTip = `Sync: fetch from the remote, merge in new commits, and push yours (${st.upstream ?? st.branch ?? 'branch'}).${s ? ` ${s.title}` : ''}`;
+  const dirty = needsCommit(st);
+  const commitTip = `Record your saved work as a commit on ${where}. ${d.title.split(/\r?\n/)[0]}`;
+  const syncTip = `Fetch from the remote, merge in new commits, and push yours (${st.upstream ?? st.branch ?? 'branch'}).${s ? ` ${s.title}` : ''}`;
   return (
-    <span className="qw-git">
-      <button className={`qw-tb-btn qw-git-chip is-${d.tone}`} title={commitTip} aria-label="Commit" onClick={() => openGitDialog('commit')}>
-        <BranchIcon />
-        <span className="qw-git-branch">{st.branch ?? 'detached'}</span> · {d.label}
-      </button>
-      <button className={`qw-tb-btn qw-git-sync is-${s?.tone ?? 'muted'}`} title={syncTip} aria-label="Sync" disabled={syncing} onClick={() => void startSync(c)}>
-        <SyncIcon />
-        {syncing ? 'Syncing…' : 'Sync'} {s && !syncing && <span className="qw-git-badge">{s.label}</span>}
-      </button>
-    </span>
+    <section className="qw-sc">
+      {head}
+      <div className="qw-sc-body">
+        <div className="qw-sc-branch" title={st.upstream ? `Tracking ${st.upstream}` : st.remotes.length ? 'Not published to the remote yet' : 'No remote'}>
+          <BranchIcon />
+          <span className="qw-git-branch">{st.branch ?? 'detached'}</span>
+          {st.upstream && <span className="qw-sc-upstream">{st.upstream}</span>}
+        </div>
+        <div className="qw-sc-row">
+          <span className="qw-sc-delta" title={dirty ? `Since the last commit: ${st.changedFiles.join(', ') || 'no files'}` : 'Nothing to commit'}>
+            {dirty ? (
+              <>
+                <span className={`qw-sc-add${st.linesAdded ? '' : ' is-zero'}`}>+{st.linesAdded ?? 0}</span>{' '}
+                <span className={`qw-sc-del${st.linesRemoved ? '' : ' is-zero'}`}>−{st.linesRemoved ?? 0}</span>
+              </>
+            ) : (
+              <span className="qw-sc-clean">✓ Committed</span>
+            )}
+          </span>
+          <button className={`qw-btn qw-sc-btn${dirty ? ' qw-btn-primary' : ''}`} title={commitTip} disabled={!dirty} onClick={() => openGitDialog('commit')}>
+            Commit changes
+          </button>
+        </div>
+        <div className="qw-sc-row">
+          <span className={`qw-sc-delta qw-sc-sync is-${s?.tone ?? 'muted'}`} title={s?.title}>
+            {s?.label}
+          </span>
+          <button className="qw-btn qw-sc-btn" title={syncTip} disabled={syncing} onClick={() => void startSync(c)}>
+            <SyncIcon />
+            {syncing ? 'Syncing…' : 'Sync'}
+          </button>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -51,6 +101,16 @@ function BranchIcon() {
       <circle cx="4" cy="12.5" r="1.6" />
       <circle cx="12" cy="5.5" r="1.6" />
       <path d="M4 5.1v5.8M12 7.1c0 2.6-3 2.4-7 4" />
+    </svg>
+  );
+}
+
+/** Settings (gear) glyph. */
+function GearIcon() {
+  return (
+    <svg {...iconProps}>
+      <circle cx="8" cy="8" r="2.2" />
+      <path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1" />
     </svg>
   );
 }
@@ -283,7 +343,7 @@ function RepoSettingsDialog() {
             <label className="qw-radio">
               <input type="radio" checked={s.historyMode === 'side'} onChange={() => void patch({ historyMode: 'side' })} />
               <span>
-                <b>Its own history</b> (recommended). Your branch gets a commit only when you choose File › Commit to branch.
+                <b>Its own history</b> (recommended). Your branch gets a commit only when you choose Commit changes.
               </span>
             </label>
             <label className="qw-radio">

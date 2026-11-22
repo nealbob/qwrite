@@ -303,12 +303,14 @@ describe('HTTP routes', () => {
     await call('PUT', '/api/doc/text', { baseVersion: doc.version, text: doc.text + '\nNew.\n' });
     st = await call('GET', '/api/git/status');
     expect(st.json.doc).toBe('uncommitted');
+    expect(st.json).toMatchObject({ linesAdded: 2, linesRemoved: 0 });
     expect((await call('GET', '/api/git/commit-draft')).json.message).toBe('Update paper.qmd');
     expect((await call('POST', '/api/git/commit', {})).status).toBe(400);
     const c = await call('POST', '/api/git/commit', { message: 'Add a line' });
     expect(c.status).toBe(200);
     expect(c.json.files).toEqual(['paper.qmd']);
     expect(git(r.dir, 'log', '-1', '--format=%s').trim()).toBe('Add a line');
+    expect((await call('GET', '/api/git/status')).json).toMatchObject({ changedFiles: [], linesAdded: 0, linesRemoved: 0 });
     expect((await call('POST', '/api/git/sync')).json).toMatchObject({ ok: false, code: 'no-remote' });
     expect((await call('GET', '/api/git/settings')).json.historyMode).toBe('side');
     expect((await call('GET', '/api/git/identities')).json[0]).toMatchObject({ name: 'Tester', self: true });
