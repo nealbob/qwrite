@@ -16,12 +16,17 @@ export interface SuggestItem {
   detail: string;
 }
 
-const TRIGGER_RE = /(?:^|[\s([;])@([\w:.#$%&\-+?<>~/]*)$/;
+const TRIGGER_RE = /(?:^-?|[\s([;]-?)@([\w:.#$%&\-+?<>~/]*)$/;
 
 export interface SuggestMatch {
   query: string;
   from: number;
   to: number;
+  /**
+   * Inside an open `[`: a bracketed citation being typed. Picking then writes `@key` as text, and
+   * the closing `]` turns the whole bracket into a citation (with its prefixes and suffixes).
+   */
+  bracket: boolean;
 }
 
 /** The @query just before the cursor, if any. */
@@ -34,7 +39,11 @@ export function findSuggestMatch(state: EditorState): SuggestMatch | null {
   const m = TRIGGER_RE.exec(before);
   if (!m) return null;
   const query = m[1];
-  return { query, from: sel.from - query.length - 1, to: sel.from };
+  const head = before.slice(0, m.index + m[0].length - query.length - 1);
+  const bracket = head.lastIndexOf('[') > head.lastIndexOf(']') && !/\^\[[^\]]*$/.test(head);
+  // `-@key` (year only) means something only inside brackets.
+  if (!bracket && head.endsWith('-')) return null;
+  return { query, from: sel.from - query.length - 1, to: sel.from, bracket };
 }
 
 /**

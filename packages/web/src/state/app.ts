@@ -6,7 +6,7 @@ export type SaveState = 'saved' | 'saving' | 'unsaved' | 'error';
 export type Mode = 'visual' | 'source';
 
 export interface PopoverTarget {
-  kind: 'math' | 'equation' | 'footnote' | 'figureLabel' | 'link' | 'label';
+  kind: 'math' | 'equation' | 'footnote' | 'figureLabel' | 'link' | 'label' | 'cite';
   /** Document position of the node (or selection start for links). */
   pos: number;
   /** Viewport rectangle to anchor to. */
@@ -22,6 +22,8 @@ export interface SuggestState {
   to: number;
   rect: { left: number; top: number; bottom: number } | null;
   index: number;
+  /** In an open `[`: picking writes `@key` as text (see SuggestMatch.bracket). */
+  bracket: boolean;
 }
 
 export interface AppState {
@@ -73,7 +75,7 @@ export const initialState: AppState = {
   derived: { xrefs: {}, outline: [], footnotes: [], citeRaws: [], refsPos: null },
   toast: null,
   popover: null,
-  suggest: { active: false, query: '', from: 0, to: 0, rect: null, index: 0 },
+  suggest: { active: false, query: '', from: 0, to: 0, rect: null, index: 0, bracket: false },
   dialog: null,
   exportLog: '',
   sideTab: 'changes',

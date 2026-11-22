@@ -16,9 +16,9 @@ import { inserts, type SourceCommand } from '../source/commands';
 import { initialState } from '../state/app';
 import { buildBookkeeping, fromPM, isAllKeep, toPM, type Bookkeeping } from '../pandoc/doc';
 import { syncWithServer } from '../pandoc/sync';
-import { textToInlines } from '../pandoc/text';
 import { createAppStore, type AppStore, type PopoverTarget } from '../state/app';
-import { computeDerived } from './derived';
+import { computeDerived, isXrefCite } from './derived';
+import { buildCitations, citeMarkdown, citeNodeData, keyRef, nextStyle, parseCite, type CiteModel } from './citeModel';
 import { insertRefsTr } from './refs';
 import { suggestItems, type SuggestMatch } from './suggest';
 import { EMPTY_ATTR } from './schema';
@@ -688,21 +688,79 @@ export class DocController {
     return true;
   }
 
+  /** `[@a; @b, locator]`: the locator goes with the last reference. */
   insertCite(keys: string[], locator = ''): void {
-    if (keys.length && this.inSource(inserts.citation(keys, locator))) return;
+    this.insertCiteModel({ style: 'paren', items: keys.map((key, i) => ({ key, prefix: '', suffix: i === keys.length - 1 ? locator : '' })) });
+  }
+
+  /** Insert a citation (style, references with prefixes and suffixes) at the cursor. */
+  insertCiteModel(m: CiteModel): void {
+    if (!m.items.length) return;
+    if (this.inSource(inserts.text(citeMarkdown(m)))) return;
+    this.editor?.chain().focus().insertContent({ type: 'cite', attrs: { data: citeNodeData(m) } }).run();
+  }
+
+  /**
+   * Replace the citation at `pos` (removed if no references are left). The source text is asked of
+   * Pandoc, so a prefix or suffix with formatting is written exactly as it will be saved.
+   */
+  async applyCiteModel(pos: number, m: CiteModel): Promise<void> {
     const editor = this.editor;
-    if (!editor || !keys.length) return;
-    const loc = locator.trim();
-    const citations = keys.map((k, i) => ({
-      citationId: k,
-      citationPrefix: [],
-      citationSuffix: loc && i === keys.length - 1 ? textToInlines(`, ${loc}`) : [],
-      citationMode: { t: 'NormalCitation' },
-      citationNoteNum: 0,
-      citationHash: 0,
-    }));
-    const raw = `[${keys.map((k) => '@' + k).join('; ')}${loc ? ', ' + loc : ''}]`;
-    editor.chain().focus().insertContent({ type: 'cite', attrs: { data: [citations, textToInlines(raw)] } }).run();
+    const node = editor?.state.doc.nodeAt(pos);
+    if (!editor || node?.type.name !== 'cite') return;
+    if (!m.items.length) {
+      editor.view.dispatch(editor.state.tr.delete(pos, pos + node.nodeSize));
+      return;
+    }
+    let source = citeMarkdown(m);
+    try {
+      const w = await api.write([{ t: 'Para', c: [{ t: 'Cite', c: [buildCitations(m), []] }] } as PandocBlock]);
+      source = w.markdown.replace(/\s+/g, ' ').trim() || source;
+    } catch {
+      /* the local rendering is the same for plain prefixes and suffixes */
+    }
+    // The document may have changed while Pandoc was asked: only replace the same citation.
+    const now = this.editor?.state.doc.nodeAt(pos);
+    if (!this.editor || now !== node) return;
+    this.editor.view.dispatch(this.editor.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, data: citeNodeData(m, source) }));
+    this.refreshCitations(true);
+  }
+
+  /** The citation that is selected, or right before the cursor. */
+  private citeAtCursor(): number | null {
+    const editor = this.editor;
+    if (!editor) return null;
+    const sel = editor.state.selection;
+    const n = editor.state.doc.nodeAt(sel.from);
+    if (!sel.empty && n?.type.name === 'cite' && sel.to === sel.from + n.nodeSize) return sel.from;
+    const before = sel.empty ? sel.$from.nodeBefore : null;
+    return before?.type.name === 'cite' ? sel.from - before.nodeSize : null;
+  }
+
+  /** Switch the selected citation (or the one before the cursor) to the next style. */
+  cycleCiteStyle(): boolean {
+    const pos = this.citeAtCursor();
+    const node = pos === null ? null : this.editor?.state.doc.nodeAt(pos);
+    if (pos === null || !node || isXrefCite(node.attrs.data)) return false;
+    const m = parseCite(node.attrs.data);
+    let style = nextStyle(m.style);
+    // Author (Year) has no place for a prefix before the author: skip it rather than drop the prefix.
+    if (style === 'intext' && m.items[0]?.prefix) {
+      style = nextStyle(style);
+      this.toast(`Skipped Author (Year): it cannot keep the prefix “${m.items[0].prefix}”. Click the citation to change it.`);
+    }
+    void this.applyCiteModel(pos, { ...m, style });
+    return true;
+  }
+
+  /** Open the citation editor for the selected citation. */
+  editSelectedCite(): boolean {
+    const editor = this.editor;
+    const sel = editor?.state.selection;
+    const n = sel && !sel.empty ? editor!.state.doc.nodeAt(sel.from) : null;
+    if (!sel || n?.type.name !== 'cite' || sel.to !== sel.from + n.nodeSize || isXrefCite(n.attrs.data)) return false;
+    this.openAtomPopover('cite', sel.from);
+    return true;
   }
 
   /** A cross-reference or in-text citation: `@key`. */
@@ -907,9 +965,9 @@ export class DocController {
       if (s.active) this.store.set({ suggest: { ...s, active: false } });
       return;
     }
-    if (s.active && s.from === m.from && s.query === m.query) return;
+    if (s.active && s.from === m.from && s.query === m.query && s.bracket === m.bracket) return;
     const c = view.coordsAtPos(m.from);
-    this.store.set({ suggest: { active: true, query: m.query, from: m.from, to: m.to, rect: { left: c.left, top: c.top, bottom: c.bottom }, index: 0 } });
+    this.store.set({ suggest: { active: true, query: m.query, from: m.from, to: m.to, rect: { left: c.left, top: c.top, bottom: c.bottom }, index: 0, bracket: m.bracket } });
   }
 
   currentSuggestions() {
@@ -941,6 +999,11 @@ export class DocController {
   pickSuggestion(key: string): void {
     const s = this.store.get().suggest;
     this.store.set({ suggest: { ...s, active: false } });
+    if (s.bracket) {
+      // Typing a bracketed citation: the key as text; the closing ] makes it a citation.
+      this.editor?.chain().focus().insertContentAt({ from: s.from, to: s.to }, { type: 'text', text: keyRef(key) }).run();
+      return;
+    }
     this.insertInText(key, { from: s.from, to: s.to });
   }
 }

@@ -223,6 +223,19 @@ textarea.qw-input { resize: vertical; }
   box-shadow: 0 8px 28px rgba(0,0,0,.16); padding: 10px 12px; font-family: var(--qw-sans);
 }
 .qw-pop-title { font-size: 12px; font-weight: 600; color: var(--qw-muted); margin-bottom: 6px; }
+.qw-cite-items { list-style: none; margin: 8px 0 0; padding: 0; }
+.qw-cite-items li { padding: 6px 0; border-top: 1px solid var(--qw-line-soft); }
+.qw-cite-head { display: flex; gap: 8px; align-items: baseline; }
+.qw-cite-head > .qw-small, .qw-cite-head > .qw-error-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qw-cite-tools { display: inline-flex; gap: 3px; flex: none; }
+.qw-cite-tools .qw-btn-sm { padding: 0 6px; font-size: 12px; }
+.qw-cite-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 4px; }
+.qw-cite-fields .qw-input:disabled { background: #f6f7f9; }
+.qw-cite-add { position: relative; margin-top: 4px; }
+.qw-cite-matches { position: absolute; left: 0; right: 0; top: 100%; width: auto; }
+.qw-cite-preview { margin-top: 8px; padding: 6px 8px; background: #f6f7f9; border-radius: 4px; font-size: 13.5px; }
+.qw-cite-preview code { display: block; margin-top: 2px; font-family: var(--qw-mono); word-break: break-all; }
+.qw-citation { cursor: pointer; }
 .qw-math-preview { min-height: 28px; padding: 8px 4px; text-align: center; overflow-x: auto; font-size: 15px; }
 
 .qw-modal-backdrop { position: fixed; inset: 0; background: rgba(20,24,30,.28); display: flex; align-items: flex-start; justify-content: center; padding-top: 10vh; z-index: 60; }
@@ -578,3 +591,6 @@ a.qw-btn { text-decoration: none; color: inherit; display: inline-block; }
 .qw-rail { overflow: hidden; }
 .qw-rail-tab { display: inline-flex; align-items: center; gap: 4px; }
 .qw-rail-tab .qw-count { margin: 0; padding: 4px 1px; min-width: 0; }
+.qw-cite-compose { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--qw-line); }
+.qw-suggest li.qw-suggest-hint { cursor: default; color: var(--qw-muted); font-size: 11.5px; border-top: 1px solid var(--qw-line-soft); border-radius: 0; margin-top: 2px; white-space: normal; }
+.qw-suggest li.qw-suggest-hint:hover { background: none; }

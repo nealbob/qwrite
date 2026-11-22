@@ -5,6 +5,8 @@ import { matchXref } from '../editor/suggest';
 import { openFileDialog } from '../files/store';
 import { useAppState, useController } from './context';
 import { bibAuthorYear, bibTitle } from './bibFormat';
+import { CiteFields, CitePreview } from './CiteFields';
+import type { CiteModel } from '../editor/citeModel';
 
 export function Modal({ title, children, onClose, wide }: { title: string; children: React.ReactNode; onClose: () => void; wide?: boolean }) {
   useEffect(() => {
@@ -27,18 +29,24 @@ export function Modal({ title, children, onClose, wide }: { title: string; child
   );
 }
 
+/**
+ * Pick references (search, tick), then set the citation's style and each reference's prefix and
+ * suffix, with a preview, and insert it.
+ */
 function CitePicker({ onClose }: { onClose: () => void }) {
   const c = useController();
   const bib = useAppState((s) => s.bib);
   const [q, setQ] = useState('');
-  const [sel, setSel] = useState<string[]>([]);
-  const [locator, setLocator] = useState('');
+  const [model, setModel] = useState<CiteModel>({ style: 'paren', items: [] });
   const ql = q.toLowerCase();
-  const list = bib.filter((e) => !ql || `${e.id} ${bibAuthorYear(e)} ${bibTitle(e)}`.toLowerCase().includes(ql));
+  const list = bib.filter((e) => !ql || ql.split(/\s+/).every((t) => `${e.id} ${bibAuthorYear(e)} ${bibTitle(e)}`.toLowerCase().includes(t)));
   const [hi, setHi] = useState(0);
-  const toggle = (id: string) => setSel(sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]);
-  const insert = () => {
-    c.insertCite(sel, locator);
+  const sel = model.items.map((it) => it.key);
+  const toggle = (id: string) =>
+    setModel({ ...model, items: sel.includes(id) ? model.items.filter((it) => it.key !== id) : [...model.items, { key: id, prefix: '', suffix: '' }] });
+  const insert = (m = model) => {
+    if (!m.items.length) return;
+    c.insertCiteModel(m);
     onClose();
   };
   return (
@@ -59,9 +67,8 @@ function CitePicker({ onClose }: { onClose: () => void }) {
               setHi((h) => (list.length ? (h + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length : 0));
             } else if (e.key === 'Enter') {
               e.preventDefault();
-              if (e.ctrlKey || e.metaKey || (sel.length && !list[hi])) {
-                if (sel.length) insert();
-              } else if (list[hi]) toggle(list[hi].id);
+              if (e.ctrlKey || e.metaKey || (sel.length && !list[hi])) insert();
+              else if (list[hi]) toggle(list[hi].id);
             }
           }}
         />
@@ -75,11 +82,17 @@ function CitePicker({ onClose }: { onClose: () => void }) {
           Add reference…
         </button>
       </div>
-      <ul className="qw-picklist">
+      <ul className="qw-picklist" style={{ maxHeight: sel.length ? '28vh' : undefined }}>
         {list.map((e, i) => (
-          <li key={e.id} ref={(el) => {
- if (i === hi) el?.scrollIntoView({ block: 'nearest' });
- }} className={`${sel.includes(e.id) ? 'is-selected' : ''}${i === hi ? ' is-active' : ''}`} onClick={() => toggle(e.id)} onDoubleClick={() => (c.insertCite([e.id], locator), onClose())}>
+          <li
+            key={e.id}
+            ref={(el) => {
+              if (i === hi) el?.scrollIntoView({ block: 'nearest' });
+            }}
+            className={`${sel.includes(e.id) ? 'is-selected' : ''}${i === hi ? ' is-active' : ''}`}
+            onClick={() => toggle(e.id)}
+            onDoubleClick={() => insert(sel.includes(e.id) ? model : { ...model, items: [...model.items, { key: e.id, prefix: '', suffix: '' }] })}
+          >
             <input type="checkbox" readOnly checked={sel.includes(e.id)} />
             <div>
               <div>
@@ -91,13 +104,18 @@ function CitePicker({ onClose }: { onClose: () => void }) {
         ))}
         {!list.length && <li className="qw-muted">{bib.length ? 'No matches.' : 'The bibliography is empty.'}</li>}
       </ul>
+      {sel.length > 0 && (
+        <div className="qw-cite-compose">
+          <CiteFields model={model} setModel={setModel} onEnter={() => insert()} />
+          <CitePreview model={model} empty="" />
+        </div>
+      )}
       <div className="qw-row">
-        <input className="qw-input" placeholder="Locator, e.g. p. 33 (optional)" value={locator} onChange={(e) => setLocator(e.target.value)} />
-        <button className="qw-btn qw-btn-primary" disabled={!sel.length} onClick={insert}>
-          Insert {sel.length > 1 ? `${sel.length} citations` : 'citation'}
+        <button className="qw-btn qw-btn-primary" disabled={!sel.length} onClick={() => insert()}>
+          Insert citation{sel.length > 1 ? ` (${sel.length} references)` : ''}
         </button>
+        <span className="qw-muted qw-small">Arrow keys move, Enter ticks the highlighted reference, Ctrl+Enter inserts.</span>
       </div>
-      <p className="qw-muted qw-small">Arrow keys move, Enter ticks the highlighted reference, Ctrl+Enter inserts.</p>
     </Modal>
   );
 }

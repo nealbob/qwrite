@@ -2,6 +2,7 @@ import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
 import { useAppState, useController } from '../../ui/context';
 import { citeRawText } from '../schema';
 import { citeData, isXrefCite, xrefText } from '../derived';
+import { openFor } from './common';
 
 export function CiteView(props: NodeViewProps) {
   const c = useController();
@@ -26,16 +27,21 @@ export function CiteView(props: NodeViewProps) {
   const cls = ['qw-cite', xref ? 'qw-xref' : 'qw-citation', missing.length ? 'qw-missing' : '', props.selected ? 'is-selected' : '']
     .filter(Boolean)
     .join(' ');
-  const onClick = () => {
-    if (!xref) return;
+  const onClick = (e: React.MouseEvent) => {
+    if (!xref) {
+      // A citation: edit its style, prefixes and suffixes.
+      if (props.editor.isEditable) openFor(c, 'cite', props, e.currentTarget);
+      return;
+    }
     const t = xrefs[keys[0]];
     if (t) c.scrollToPos(t.pos);
   };
+  const tip = missing.length ? `Not found: ${missing.join(', ')} (${raw})` : raw;
   return (
     <NodeViewWrapper
       as="span"
       className={cls}
-      title={missing.length ? `Not found: ${missing.join(', ')} (${raw})` : raw}
+      title={xref ? tip : `${tip} · click to edit · Ctrl+Alt+C changes the style`}
       onClick={onClick}
     >
       {text}

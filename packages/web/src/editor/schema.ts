@@ -25,6 +25,7 @@ import type { PandocAttr } from '@qwrite/core/types';
 import { COMMENT_SPAN_ATTR, COMMENT_SPAN_CLASS } from '@qwrite/core/types';
 import { tableSchemaExtensions } from '../table/schema';
 import { exitTableNoteOnEnter } from './paraStyle';
+import { citeNodeData, parseBracketCitation } from './citeModel';
 
 export const EMPTY_ATTR: PandocAttr = ['', [], []];
 
@@ -545,7 +546,29 @@ export const MathInline = atomInline('mathInline', { tex: '', display: false }, 
   },
 });
 /** Citation or cross-reference. `data` is the Pandoc Cite content [citations, inlines]. */
-export const Cite = atomInline('cite', { data: [[], []] }, (a) => citeRawText(a.data));
+export const Cite = atomInline('cite', { data: [[], []] }, (a) => citeRawText(a.data)).extend({
+  addInputRules() {
+    return [
+      // A bracketed citation typed out, e.g. `[see @smith2020, p. 3; @jones2019]`, becomes a
+      // citation when its ] is typed. Only plain text in one text block; not `^[…]` notes or code.
+      new InputRule({
+        find: /(?<!\^)\[([^[\]\n]*@[^[\]\n]*)\]$/,
+        handler: ({ state, range, match }) => {
+          const m = parseBracketCitation(match[1]);
+          if (!m) return null;
+          const $from = state.doc.resolve(range.from);
+          if ($from.parent.type.spec.code || !$from.sameParent(state.doc.resolve(range.to))) return null;
+          let plain = true;
+          state.doc.nodesBetween(range.from, range.to, (n) => {
+            if (n.isInline && (!n.isText || n.marks.some((mk) => mk.type.name === 'code'))) plain = false;
+          });
+          if (!plain) return null;
+          state.tr.replaceWith(range.from, range.to, this.type.create({ data: citeNodeData(m) }));
+        },
+      }),
+    ];
+  },
+});
 /** Footnote. `blocks` is the note's Pandoc blocks. */
 export const Footnote = atomInline('footnote', { blocks: [] }, () => '');
 export const RawInline = atomInline('rawInline', { format: '', text: '' }, (a) => a.text);

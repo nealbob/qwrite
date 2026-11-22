@@ -11,7 +11,7 @@ export function SuggestMenu() {
   if (!s.active || !s.rect || mode !== 'visual') return null;
   const items = suggestItems(s.query, bib, xrefs);
   if (!items.length) return null;
-  const height = items.length * 27 + 10;
+  const height = items.length * 27 + 10 + (s.bracket ? 24 : 0);
   const top = s.rect.bottom + 4 + height > window.innerHeight - 8 && s.rect.top - 4 - height > 8 ? s.rect.top - 4 - height : s.rect.bottom + 4;
   return (
     <ul className="qw-suggest" style={{ left: Math.max(8, Math.min(s.rect.left, window.innerWidth - 380)), top }} onMouseDown={(e) => e.preventDefault()}>
@@ -22,6 +22,7 @@ export function SuggestMenu() {
           <span className="qw-suggest-detail">{it.detail}</span>
         </li>
       ))}
+      {s.bracket && <li className="qw-suggest-hint">Add more with ; and a page with , p. 33 — type ] to finish the citation</li>}
     </ul>
   );
 }

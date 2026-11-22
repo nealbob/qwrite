@@ -133,6 +133,10 @@ export function editorExtensions(c: DocController): AnyExtension[] {
           c.review.openComposer();
           return true;
         },
+        // The selected citation (or the one just before the cursor): next style.
+        'Mod-Alt-c': () => c.cycleCiteStyle(),
+        // A selected citation: open its editor.
+        Enter: () => c.editSelectedCite(),
         'Mod-.': () => this.editor.commands.toggleMark('superscript'),
         'Mod-,': () => this.editor.commands.toggleMark('subscript'),
         'Mod-k': () => {

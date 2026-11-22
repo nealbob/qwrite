@@ -10,6 +10,9 @@ import type { PopoverTarget } from '../state/app';
 import { useAppState, useController } from './context';
 import { placeBox } from './placement';
 import { externalUrl } from './links';
+import { CiteFields, CitePreview } from './CiteFields';
+import { parseCite, type CiteModel } from '../editor/citeModel';
+import { suggestItems } from '../editor/suggest';
 
 function nodeAt(c: DocController, pos: number, type: string) {
   const n = c.editor?.state.doc.nodeAt(pos);
@@ -413,6 +416,82 @@ function LinkPopover({ target }: { target: PopoverTarget }) {
   );
 }
 
+/**
+ * Edit a citation: its style (Author Year / Author (Year) / Year), and per reference a prefix and a
+ * suffix (page or other locator), plus adding, removing and reordering references. Live preview.
+ */
+function CitePopover({ target }: { target: PopoverTarget }) {
+  const c = useController();
+  const node = nodeAt(c, target.pos, 'cite');
+  const bib = useAppState((s) => s.bib);
+  const [model, setModel] = useState<CiteModel>(() => parseCite(node?.attrs.data));
+  const [adding, setAdding] = useState('');
+  const [busy, setBusy] = useState(false);
+  const first = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    first.current?.focus();
+  }, []);
+  if (!node) return null;
+  const add = (key: string) => {
+    if (!model.items.some((it) => it.key === key)) setModel({ ...model, items: [...model.items, { key, prefix: '', suffix: '' }] });
+    setAdding('');
+  };
+  const matches = adding.trim() ? suggestItems(adding, bib, {}, 8).filter((s) => s.kind === 'cite' && !model.items.some((it) => it.key === s.key)) : [];
+  const apply = async () => {
+    setBusy(true);
+    await c.applyCiteModel(target.pos, model);
+    setBusy(false);
+    close(c);
+  };
+  return (
+    <Shell target={target} wide>
+      <div className="qw-pop-title">Citation</div>
+      <CiteFields model={model} setModel={setModel} firstRef={first} onEnter={() => void apply()} />
+      <div className="qw-cite-add">
+        <input
+          className="qw-input"
+          aria-label="Add a reference"
+          placeholder="Add a reference: search key, author, title…"
+          value={adding}
+          onChange={(e) => setAdding(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && matches.length) {
+              e.preventDefault();
+              add(matches[0].key);
+            }
+          }}
+        />
+        {matches.length > 0 && (
+          <ul className="qw-suggest qw-cite-matches">
+            {matches.map((m) => (
+              <li key={m.key} onMouseDown={(e) => e.preventDefault()} onClick={() => add(m.key)}>
+                <span className="qw-suggest-key">@{m.key}</span>
+                <span className="qw-suggest-detail">{m.detail}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <CitePreview model={model} empty="No references left: Apply removes the citation." />
+      <div className="qw-row">
+        <button className="qw-btn qw-btn-primary" disabled={busy} onClick={() => void apply()}>
+          {busy ? 'Applying…' : 'Apply'}
+        </button>
+        <button
+          className="qw-btn"
+          onClick={() => {
+            deleteNode(c, target.pos, 'cite');
+            close(c);
+          }}
+        >
+          Delete citation
+        </button>
+        <span className="qw-muted qw-small">Enter applies · Esc cancels · Ctrl+Alt+C cycles the style</span>
+      </div>
+    </Shell>
+  );
+}
+
 export function Popovers() {
   const p = useAppState((s) => s.popover);
   if (!p) return null;
@@ -430,5 +509,7 @@ export function Popovers() {
       return <LabelPopover key={key} target={p} />;
     case 'link':
       return <LinkPopover key={key} target={p} />;
+    case 'cite':
+      return <CitePopover key={key} target={p} />;
   }
 }

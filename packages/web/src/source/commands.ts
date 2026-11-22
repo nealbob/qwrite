@@ -293,6 +293,8 @@ export const inserts = {
     const raw = `[${keys.map((k) => '@' + k).join('; ')}${locator.trim() ? ', ' + locator.trim() : ''}]`;
     return surround(raw, '');
   },
+  /** Some text at the cursor (replacing the selection), e.g. a citation written out. */
+  text: (s: string): SourceCommand => surround(s, ''),
   /** `@label` (cross-reference or in-text citation). */
   crossRef: (key: string): SourceCommand => surround('@' + key, ''),
   /** `^[ ]` inline footnote, cursor inside. */
