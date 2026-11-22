@@ -420,6 +420,32 @@ read-only preview keeps the whole-node "modified" decoration.
   Turning it off does not accept the human's pending changes; turning it on
   tracks from that moment. The same settings entry holds `outsideEditAuthor`
   and `authorColors` (see above).
+- **Provisional redlines (latency).** The pipeline from keystroke to redline is
+  autosave debounce → `PUT /api/doc/blocks` (Pandoc serialise, git commit, the
+  slow part on Windows) → `GET /api/changes` (`computeChanges`) → decorations.
+  Measured on `report-basic.qmd` for a one-word edit with Track my changes on:
+  debounce 1500 ms, save ~1.1–1.6 s (assemble ~0.2 s, commit 0.6–1.1 s),
+  changes ~0.55–0.65 s, so ≈3 s end to end. Two cuts: (1) the autosave
+  debounce is 700 ms while `trackHuman` is on (1500 ms otherwise; still one
+  save per idle pause, never per keystroke); (2) while the user's own edits
+  are tracked, `review/provisional.ts` (a ProseMirror plugin placed after the
+  review plugin) draws what was typed since the last authoritative snapshot at
+  once: ranges inserted (from each `ReplaceStep`'s map, merged, mapped through
+  later steps) get the human's `qw-ins` underline, and deleted original text
+  gets an inline struck-through `qw-del` widget. Deleting provisionally
+  inserted text only shrinks the insertion; re-typing just-deleted text
+  cancels the widget. Decorations only (no `data-change`, so no change card):
+  the document, saves and undo are untouched; `qwSync` transactions (server
+  patches) are not recorded. All marks are dropped when the review plugin
+  applies a fresh plan (its recompute succeeds only while the editor shows
+  exactly the saved text the changes response was computed for, so the
+  server's view then contains the edits), when tracking is switched off or the
+  view leaves Markup, and when the EditorState is replaced. Nothing is shown
+  while tracking is off. Not done: returning the `ChangesResponse` in the save
+  response (the server already emits `changes-updated` right after the commit,
+  so the client's fetch overlaps the tail of the save and an early response is
+  kept until the save reply arrives; embedding it would add the ~0.6 s compute
+  to the save's lock-held time for ~100 ms saved).
 - **Stable accept / reject.** Change ids hash position and content, so they
   move whenever the text is edited (e.g. autosaves while the user types). The
   client sends `ChangeActionRequest { change, baseline }` (the change as it saw

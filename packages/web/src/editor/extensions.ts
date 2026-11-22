@@ -22,6 +22,7 @@ import { CalloutView, DivView, LockedView, RefsView, TableView } from './nodevie
 import { isHtmlComment, HtmlCommentSkip } from './htmlComment';
 import { stringify } from '../pandoc/text';
 import { reviewPlugin } from '../review/plugin';
+import { provisionalPlugin } from '../review/provisional';
 import { commentClipboardPlugin } from '../review/clipboard';
 import { pagePlugin, isPageBreakBlock } from '../page/plugin';
 import { TableCaptionView } from '../table/TableUI';
@@ -187,6 +188,28 @@ export function editorExtensions(c: DocController): AnyExtension[] {
         labelPlugin(c),
         commentClipboardPlugin(c),
         reviewPlugin(c),
+        // After reviewPlugin: it reads the review plugin's new state to know when to drop its marks.
+        provisionalPlugin({
+          active: () => {
+            const rv = c.review.store.get();
+            return rv.trackHuman === true && rv.view === 'markup';
+          },
+          cls: () => c.review.authorClass(c.store.get().payload?.user ?? '', 'human'),
+          onReset: (reset) => {
+            const on = () => {
+              const rv = c.review.store.get();
+              return rv.trackHuman === true && rv.view === 'markup';
+            };
+            let was = on();
+            return c.review.store.subscribe(() => {
+              const now = on();
+              if (now !== was) {
+                was = now;
+                reset();
+              }
+            });
+          },
+        }),
         pagePlugin(c),
       ];
     },
