@@ -36,5 +36,5 @@ end
 
 /** Formats whose exports get the header filter. */
 export function wantsTableHeaderFilter(formatKey: string): boolean {
-  return !formatKey.startsWith('html');
+  return !formatKey.startsWith('html') && !formatKey.endsWith('-html');
 }

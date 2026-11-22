@@ -23,3 +23,15 @@ export {
 export { tokenize, diffTokens } from './tokens.js';
 export { computeChanges, acceptChange, acceptChanges, rejectChange, acceptAll, rejectAll, foldEdit, type ComputeOptions } from './changes.js';
 export { reconcile, merge3 } from './reconcile.js';
+export {
+  normalizeTemplateSpec,
+  defaultTemplateSpec,
+  lengthPt,
+  splitPlaceholders,
+  templateFormats,
+  splitExtensionFormat,
+  TEMPLATE_PLACEHOLDERS,
+  TYPST_PAPER,
+  type TemplateParseResult,
+  type TemplateTextPart,
+} from './template.js';

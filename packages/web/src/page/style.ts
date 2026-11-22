@@ -22,7 +22,8 @@
  */
 import { parseFontSize, parseLength } from './lengths';
 import { paperSize, type Paper } from './paper';
-import type { ReferenceDocStyle } from '@qwrite/core/types';
+import type { ReferenceDocStyle, TemplateSpec } from '@qwrite/core/types';
+import { splitExtensionFormat } from '@qwrite/core';
 
 export type PreviewTarget = 'pdf' | 'docx' | 'html';
 export type Engine = 'typst' | 'latex' | 'docx' | 'html';
@@ -92,8 +93,14 @@ export function listFormats(meta: Meta | null | undefined): Array<[string, Meta]
   return out;
 }
 
-export function targetOfFormat(name: string): PreviewTarget {
+/** `jqas-docx` (a Quarto extension format) -> `docx`; other names unchanged (lower case). */
+export function baseFormat(name: string): string {
   const n = name.toLowerCase();
+  return splitExtensionFormat(n)?.base ?? n;
+}
+
+export function targetOfFormat(name: string): PreviewTarget {
+  const n = baseFormat(name);
   if (n === 'typst' || n === 'pdf' || n === 'beamer' || n === 'latex') return 'pdf';
   if (n === 'docx' || n === 'odt' || n === 'rtf') return 'docx';
   return 'html';
@@ -116,6 +123,8 @@ export function defaultTarget(meta: Meta | null | undefined): PreviewTarget {
 
 interface Scope {
   engine: Engine;
+  /** The format key the options come from (e.g. `typst`, `jqas-docx`), or null when the document lists none for the target. */
+  key: string | null;
   /** Options under the active format, or {} */
   fmt: Meta;
   top: Meta;
@@ -125,21 +134,18 @@ function scopeFor(meta: Meta, target: PreviewTarget): Scope {
   const formats = listFormats(meta);
   let engine: Engine = target === 'pdf' ? 'typst' : target;
   let fmt: Meta = {};
-  const pick = (names: string[]) => formats.find(([k]) => names.includes(k.toLowerCase()));
+  const pick = (names: string[]) => formats.find(([k]) => names.includes(baseFormat(k)));
+  let hit: [string, Meta] | undefined;
   if (target === 'pdf') {
-    const hit = pick(['typst', 'pdf', 'beamer', 'latex']);
-    if (hit) {
-      engine = hit[0].toLowerCase() === 'typst' ? 'typst' : 'latex';
-      fmt = hit[1];
-    }
+    hit = pick(['typst', 'pdf', 'beamer', 'latex']);
+    if (hit) engine = baseFormat(hit[0]) === 'typst' ? 'typst' : 'latex';
   } else if (target === 'docx') {
-    const hit = pick(['docx', 'odt', 'rtf']);
-    if (hit) fmt = hit[1];
+    hit = pick(['docx', 'odt', 'rtf']);
   } else {
-    const hit = pick(['html', 'html5', 'revealjs', 'epub']);
-    if (hit) fmt = hit[1];
+    hit = pick(['html', 'html5', 'revealjs', 'epub']);
   }
-  return { engine, fmt, top: meta };
+  if (hit) fmt = hit[1];
+  return { engine, key: hit?.[0] ?? null, fmt, top: meta };
 }
 
 function opt(s: Scope, name: string): unknown {
@@ -257,12 +263,111 @@ export function derivePageStyle(
   target: PreviewTarget,
   /** The Word reference document's page and styles (`reference-doc:`), when set and readable. */
   refDoc?: ReferenceDocStyle | null,
+  /**
+   * qwrite templates by name (`_extensions/<name>/qwrite-template.yml`, parsed by the server). Used when
+   * the previewed format is `<name>-docx` / `<name>-typst` / `<name>-html`, beneath the front matter.
+   */
+  templates?: Record<string, TemplateSpec> | null,
 ): PageStyle {
   const meta = isObj(metaIn) ? metaIn : {};
   const s = scopeFor(meta, target);
   const engine = s.engine;
   const style = derivePlain(meta, s, target);
-  return engine === 'docx' && refDoc ? applyReferenceDoc(style, refDoc) : style;
+  const tname = s.key ? splitExtensionFormat(s.key)?.template : undefined;
+  const spec = tname ? templates?.[tname] : undefined;
+  if (engine === 'docx') {
+    // A `reference-doc:` in the front matter replaces the template's (as in Quarto).
+    const ref = refDoc ?? (spec ? templateReferenceStyle(spec) : null);
+    const out = ref ? applyReferenceDoc(style, ref) : style;
+    return spec && !has(s, 'number-sections') ? { ...out, sectionNumbers: { ...out.sectionNumbers, enabled: spec.headings.numbered } } : out;
+  }
+  return spec && (engine === 'typst' || engine === 'html') ? applyTemplate(style, spec, s) : style;
+}
+
+const has = (s: Scope, name: string) => opt(s, name) != null;
+const PT_MM = 25.4 / 72;
+
+/** What a template's generated reference.docx holds, in the reference-document shape the Word preview reads. */
+export function templateReferenceStyle(spec: TemplateSpec): ReferenceDocStyle {
+  const sz = spec.sizes;
+  const sp = spec.spacing;
+  const color = spec.colors.heading.toUpperCase() === '#000000' ? null : spec.colors.heading;
+  const para = (o: Partial<ReferenceDocStyle['body']>): ReferenceDocStyle['body'] => ({
+    font: spec.fonts.body,
+    sizePt: sz.body,
+    bold: false,
+    italic: false,
+    color: null,
+    spaceBeforePt: 0,
+    spaceAfterPt: 0,
+    lineMultiple: 1,
+    lineExactPt: null,
+    align: 'left',
+    firstLineIndentPt: 0,
+    ...o,
+  });
+  const hs = [sz.h1, sz.h2, sz.h3, sz.h4, sz.h5, sz.h6];
+  const m = spec.page.margins;
+  return {
+    paper: { widthMm: spec.page.widthMm, heightMm: spec.page.heightMm, landscape: spec.page.landscape },
+    margins: { top: m.top * PT_MM, right: m.right * PT_MM, bottom: m.bottom * PT_MM, left: m.left * PT_MM },
+    body: para({
+      spaceBeforePt: sp.beforePt,
+      spaceAfterPt: sp.afterPt,
+      lineMultiple: sp.lineExactPt != null ? null : (sp.line ?? 1),
+      lineExactPt: sp.lineExactPt,
+      align: spec.justify ? 'justify' : 'left',
+      firstLineIndentPt: sp.indentPt,
+    }),
+    headings: spec.headings.levels.map((l, i) =>
+      para({ font: spec.fonts.heading, sizePt: hs[i], bold: l.bold, italic: l.italic, color, spaceBeforePt: l.beforePt, spaceAfterPt: l.afterPt }),
+    ),
+    title: para({ font: spec.fonts.heading, sizePt: sz.title, bold: true, align: 'center', spaceAfterPt: 18 }),
+    caption: para({ sizePt: sz.caption, spaceAfterPt: 6 }),
+    tableSizePt: sz.table,
+    tableLineMultiple: sp.tableLine,
+    tableLineExactPt: null,
+    tablePadTopPt: sp.tablePaddingPt,
+    tablePadBottomPt: sp.tablePaddingPt,
+  };
+}
+
+/**
+ * Typst and HTML with a template: the spec gives what the front matter leaves unset (`papersize`,
+ * `margin`, `fontsize`, `mainfont`, `linestretch`, `number-sections`...), and everything the front
+ * matter cannot say (heading sizes and styles, spacing, justification, tables).
+ */
+function applyTemplate(base: PageStyle, spec: TemplateSpec, s: Scope): PageStyle {
+  const out: PageStyle = { ...base };
+  const m = spec.page.margins;
+  if (base.engine === 'typst') {
+    if (!has(s, 'papersize')) out.paper = { name: spec.page.paper, widthMm: spec.page.widthMm, heightMm: spec.page.heightMm };
+    if (!has(s, 'margin')) out.margins = { top: m.top * PT_MM, right: m.right * PT_MM, bottom: m.bottom * PT_MM, left: m.left * PT_MM };
+  }
+  if (!has(s, 'fontsize')) out.fontSizePt = spec.sizes.body;
+  const body = out.fontSizePt;
+  if (!has(s, 'mainfont')) out.bodyFont = fontStack(spec.fonts.body, 'serif', base.bodyFont);
+  if (!has(s, 'heading-family')) out.headingFont = fontStack(spec.fonts.heading, 'serif', base.headingFont);
+  if (!has(s, 'monofont')) out.monoFont = fontStack(spec.fonts.mono, 'mono', base.monoFont);
+  if (!has(s, 'linestretch')) out.lineHeight = spec.spacing.lineExactPt != null ? spec.spacing.lineExactPt / body : WORD_LINE * (spec.spacing.line ?? 1);
+  out.justify = spec.justify;
+  out.paragraphGapEm = Math.max(spec.spacing.beforePt, spec.spacing.afterPt) / body;
+  out.paragraphIndentEm = spec.spacing.indentPt / body;
+  const levels = spec.headings.levels;
+  const hs = [spec.sizes.h1, spec.sizes.h2, spec.sizes.h3, spec.sizes.h4, spec.sizes.h5, spec.sizes.h6];
+  const italic = levels.findIndex((l) => l.italic);
+  out.headings = {
+    scale: hs.map((h) => h / body),
+    weight: levels[0].bold ? 700 : 400,
+    color: spec.colors.heading.toUpperCase() === '#000000' ? null : spec.colors.heading,
+    italicFrom: italic >= 0 ? italic + 1 : 99,
+    marginTopEm: levels[0].beforePt / hs[0],
+    marginBottomEm: levels[0].afterPt / hs[0],
+  };
+  if (!has(s, 'number-sections')) out.sectionNumbers = { ...base.sectionNumbers, enabled: spec.headings.numbered };
+  if (base.engine === 'typst') out.title = { sizePt: spec.sizes.title, weight: 700, font: out.headingFont, color: null, align: 'center', spaceAfterPt: 18 };
+  out.table = { fontPt: spec.sizes.table, lineHeight: WORD_LINE * spec.spacing.tableLine, padTopPt: spec.spacing.tablePaddingPt, padBottomPt: spec.spacing.tablePaddingPt };
+  return out;
 }
 
 /**

@@ -111,7 +111,7 @@ export function shrinkDocxTableNoteStyle(docx: Buffer): Buffer | null {
 // ---------------------------------------------------------------------------
 // Minimal zip reader/writer (stored and deflated entries, no zip64): enough for a pandoc .docx.
 
-interface ZipEntry {
+export interface ZipEntry {
   name: string;
   nameRaw: Buffer;
   method: number;
@@ -198,6 +198,34 @@ export function readZip(buf: Buffer): ZipEntry[] {
     out.push(e);
   }
   return out;
+}
+
+/** A new (deflated) entry for {@link writeZip}, dated 1980-01-01 so the same input gives the same bytes. */
+export function zipEntry(name: string, data: Buffer): ZipEntry {
+  const nameRaw = Buffer.from(name, 'utf8');
+  const entry: ZipEntry = {
+    name,
+    nameRaw,
+    method: 8,
+    time: 0,
+    date: (1 << 5) | 1,
+    crc: 0,
+    usize: 0,
+    compressed: Buffer.alloc(0),
+    extAttr: 0,
+    verMade: 20,
+    data() {
+      return this.method === 0 ? this.compressed : zlib.inflateRawSync(this.compressed);
+    },
+    replace(data: Buffer) {
+      this.method = 8;
+      this.compressed = zlib.deflateRawSync(data);
+      this.crc = crc32(data);
+      this.usize = data.length;
+    },
+  };
+  entry.replace(data);
+  return entry;
 }
 
 export function writeZip(entries: ZipEntry[]): Buffer {

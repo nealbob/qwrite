@@ -16,6 +16,7 @@ import { appendFilter, shrinkDocxTableNoteStyle, TABLE_NOTE_FILTER, usesTableNot
 import { isTypstFormat, TYPST_LABEL_FILTER, usesTables, usesUnnumberedIds } from './typstLabels.js';
 import { unwrapDocxFloatTables } from './docxFloats.js';
 import { TABLE_HEADER_FILTER, wantsTableHeaderFilter } from './tableHeader.js';
+import { formatKeys, refreshUsedTemplates } from './template.js';
 
 const PROSE_KINDS = new Set(['paragraph', 'heading', 'list', 'blockquote', 'div']);
 
@@ -145,6 +146,17 @@ export function parseRenderLog(log: string): { errors: string[]; warnings: strin
   return { errors, warnings };
 }
 
+/**
+ * The format to render for an export: the document's own format for that output when it lists one
+ * (`typst` / `pdf*` / a template's `<name>-typst` for PDF, `docx` / `<name>-docx`, `html` / `<name>-html`),
+ * else the plain format (Typst for PDF).
+ */
+export function exportFormatKey(meta: Record<string, unknown>, ext: 'pdf' | 'docx' | 'html'): string {
+  const keys = formatKeys(meta);
+  if (ext === 'pdf') return keys.find((k) => k === 'pdf' || k.startsWith('pdf') || k === 'typst' || k.startsWith('typst') || k.endsWith('-typst') || k.endsWith('-pdf')) ?? 'typst';
+  return keys.find((k) => k === ext || k.endsWith(`-${ext}`)) ?? ext;
+}
+
 export class ExportService {
   constructor(
     private doc: DocService,
@@ -228,23 +240,18 @@ ${source}`;
     const outName = `${this.stem()}.${ext}`;
     const outPath = path.join(this.doc.dir, outName);
     const args = ['render', path.basename(tmp)];
-    let formatKey: string = ext;
-    if (ext === 'pdf') {
-      const fmt = meta.format;
-      const keys = typeof fmt === 'string' ? [fmt] : fmt && typeof fmt === 'object' ? Object.keys(fmt) : [];
-      const own = keys.find((k) => k === 'pdf' || k.startsWith('pdf') || k === 'typst' || k.startsWith('typst'));
-      formatKey = own ?? 'typst';
-      args.push('--to', formatKey);
-    } else {
-      args.push('--to', ext);
-      if (ext === 'html') args.push('-M', 'embed-resources:true');
-    }
+    const formatKey = exportFormatKey(meta, ext);
+    args.push('--to', formatKey);
+    if (ext === 'html') args.push('-M', 'embed-resources:true');
+    // A template's generated files (reference.docx, Typst partials, CSS) are rebuilt when its spec changed.
+    const templateNotes = await refreshUsedTemplates(meta, this.doc.dir);
     args.push('--output', outName);
     // Same prefix as the temp copy, so cleanup removes it too.
     const filterName = `.${this.stem()}.qwrite-export-table-note.lua`;
     const labelFilterName = `.${this.stem()}.qwrite-export-typst-labels.lua`;
     const headerFilterName = `.${this.stem()}.qwrite-export-table-header.lua`;
     const { source, notes, tableNote, typstLabels, tableHeader } = this.adjustForExport(raw, meta, formatKey, filterName, labelFilterName, headerFilterName);
+    notes.unshift(...templateNotes);
     let res: { code: number; log: string };
     try {
       if (tableNote) await fs.writeFile(path.join(this.doc.dir, filterName), TABLE_NOTE_FILTER, 'utf8');

@@ -1,0 +1,61 @@
+# qwrite template: a plain article. A4, 2.5 cm margins, 11 pt serif body, sans-serif headings.
+#
+# This file is the source of truth: qwrite generates the rest of this folder from it (reference.docx
+# for Word, page.typ / qwrite-before.typ for Typst, _brand.yml / qwrite-template.css for HTML and the
+# Quarto _extension.yml). Use it with `format: { article-docx: default, article-typst: default }`.
+# Every key is optional; see docs/ARCHITECTURE.md ("Templates") for the full list and defaults.
+
+name: article
+title: Article
+description: A plain article. A4, 2.5 cm margins, 11 pt Times New Roman, Arial headings, page numbers centred.
+
+page:
+  paper: a4             # a4 | a5 | a3 | letter | legal
+  orientation: portrait # portrait | landscape
+  margins: 2.5cm        # one length, or {top, right, bottom, left} / {x, y}
+
+fonts:
+  body: Times New Roman
+  heading: Arial
+  mono: Courier New
+
+sizes:                  # points; unset sizes follow the body size
+  body: 11
+  title: 17
+  h1: 14
+  h2: 12.5
+  h3: 11
+  h4: 11
+  caption: 10
+  table: 10
+  footnote: 9
+
+spacing:
+  line: 1.15            # multiple of single spacing, or a length such as 14pt
+  before: 0
+  after: 6pt
+  indent: 0             # first-line indent as a length (pt, cm, mm, in); 0 = none
+  table-line: 1
+  table-padding: 2pt
+
+justify: true
+
+headings:
+  numbered: false
+  style: [bold, bold, bold italic, italic]
+  space-before: [18, 14, 12, 12]
+  space-after: [6, 6, 3, 3]
+
+captions:
+  table: above          # above | below
+  figure: below
+  label: bold           # plain | bold | italic (Typst only)
+
+colors:
+  heading: "#000000"
+  link: "#1F4E79"
+
+header:
+  right: "{title}"
+footer:
+  center: "{page}"

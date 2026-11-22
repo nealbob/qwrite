@@ -16,6 +16,8 @@ import type {
   PandocBlock,
   RecentDoc,
   ReferenceDocResponse,
+  TemplateGenerateResult,
+  TemplateResponse,
   RenderCitationsRequest,
   RenderCitationsResponse,
   SaveBlocksRequest,
@@ -107,6 +109,11 @@ export const api = {
   renderCitations: (req: RenderCitationsRequest) => call<RenderCitationsResponse>('POST', '/api/citations/render', req),
   exportDoc: (req: ExportRequest) => call<ExportResponse>('POST', '/api/export', req),
   referenceDoc: () => call<ReferenceDocResponse>('GET', '/api/reference-doc'),
+  // Templates (`_extensions/<name>/qwrite-template.yml`)
+  template: () => call<TemplateResponse>('GET', '/api/template'),
+  templateGenerate: (name?: string) => call<{ results: TemplateGenerateResult[] }>('POST', '/api/template/generate', { name }),
+  templateUse: (name: string) => call<{ dir: string; copied: boolean; generated: TemplateGenerateResult | null; format: unknown }>('POST', '/api/template/use', { name }),
+  templateReveal: (name: string) => call<{ ok: true }>('POST', '/api/template/reveal', { name }),
   selection: (info: SelectionInfo) => call<{ ok: true }>('POST', '/api/selection', info),
   // Files (File menu)
   fsList: (dir: string, filter?: 'images') => call<FsListResponse>('GET', `/api/fs/list?dir=${encodeURIComponent(dir)}${filter ? `&filter=${filter}` : ''}`),

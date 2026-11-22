@@ -11,6 +11,7 @@ import { pageAt, pageConfig, pageLayout } from '../page/plugin';
 import { installLinkClicks } from './links';
 import { api } from '../api';
 import type { ReferenceDocStyle } from '@qwrite/core/types';
+import { useTemplateSpecs } from './TemplateDialog';
 import '../page/page.css';
 
 export function metaString(v: unknown): string {
@@ -281,7 +282,8 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
   const prefs = usePagePrefs(path);
   const target: PreviewTarget = prefs.target === 'auto' ? defaultTarget(meta) : prefs.target;
   const refDoc = useReferenceDoc(path, referenceDocKey(meta), target === 'docx');
-  const style = useMemo(() => derivePageStyle(meta, target, refDoc), [meta, target, refDoc]);
+  const templates = useTemplateSpecs(path, meta);
+  const style = useMemo(() => derivePageStyle(meta, target, refDoc, templates), [meta, target, refDoc, templates]);
   const geo = sheetGeometry(style);
   const paging = style.paged && prefs.pageBreaks && style.columns === 1;
   const secDepth = style.sectionNumbers.enabled ? style.sectionNumbers.depth : 0;
