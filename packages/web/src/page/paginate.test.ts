@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { paginate, type BlockMeasure } from './paginate';
+import { listUnits, paginate, type BlockMeasure } from './paginate';
 
 const b = (h: number, extra: Partial<BlockMeasure> = {}): BlockMeasure => ({ h, gapBefore: 10, ...extra });
 
@@ -94,6 +94,47 @@ describe('paginate', () => {
     it('does not split a block without lines, nor one kept with the next', () => {
       expect(paginate([b(400), b(200)], 500).breaks[0].line).toBeUndefined();
       expect(paginate([b(400), para(10, { keepWithNext: true }), b(10)], 500).breaks[0].line).toBeUndefined();
+    });
+  });
+
+  describe('list items', () => {
+    // 10 items of 40 px, 6 px between items, in a list that starts 10 px below the previous block
+    const items = Array.from({ length: 10 }, (_, k) => ({ top: k * 46, bottom: k * 46 + 40 }));
+    const list = (extra: Partial<BlockMeasure>[] = []) => listUnits({ top: 0, bottom: 454 }, items, 10).map((u, i) => ({ ...u, ...extra[i] }));
+    it('builds one unit per item with the gaps between them', () => {
+      const u = listUnits({ top: 0, bottom: 456 }, items, 10);
+      expect(u).toHaveLength(10);
+      expect(u[0]).toEqual({ h: 40, gapBefore: 10 });
+      expect(u[1]).toEqual({ h: 40, gapBefore: 6 });
+      expect(u[9].h).toBe(456 - 414);
+    });
+    it('breaks between items instead of moving the whole list', () => {
+      // paragraph 100, then items: 100 + 10 + 40 + 5 * (6 + 40) = 380; the sixth item needs 426 -> fits, seventh 472 -> break
+      const r = paginate([b(100), ...list()], 450);
+      expect(r.pages).toBe(2);
+      expect(r.breaks.map((x) => x.index)).toEqual([8]);
+      expect(r.breaks[0].line).toBeUndefined();
+      expect(r.pageOf.slice(1, 8)).toEqual([1, 1, 1, 1, 1, 1, 1]);
+      expect(r.pageOf.slice(8)).toEqual([2, 2, 2]);
+    });
+    it('drops the gap above an item that starts a page', () => {
+      const r = paginate(list(), 100);
+      // 40 + 6 + 40 = 86 fits, the third needs 132: items start pages at 2, 4, ...
+      expect(r.breaks.map((x) => x.index)).toEqual([2, 4, 6, 8]);
+      expect(r.trail).toBe(14);
+    });
+    it('keeps a heading after the list with the next block, and a heading before it with the first item', () => {
+      const h = b(30, { keepWithNext: true });
+      const r = paginate([b(420), h, ...list()], 500);
+      // heading (10 + 30) + first item (10 + 40) does not fit after 420: both move
+      expect(r.breaks.map((x) => x.index)).toEqual([1]);
+      // list, then a heading and a paragraph: the heading never ends a page alone
+      const r2 = paginate([...list(), h, b(100)], 454 + 10 + 20);
+      expect(r2.breaks.map((x) => x.index)).toEqual([10]);
+    });
+    it('lets one item taller than a page overflow', () => {
+      const r = paginate([b(100), b(800), b(100)], 500);
+      expect(r.pageOf).toEqual([1, 2, 3]);
     });
   });
 });

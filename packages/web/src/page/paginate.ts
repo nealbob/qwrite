@@ -25,6 +25,26 @@ export interface BlockMeasure {
   lines?: Array<{ top: number; bottom: number }>;
 }
 
+/** Vertical extent of one item of a list, in the same coordinates for all items and the list itself. */
+export interface ItemBox {
+  top: number;
+  bottom: number;
+}
+
+/**
+ * Measure units for the items of a list so a page break can fall between two items. `list` is the list's own
+ * box (its top and bottom bound the first and last item, so list padding is charged to them), `gapBefore` the
+ * margin above the list. Gaps between items are the space between neighbouring boxes. Items are plain units
+ * (never kept with the next one); a heading before the list keeps with the first item only.
+ */
+export function listUnits(list: ItemBox, items: ItemBox[], gapBefore: number): BlockMeasure[] {
+  return items.map((it, i) => {
+    const top = i === 0 ? list.top : it.top;
+    const bottom = i === items.length - 1 ? list.bottom : it.bottom;
+    return { h: bottom - top, gapBefore: i === 0 ? gapBefore : Math.max(0, it.top - items[i - 1].bottom) };
+  });
+}
+
 export interface PageBreak {
   /** Index of the block that starts the new page (or that is split, when `line` is set). */
   index: number;
