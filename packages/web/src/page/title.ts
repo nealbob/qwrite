@@ -26,12 +26,13 @@ export function cleanTitle(text: string): string {
 }
 
 /**
- * The front-matter patch for committing `text` as the title: `set` when it changed, `unset` when it
- * was emptied (the key is removed, not left blank), null when nothing changes.
+ * The front-matter patch for committing `text` as the title: `set` when it changed, null when nothing
+ * changes. An emptied field is not a change (the field goes back to the current title): only the
+ * explicit "Remove title" button removes the key, so clearing it by mistake loses nothing.
  */
 export function titlePatch(current: string | null, text: string): { set: Record<string, unknown>; unset: string[] } | null {
   const t = cleanTitle(text);
-  if (!t) return current === null ? null : { set: {}, unset: ['title'] };
+  if (!t) return null;
   if (t === current) return null;
   return { set: { title: t }, unset: [] };
 }

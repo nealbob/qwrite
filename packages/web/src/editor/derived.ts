@@ -29,6 +29,22 @@ export interface XrefTarget {
   text: string;
 }
 
+/** A section target with no number (an unnumbered heading): a `@sec-` reference to it cannot show "Section N". */
+export function isUnnumberedSec(t: XrefTarget | undefined): boolean {
+  return !!t && t.kind === 'sec' && !t.number;
+}
+
+/**
+ * The heading label an internal link's href points at: `#sec-x`, and the wrong forms AIs write,
+ * `sec:x` and `sec-x`. Null when no heading in `labels` has that id.
+ */
+export function secHrefLabel(href: string, labels: { has(label: string): boolean }): string | null {
+  const m = /^#?sec[-:](.+)$/.exec(href.trim());
+  if (!m) return null;
+  const label = `sec-${m[1]}`;
+  return labels.has(label) ? label : null;
+}
+
 export interface OutlineItem {
   level: number;
   text: string;
@@ -170,6 +186,8 @@ export function xrefText(data: any, xrefs: Record<string, XrefTarget>): { text: 
     const t = xrefs[c.citationId];
     const kind = xrefKind(c.citationId)!;
     if (!t) missing.push(c.citationId);
+    // An unnumbered heading has no number to show: its text stands in.
+    if (t && isUnnumberedSec(t) && t.text) return t.text + stringify(c.citationSuffix);
     const num = t ? (kind === 'eq' ? t.number : t.number) : '?' + c.citationId;
     const prefix = stringify(c.citationPrefix).trim();
     const suffix = stringify(c.citationSuffix);

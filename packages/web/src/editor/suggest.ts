@@ -6,7 +6,7 @@ import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import type { BibEntry, ZoteroHit } from '@qwrite/core/types';
 import type { XrefTarget } from './derived';
-import { XREF_NAMES } from './derived';
+import { XREF_NAMES, isUnnumberedSec } from './derived';
 import { bibAuthorYear, bibTitle } from '../ui/bibFormat';
 
 export interface SuggestItem {
@@ -58,12 +58,18 @@ export function matchXref(x: XrefTarget, query: string): boolean {
   return terms.every((t) => hay.includes(t.replace(/^@/, '')));
 }
 
+/** What the list shows beside a label: "Figure 2 · caption", or for an unnumbered heading its text (it is inserted as a link). */
+export function xrefDetail(x: XrefTarget): string {
+  if (isUnnumberedSec(x)) return `Link: ${x.text || x.label} (unnumbered section)`;
+  return `${XREF_NAMES[x.kind]} ${x.number}${x.text ? ' · ' + x.text : ''}`;
+}
+
 export function suggestItems(query: string, bib: BibEntry[], xrefs: Record<string, XrefTarget>, limit = 12): SuggestItem[] {
   const q = query.toLowerCase();
   const out: SuggestItem[] = [];
   for (const x of Object.values(xrefs)) {
     if (matchXref(x, query))
-      out.push({ key: x.label, kind: 'xref', label: x.label, detail: `${XREF_NAMES[x.kind]} ${x.number}${x.text ? ' · ' + x.text : ''}` });
+      out.push({ key: x.label, kind: 'xref', label: x.label, detail: xrefDetail(x) });
   }
   for (const e of bib) {
     const hay = `${e.id} ${bibAuthorYear(e)} ${bibTitle(e)}`.toLowerCase();

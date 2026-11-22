@@ -632,8 +632,13 @@ creates `.qmd` / `.md` files; the Host/Origin checks apply as everywhere.
   mode (`TitleField` in `ui/Page.tsx`, styled as the exported title for the
   preview format) and edited in place as plain text (inline markdown is shown
   raw): Enter / leaving the field commits through `PATCH /api/doc/frontmatter`,
-  Escape cancels, and emptying it or the hover × ("Remove title") *removes the
-  `title` key* (`page/title.ts`, `titlePatch`). It is not a body node, so
+  Escape cancels, and the hover × ("Remove title") is the only way to *remove
+  the `title` key*: emptying the field and leaving it restores the previous
+  title (`page/title.ts`, `titlePatch` returns null for empty text). In source
+  mode a read-only block widget right after the front matter shows
+  "Title: … — from YAML `title:`" (`source/titleWidget.ts`, a CodeMirror
+  StateField decoration, not document text; no title, no widget); clicking it
+  moves the cursor to the `title:` line. It is not a body node, so
   exports use Quarto's normal title block and the title appears once. Without
   a title the page shows only a faint, non-printing "Add title" on hover in the
   top margin (`.qw-title-add`); Insert ▸ Title shows and focuses an empty field
@@ -643,6 +648,18 @@ creates `.qmd` / `.md` files; the Host/Origin checks apply as everywhere.
   authors and date (as printed)" (pref key `titleBlock`) adds the rest of the
   title block (subtitle, authors, date, abstract). Other metadata is edited in
   the Details tab and in source mode.
+- **Cross-references to unnumbered headings.** Quarto cannot number a `@sec-x`
+  that points at a heading with `.unnumbered` / `{-}` (it prints "Section "). The
+  @ list (`suggest.ts`, `xrefDetail`) therefore shows such a heading as "Link:
+  <text>", and picking it (`controller.insertInText`) inserts `[Heading
+  text](#sec-x)` (a link mark; in source mode the same markdown) instead of a
+  cite. `derived.ts` `xrefText` renders an existing `@sec-x` to an unnumbered
+  heading as the heading text, and `editor/xrefLinks.ts` decorates links whose
+  href is `#sec-x` (also the wrong `sec:x` / `sec-x` forms, display only, the
+  file is not rewritten) as cross-reference-looking links; Ctrl+click goes to the
+  heading. Only headings with an explicit id are offered. Export needs nothing:
+  `number-sections` is only added for `@sec-` text, and Typst gets its label
+  filter for unnumbered ids (`typstLabels.ts`).
 - **Paragraph styles** (toolbar dropdown; `editor/paraStyle.ts`, source:
   `setHeadingStyle` / `wrapTableNote` / `unwrapTableNote` / `sourceStyle` in
   `source/commands.ts`). Ids: `0` Normal, `1`–`4` Heading N, `1u`–`3u` Heading N
