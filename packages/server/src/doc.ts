@@ -369,14 +369,14 @@ export class DocService {
       // lock (and once more after it lets go), give HEAD time to catch up so the commit's author is
       // credited, not "Outside edit".
       const until = Date.now() + 2000;
-      let busy = true;
+      let freeSince = 0;
       while (!committed && Date.now() < until) {
         await new Promise((r) => setTimeout(r, 100));
-        const wasBusy = busy;
-        busy = await this.gitBusy();
         head = await this.git.headSha();
         committed = !!head && (await this.git.readAt(head)) === disk;
-        if (!wasBusy && !busy) break;
+        if (await this.gitBusy()) freeSince = 0;
+        else if (!freeSince) freeSince = Date.now();
+        else if (Date.now() - freeSince >= 500) break; // git let go half a second ago and HEAD never matched
       }
     }
     let who: { author: Identity; ask: boolean } = { author: OUTSIDE_IDENTITY, ask: false };
