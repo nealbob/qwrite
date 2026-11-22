@@ -17,7 +17,7 @@ import { initialState } from '../state/app';
 import { buildBookkeeping, fromPM, isAllKeep, toPM, type Bookkeeping } from '../pandoc/doc';
 import { syncWithServer } from '../pandoc/sync';
 import { createAppStore, type AppStore, type PopoverTarget } from '../state/app';
-import { computeDerived, isXrefCite } from './derived';
+import { computeDerived, isUnnumberedSec, isXrefCite } from './derived';
 import { buildCitations, citeMarkdown, citeNodeData, keyRef, nextStyle, parseCite, type CiteModel } from './citeModel';
 import { insertRefsTr } from './refs';
 import { allSuggestions, type SuggestMatch } from './suggest';
@@ -818,9 +818,18 @@ export class DocController {
 
   /** A cross-reference or in-text citation: `@key`. */
   insertInText(key: string, range?: { from: number; to: number }): void {
-    if (this.inSource(inserts.crossRef(key))) return;
+    // A reference to an unnumbered heading is a link with the heading's text (Quarto cannot number it).
+    const target = this.store.get().derived.xrefs[key];
+    const linkText = target && isUnnumberedSec(target) ? target.text.trim() || key : null;
+    if (this.inSource(linkText !== null ? inserts.text(`[${linkText}](#${key})`) : inserts.crossRef(key))) return;
     const editor = this.editor;
     if (!editor) return;
+    if (linkText !== null) {
+      const chain = editor.chain().focus();
+      if (range) chain.deleteRange(range);
+      chain.insertContent([{ type: 'text', text: linkText, marks: [{ type: 'link', attrs: { href: `#${key}`, title: '' } }] }, { type: 'text', text: ' ' }]).run();
+      return;
+    }
     const data = [
       [{ citationId: key, citationPrefix: [], citationSuffix: [], citationMode: { t: 'AuthorInText' }, citationNoteNum: 0, citationHash: 0 }],
       [{ t: 'Str', c: '@' + key }],
@@ -1079,7 +1088,7 @@ export class DocController {
   }
 
   private applySuggestion(key: string, s: { from: number; to: number; bracket: boolean }): void {
-    if (s.bracket) {
+    if (s.bracket && !isUnnumberedSec(this.store.get().derived.xrefs[key])) {
       // Typing a bracketed citation: the key as text; the closing ] makes it a citation.
       this.editor?.chain().focus().insertContentAt({ from: s.from, to: s.to }, { type: 'text', text: keyRef(key) }).run();
       return;

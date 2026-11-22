@@ -11,6 +11,7 @@ import { schemeById } from '../source/themes';
 import { sourcePrefs } from '../source/prefs';
 import { headingLevel, insertLink, sourceStyle, wrapInline, type SourceCommand } from '../source/commands';
 import { NO_SOURCE_FMT, sourceFmt } from '../source/state';
+import { titleMarker } from '../source/titleWidget';
 import { citeExtensions, setCiteContext, type CiteContext } from '../source/cite';
 import type { AppState } from '../state/app';
 import type { DocController } from '../editor/controller';
@@ -88,6 +89,7 @@ export function SourceEditor({ active = true }: { active?: boolean }) {
           quartoTheme,
           quartoDecorations,
           citeExtensions(citeContextOf(c)),
+          titleMarker,
           wrap.of(first.wrap),
           keymap.of([
             { key: 'Mod-b', run: (v) => run(v, wrapInline('bold')) },

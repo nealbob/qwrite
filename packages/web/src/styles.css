@@ -119,6 +119,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .qw-citation { color: #23415f; }
 .qw-citation:hover, .qw-xref:hover { background: var(--qw-accent-soft); }
 .qw-xref { color: var(--qw-accent); cursor: pointer; }
+.qw-xref-link { color: var(--qw-accent); text-decoration: none; border-radius: 2px; }
+.qw-xref-link:hover { background: var(--qw-accent-soft); }
 .qw-cite.qw-missing { color: var(--qw-red); text-decoration: underline wavy rgba(180,35,24,.5); }
 .qw-footnote { color: var(--qw-accent); cursor: pointer; font-size: 0.75em; padding: 0 1px; }
 .qw-footnote:hover { background: var(--qw-accent-soft); }

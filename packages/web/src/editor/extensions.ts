@@ -13,6 +13,7 @@ import type { DocController } from './controller';
 import { schemaExtensions, fileUrl, commentId } from './schema';
 import { suggestPlugin } from './suggest';
 import { labelPlugin } from './labelPlugin';
+import { xrefLinksPlugin } from './xrefLinks';
 import { MathInlineView, EquationView } from './nodeviews/MathViews';
 import { CiteView } from './nodeviews/CiteView';
 import { FootnoteView } from './nodeviews/FootnoteView';
@@ -185,6 +186,7 @@ export function editorExtensions(c: DocController): AnyExtension[] {
           },
         }),
         labelPlugin(c),
+        xrefLinksPlugin(c),
         commentClipboardPlugin(c),
         reviewPlugin(c),
         pagePlugin(c),
