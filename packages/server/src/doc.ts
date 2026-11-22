@@ -320,6 +320,15 @@ export class DocService {
     return this.io.run(() => this.sync());
   }
 
+  private async gitBusy(): Promise<boolean> {
+    try {
+      await fs.access(path.join(this.git.gitDir, 'index.lock'));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /** Who an outside edit is credited to; `ask` = tell the clients so the user can say who it was. Set by the review service. */
   outsideAuthor?: () => Promise<{ author: Identity; ask: boolean }>;
 
@@ -353,8 +362,23 @@ export class DocService {
     }
     const prev = this.known;
     this.known = disk;
-    const head = await this.git.headSha();
-    const committed = !!head && (await this.git.readAt(head)) === disk;
+    let head = await this.git.headSha();
+    let committed = !!head && (await this.git.readAt(head)) === disk;
+    if (!committed && (await this.gitBusy())) {
+      // `git pull` / checkout writes the working file before it moves HEAD: while git holds the index
+      // lock (and once more after it lets go), give HEAD time to catch up so the commit's author is
+      // credited, not "Outside edit".
+      const until = Date.now() + 2000;
+      let busy = true;
+      while (!committed && Date.now() < until) {
+        await new Promise((r) => setTimeout(r, 100));
+        const wasBusy = busy;
+        busy = await this.gitBusy();
+        head = await this.git.headSha();
+        committed = !!head && (await this.git.readAt(head)) === disk;
+        if (!wasBusy && !busy) break;
+      }
+    }
     let who: { author: Identity; ask: boolean } = { author: OUTSIDE_IDENTITY, ask: false };
     if (!committed && this.outsideAuthor) {
       try {
