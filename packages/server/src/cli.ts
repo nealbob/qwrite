@@ -7,6 +7,7 @@ import { appUrl, buildStamp, openBrowser, openInApp, probe, quitApp, startDetach
 const USAGE = `qwrite [file.qmd] [--port 4777] [--no-open] [--background] [--new]
 qwrite mcp [--port 4777] [--author "Name"]
 qwrite stop [--port 4777]
+qwrite template <folder>...
 
   <file.qmd>   start the editor for this document (created if missing).
                Without a file the app starts on a start screen (New, Open, recent).
@@ -15,6 +16,8 @@ qwrite stop [--port 4777]
   mcp          run a stdio MCP server forwarding to the qwrite app, which is
                started in the background if it is not running
   stop         stop the running qwrite app
+  template     regenerate the template files (reference.docx, Typst, _brand.yml,
+               _extension.yml) in each folder from its qwrite-template.yml
   --port N     port to use (default 4777)
   --background start the app without a console (it keeps running; \`qwrite stop\`
                or File > Quit stops it)
@@ -53,6 +56,17 @@ async function main() {
   }
   if (o.positional[0] === 'mcp') {
     await runStdioForwarder(o.port, { author: o.author });
+    return;
+  }
+  if (o.positional[0] === 'template') {
+    const dirs = o.positional.slice(1);
+    if (!dirs.length) throw new Error('usage: qwrite template <folder with qwrite-template.yml>...');
+    const { generateTemplate } = await import('./template.js');
+    for (const d of dirs) {
+      const r = await generateTemplate(path.resolve(d));
+      for (const w of r.warnings) console.warn(`qwrite: ${d}: warning: ${w}`);
+      console.log(`qwrite: ${r.dir}: ${r.written.length ? `wrote ${r.written.join(', ')}` : 'up to date'}`);
+    }
     return;
   }
   if (o.positional[0] === 'stop') {

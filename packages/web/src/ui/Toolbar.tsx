@@ -22,6 +22,7 @@ import { closeDocument, openFileDialog, openPath, quitApp, revealDocument } from
 import { setPanes, usePanes } from './panes';
 import { openGitDialog, startSync } from '../git/store';
 import { openSettings } from './settingsUi';
+import { openTemplateDialog } from './TemplateDialog';
 
 function Menu({ label, title, children, disabled }: { label: React.ReactNode; title?: string; disabled?: boolean; children: (close: () => void) => React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -182,6 +183,7 @@ function FileMenu() {
             {item('Save', () => void c.flush().catch(() => {}), { disabled: !hasDoc, hint: 'Ctrl+S' })}
             <span className="qw-menu-note">{hasDoc ? saveLabel : ''}</span>
             {item('Save a copy as…', () => openFileDialog('saveas'), { disabled: !hasDoc })}
+            {item('Template…', () => openTemplateDialog(c), { disabled: !hasDoc })}
             <Sub label="Export" disabled={!hasDoc}>
               {(
                 [

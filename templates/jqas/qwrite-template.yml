@@ -1,0 +1,71 @@
+# qwrite template: Journal of Quantitative Analysis in Sports (JQAS, De Gruyter Brill) submissions.
+#
+# This file is the source of truth. qwrite generates the rest of this folder from it (reference.docx,
+# page.typ, qwrite-before.typ, _brand.yml, qwrite-template.css, _extension.yml) so a document can use
+#   format:
+#     jqas-docx: default
+#     jqas-typst: default
+# and render with plain `quarto render` too.
+#
+# JQAS typesets accepted papers itself and sets no page layout for submissions (Instructions for
+# Authors, last update 2025-03-03). This is a plain manuscript layout that follows the rules the
+# guidelines do give: numbered headings, at most four levels; tables without colour, shading or
+# vertical lines (only rules above and below the header row); table captions above tables, figure
+# captions below figures; small type for table notes. The guidelines ask for a double-anonymised
+# manuscript with the title page as a separate file, so there is no running head.
+# Layout choices (not required by JQAS): A4, 2.54 cm margins, Times New Roman 12 pt, 1.5 lines.
+
+name: jqas
+title: JQAS manuscript
+description: Journal of Quantitative Analysis in Sports submission. A4, Times New Roman 12 pt, 1.5 lines, numbered headings.
+
+page:
+  paper: a4
+  margins: 2.54cm
+
+fonts:
+  body: Times New Roman
+  heading: Times New Roman
+  mono: Consolas
+
+sizes:            # points
+  body: 12
+  title: 16
+  subtitle: 13
+  h1: 14
+  h2: 12
+  h3: 12
+  h4: 12
+  caption: 11
+  table: 11
+  footnote: 10
+  table-note: 10
+  abstract: 11
+  header-footer: 11
+
+spacing:
+  line: 1.5       # multiple of single spacing, or a length such as 18pt
+  before: 0
+  after: 6pt
+  indent: 0
+  table-line: 1.5
+  table-padding: 3pt
+
+justify: false
+
+headings:
+  numbered: true
+  style: [bold, bold, bold italic, italic, italic, italic]
+  space-before: [18, 12, 12, 12, 10, 10]
+  space-after: [6, 6, 3, 3, 3, 3]
+
+captions:
+  table: above
+  figure: below
+
+colors:
+  heading: "#000000"
+  link: "#000000"
+
+footer:
+  center: "{page}"

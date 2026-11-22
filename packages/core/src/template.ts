@@ -1,0 +1,408 @@
+/**
+ * qwrite templates: one small YAML spec (`qwrite-template.yml`) per template, the source of truth for
+ * a Quarto extension's Word, Typst and HTML formats. This module turns the parsed YAML (any value) into
+ * a complete, validated {@link TemplateSpec} with every default filled in. Pure: no YAML parser, no I/O
+ * (the server parses the file; the web preview receives the normalised spec as JSON).
+ *
+ * Lengths are normalised to points. Paper is kept in millimetres (exact for the named sizes).
+ */
+import type { TemplateHeaderFooter, TemplateHeadingLevel, TemplateSpec } from './types.js';
+
+export interface TemplateParseResult {
+  /** The spec with defaults filled in (always present: invalid values fall back to the default). */
+  spec: TemplateSpec;
+  /** Values that could not be used (the default was used instead). */
+  errors: string[];
+  /** Unknown keys and other things that do not stop the template from working. */
+  warnings: string[];
+}
+
+const PAPERS: Record<string, [number, number]> = {
+  a4: [210, 297],
+  a5: [148, 210],
+  a3: [297, 420],
+  letter: [215.9, 279.4],
+  legal: [215.9, 355.6],
+};
+
+/** Typst / Quarto `papersize` names for the supported papers. */
+export const TYPST_PAPER: Record<string, string> = { a4: 'a4', a5: 'a5', a3: 'a3', letter: 'us-letter', legal: 'us-legal' };
+
+const PT_PER: Record<string, number> = { pt: 1, mm: 72 / 25.4, cm: 72 / 2.54, in: 72, pc: 12, px: 0.75 };
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** "2.5cm", "1in", "12pt", 12 (bare: `bare` unit, or an error when null). Returns points, or null. */
+export function lengthPt(v: unknown, bare: 'pt' | null = 'pt'): number | null {
+  if (typeof v === 'number') return Number.isFinite(v) && bare ? v * PT_PER[bare] : null;
+  if (typeof v !== 'string') return null;
+  const m = /^\s*(-?\d*\.?\d+)\s*(pt|mm|cm|in|pc|px)?\s*$/i.exec(v);
+  if (!m) return null;
+  const unit = m[2]?.toLowerCase() ?? bare;
+  if (!unit) return null;
+  return parseFloat(m[1]) * PT_PER[unit];
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+const KNOWN: Record<string, string[] | null> = {
+  '': ['name', 'title', 'description', 'page', 'fonts', 'sizes', 'spacing', 'justify', 'headings', 'captions', 'colors', 'header', 'footer'],
+  page: ['paper', 'orientation', 'margins'],
+  'page.margins': ['top', 'right', 'bottom', 'left', 'x', 'y'],
+  fonts: ['body', 'heading', 'mono'],
+  sizes: ['body', 'title', 'subtitle', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'caption', 'table', 'footnote', 'table-note', 'abstract', 'header-footer'],
+  spacing: ['line', 'before', 'after', 'indent', 'table-line', 'table-padding'],
+  headings: ['numbered', 'style', 'space-before', 'space-after'],
+  captions: ['table', 'figure', 'label', 'separator'],
+  colors: ['heading', 'link'],
+  header: ['left', 'center', 'right'],
+  footer: ['left', 'center', 'right'],
+};
+
+/** Placeholders allowed in header/footer text. */
+export const TEMPLATE_PLACEHOLDERS = ['page', 'pages', 'title', 'author'] as const;
+
+export type TemplateTextPart = { text: string } | { field: (typeof TEMPLATE_PLACEHOLDERS)[number] };
+
+/** Split header/footer text into literal text and `{page}`-style fields (unknown `{x}` stays text). */
+export function splitPlaceholders(s: string): TemplateTextPart[] {
+  const out: TemplateTextPart[] = [];
+  let last = 0;
+  for (const m of s.matchAll(/\{(\w+)\}/g)) {
+    const f = m[1] as (typeof TEMPLATE_PLACEHOLDERS)[number];
+    if (!TEMPLATE_PLACEHOLDERS.includes(f)) continue;
+    if (m.index! > last) out.push({ text: s.slice(last, m.index) });
+    out.push({ field: f });
+    last = m.index! + m[0].length;
+  }
+  if (last < s.length) out.push({ text: s.slice(last) });
+  return out;
+}
+
+/** Defaults: a plain A4 article (see templates/article for the bundled one). */
+export function defaultTemplateSpec(name = 'template'): TemplateSpec {
+  const body = 11;
+  return {
+    name,
+    title: name,
+    description: '',
+    page: { paper: 'a4', widthMm: 210, heightMm: 297, landscape: false, margins: { top: 72, right: 72, bottom: 72, left: 72 } },
+    fonts: { body: 'Times New Roman', heading: 'Times New Roman', mono: 'Courier New' },
+    sizes: sizesFor(body, {}),
+    spacing: { line: 1.15, lineExactPt: null, beforePt: 0, afterPt: 6, indentPt: 0, tableLine: 1, tablePaddingPt: 2 },
+    justify: false,
+    headings: { numbered: false, levels: headingLevels([], [], []) },
+    captions: { table: 'above', figure: 'below', label: 'plain', separator: null },
+    colors: { heading: '#000000', link: '#000000' },
+    header: { left: '', center: '', right: '' },
+    footer: { left: '', center: '{page}', right: '' },
+  };
+}
+
+function sizesFor(body: number, given: Partial<TemplateSpec['sizes']>): TemplateSpec['sizes'] {
+  const r = (k: number) => Math.round(body * k * 2) / 2;
+  const s = {
+    body,
+    title: r(1.5),
+    subtitle: r(1.2),
+    h1: r(1.3),
+    h2: r(1.15),
+    h3: body,
+    h4: body,
+    h5: body,
+    h6: body,
+    caption: Math.max(6, body - 1),
+    table: Math.max(6, body - 1),
+    footnote: Math.max(6, body - 2),
+    tableNote: Math.max(6, body - 2),
+    abstract: Math.max(6, body - 1),
+    headerFooter: Math.max(6, body - 1),
+  };
+  const out = { ...s, ...given };
+  // h5/h6 follow h4 unless given.
+  if (given.h4 != null) {
+    if (given.h5 == null) out.h5 = given.h4;
+    if (given.h6 == null) out.h6 = out.h5;
+  }
+  return out;
+}
+
+const DEFAULT_STYLE = ['bold', 'bold', 'bold', 'italic', 'italic', 'italic'];
+const DEFAULT_BEFORE = [18, 14, 12, 12, 12, 12];
+const DEFAULT_AFTER = [6, 6, 3, 3, 3, 3];
+
+function headingLevels(style: string[], before: number[], after: number[]): TemplateHeadingLevel[] {
+  const pick = <T>(list: T[], dflt: T[], i: number): T => (i < list.length ? list[i] : list.length ? list[list.length - 1] : dflt[i]);
+  return [0, 1, 2, 3, 4, 5].map((i) => {
+    const st = pick(style, DEFAULT_STYLE, i).toLowerCase();
+    return { bold: /\bbold\b/.test(st), italic: /\bitalic\b/.test(st), beforePt: pick(before, DEFAULT_BEFORE, i), afterPt: pick(after, DEFAULT_AFTER, i) };
+  });
+}
+
+/** Normalise the parsed YAML of a `qwrite-template.yml` (any value) into a complete spec. */
+export function normalizeTemplateSpec(raw: unknown, fallbackName = 'template'): TemplateParseResult {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const spec = defaultTemplateSpec(fallbackName);
+  if (raw == null) return { spec, errors, warnings };
+  if (!isObj(raw)) {
+    errors.push('the template file must be a YAML mapping (key: value lines)');
+    return { spec, errors, warnings };
+  }
+
+  const checkKeys = (o: unknown, at: string) => {
+    if (!isObj(o)) return;
+    const known = KNOWN[at];
+    if (!known) return;
+    for (const k of Object.keys(o)) if (!known.includes(k)) warnings.push(`unknown key "${at ? `${at}.` : ''}${k}" (ignored)`);
+  };
+  const section = (key: string): Obj => {
+    const v = raw[key];
+    if (v == null) return {};
+    if (!isObj(v)) {
+      errors.push(`"${key}" must be a mapping`);
+      return {};
+    }
+    checkKeys(v, key);
+    return v;
+  };
+  checkKeys(raw, '');
+
+  const text = (v: unknown, at: string): string | null => {
+    if (v == null) return null;
+    if (typeof v === 'string') return v;
+    if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+    errors.push(`"${at}" must be text`);
+    return null;
+  };
+  const bool = (v: unknown, at: string): boolean | null => {
+    if (v == null) return null;
+    if (typeof v === 'boolean') return v;
+    if (v === 'true' || v === 'yes') return true;
+    if (v === 'false' || v === 'no') return false;
+    errors.push(`"${at}" must be true or false`);
+    return null;
+  };
+  const pt = (v: unknown, at: string, opts: { bare?: 'pt' | null; min?: number; max?: number } = {}): number | null => {
+    if (v == null) return null;
+    const n = lengthPt(v, opts.bare === undefined ? 'pt' : opts.bare);
+    if (n == null) {
+      errors.push(`"${at}": ${JSON.stringify(v)} is not a length${opts.bare === null ? ' (give a unit: cm, mm, in or pt)' : ' (a number of points, or with a unit: pt, cm, mm, in)'}`);
+      return null;
+    }
+    if ((opts.min != null && n < opts.min) || (opts.max != null && n > opts.max)) {
+      errors.push(`"${at}": ${JSON.stringify(v)} is out of range`);
+      return null;
+    }
+    return round2(n);
+  };
+  const color = (v: unknown, at: string): string | null => {
+    const s = text(v, at);
+    if (s == null) return null;
+    const m = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(s.trim());
+    if (!m) {
+      errors.push(`"${at}": ${JSON.stringify(s)} is not a colour (use "#RRGGBB")`);
+      return null;
+    }
+    const hex = m[1].length === 3 ? m[1].replace(/./g, (c) => c + c) : m[1];
+    return `#${hex.toUpperCase()}`;
+  };
+  const list = <T>(v: unknown, at: string, one: (x: unknown, at: string) => T | null): T[] => {
+    if (v == null) return [];
+    const arr = Array.isArray(v) ? v : [v];
+    const out: T[] = [];
+    arr.forEach((x, i) => {
+      const r = one(x, `${at}[${i + 1}]`);
+      if (r != null) out.push(r);
+    });
+    return out;
+  };
+
+  // --- identity -------------------------------------------------------------
+  const name = text(raw.name, 'name');
+  if (name != null) {
+    if (/^[a-z0-9][a-z0-9_-]*$/i.test(name)) spec.name = name;
+    else errors.push(`"name": ${JSON.stringify(name)} must be letters, digits, - and _ (it becomes the folder name and the format names <name>-docx, <name>-typst, <name>-html)`);
+  }
+  spec.title = text(raw.title, 'title') ?? spec.name;
+  spec.description = text(raw.description, 'description') ?? '';
+
+  // --- page -----------------------------------------------------------------
+  const page = section('page');
+  const paper = text(page.paper, 'page.paper');
+  if (paper != null) {
+    const k = paper.trim().toLowerCase().replace(/^us-?/, '');
+    if (k in PAPERS) spec.page.paper = k;
+    else errors.push(`"page.paper": ${JSON.stringify(paper)} is not supported (use ${Object.keys(PAPERS).join(', ')})`);
+  }
+  const orient = text(page.orientation, 'page.orientation');
+  if (orient != null) {
+    if (orient === 'portrait' || orient === 'landscape') spec.page.landscape = orient === 'landscape';
+    else errors.push('"page.orientation" must be portrait or landscape');
+  }
+  const [pw, ph] = PAPERS[spec.page.paper];
+  spec.page.widthMm = spec.page.landscape ? ph : pw;
+  spec.page.heightMm = spec.page.landscape ? pw : ph;
+  const mar = page.margins;
+  if (mar != null) {
+    const lim = { bare: null, min: 0, max: 300 } as const;
+    if (isObj(mar)) {
+      checkKeys(mar, 'page.margins');
+      const m = spec.page.margins;
+      const x = pt(mar.x, 'page.margins.x', lim);
+      const y = pt(mar.y, 'page.margins.y', lim);
+      if (x != null) m.left = m.right = x;
+      if (y != null) m.top = m.bottom = y;
+      for (const k of ['top', 'right', 'bottom', 'left'] as const) {
+        const n = pt(mar[k], `page.margins.${k}`, lim);
+        if (n != null) m[k] = n;
+      }
+    } else {
+      const n = pt(mar, 'page.margins', lim);
+      if (n != null) spec.page.margins = { top: n, right: n, bottom: n, left: n };
+    }
+  }
+
+  // --- fonts ----------------------------------------------------------------
+  const fonts = section('fonts');
+  const fontName = (v: unknown, at: string) => {
+    const s = text(v, at);
+    if (s == null) return null;
+    const clean = s.replace(/["'\\;{}<>$#[\]]/g, '').trim();
+    if (!clean) errors.push(`"${at}" is empty`);
+    return clean || null;
+  };
+  const body = fontName(fonts.body, 'fonts.body');
+  if (body) spec.fonts.body = spec.fonts.heading = body;
+  const heading = fontName(fonts.heading, 'fonts.heading');
+  if (heading) spec.fonts.heading = heading;
+  const mono = fontName(fonts.mono, 'fonts.mono');
+  if (mono) spec.fonts.mono = mono;
+
+  // --- sizes ----------------------------------------------------------------
+  const sizes = section('sizes');
+  const size = (k: string) => pt(sizes[k], `sizes.${k}`, { min: 4, max: 96 });
+  const given: Partial<TemplateSpec['sizes']> = {};
+  const map: Array<[keyof TemplateSpec['sizes'], string]> = [
+    ['title', 'title'],
+    ['subtitle', 'subtitle'],
+    ['h1', 'h1'],
+    ['h2', 'h2'],
+    ['h3', 'h3'],
+    ['h4', 'h4'],
+    ['h5', 'h5'],
+    ['h6', 'h6'],
+    ['caption', 'caption'],
+    ['table', 'table'],
+    ['footnote', 'footnote'],
+    ['tableNote', 'table-note'],
+    ['abstract', 'abstract'],
+    ['headerFooter', 'header-footer'],
+  ];
+  for (const [k, y] of map) {
+    const n = size(y);
+    if (n != null) given[k] = n;
+  }
+  spec.sizes = sizesFor(size('body') ?? spec.sizes.body, given);
+
+  // --- spacing --------------------------------------------------------------
+  const sp = section('spacing');
+  const lineOf = (v: unknown, at: string): { multiple: number | null; exact: number | null } | null => {
+    if (v == null) return null;
+    if (typeof v === 'number' || (typeof v === 'string' && /^\s*\d*\.?\d+\s*$/.test(v))) {
+      const n = Number(v);
+      if (n >= 0.5 && n <= 4) return { multiple: n, exact: null };
+      errors.push(`"${at}": a line spacing multiple must be between 0.5 and 4 (1 = single, 2 = double), or a length such as 14pt`);
+      return null;
+    }
+    const n = pt(v, at, { min: 4, max: 144 });
+    return n == null ? null : { multiple: null, exact: n };
+  };
+  const line = lineOf(sp.line, 'spacing.line');
+  if (line) {
+    spec.spacing.line = line.multiple;
+    spec.spacing.lineExactPt = line.exact;
+  }
+  const tline = lineOf(sp['table-line'], 'spacing.table-line');
+  if (tline) spec.spacing.tableLine = tline.multiple ?? round2(tline.exact! / spec.sizes.table / 1.2);
+  const lim = { min: 0, max: 144 };
+  spec.spacing.beforePt = pt(sp.before, 'spacing.before', lim) ?? spec.spacing.beforePt;
+  spec.spacing.afterPt = pt(sp.after, 'spacing.after', lim) ?? spec.spacing.afterPt;
+  spec.spacing.indentPt = pt(sp.indent, 'spacing.indent', lim) ?? spec.spacing.indentPt;
+  spec.spacing.tablePaddingPt = pt(sp['table-padding'], 'spacing.table-padding', { min: 0, max: 36 }) ?? spec.spacing.tablePaddingPt;
+
+  spec.justify = bool(raw.justify, 'justify') ?? spec.justify;
+
+  // --- headings -------------------------------------------------------------
+  const hd = section('headings');
+  spec.headings.numbered = bool(hd.numbered, 'headings.numbered') ?? spec.headings.numbered;
+  const styles = list(hd.style, 'headings.style', (v, at) => {
+    const s = text(v, at);
+    if (s == null) return null;
+    const t = s.trim().toLowerCase();
+    if (/^(normal|plain|bold|italic|bold italic|italic bold)$/.test(t)) return t;
+    errors.push(`"${at}": ${JSON.stringify(s)} must be normal, bold, italic or "bold italic"`);
+    return null;
+  });
+  const spaceList = (k: string) => list(hd[k], `headings.${k}`, (v, at) => pt(v, at, lim));
+  spec.headings.levels = headingLevels(styles, spaceList('space-before'), spaceList('space-after'));
+
+  // --- captions -------------------------------------------------------------
+  const cap = section('captions');
+  const where = (k: 'table' | 'figure') => {
+    const s = text(cap[k], `captions.${k}`);
+    if (s == null) return;
+    if (s === 'above' || s === 'below') spec.captions[k] = s;
+    else errors.push(`"captions.${k}" must be above or below`);
+  };
+  where('table');
+  where('figure');
+  const label = text(cap.label, 'captions.label');
+  if (label != null) {
+    if (label === 'plain' || label === 'bold' || label === 'italic') spec.captions.label = label;
+    else errors.push('"captions.label" must be plain, bold or italic');
+  }
+  const sep = text(cap.separator, 'captions.separator');
+  if (sep != null) spec.captions.separator = sep;
+
+  // --- colours --------------------------------------------------------------
+  const col = section('colors');
+  spec.colors.heading = color(col.heading, 'colors.heading') ?? spec.colors.heading;
+  spec.colors.link = color(col.link, 'colors.link') ?? spec.colors.link;
+
+  // --- header / footer ------------------------------------------------------
+  const hf = (key: 'header' | 'footer'): TemplateHeaderFooter => {
+    const base = spec[key];
+    const v = raw[key];
+    if (v == null) return base;
+    if (v === false || v === 'none') return { left: '', center: '', right: '' };
+    if (typeof v === 'string') return { left: '', center: v, right: '' };
+    const o = section(key);
+    const out = { left: '', center: '', right: '' };
+    for (const k of ['left', 'center', 'right'] as const) {
+      const s = text(o[k], `${key}.${k}`);
+      if (s != null) {
+        out[k] = s;
+        for (const m of s.matchAll(/\{(\w+)\}/g))
+          if (!(TEMPLATE_PLACEHOLDERS as readonly string[]).includes(m[1])) warnings.push(`"${key}.${k}": unknown placeholder {${m[1]}} (kept as text; use ${TEMPLATE_PLACEHOLDERS.map((p) => `{${p}}`).join(', ')})`);
+      }
+    }
+    return out;
+  };
+  spec.header = hf('header');
+  spec.footer = hf('footer');
+
+  return { spec, errors, warnings };
+}
+
+/** The format names a template contributes, as Quarto names extension formats. */
+export function templateFormats(name: string): { docx: string; typst: string; html: string } {
+  return { docx: `${name}-docx`, typst: `${name}-typst`, html: `${name}-html` };
+}
+
+/** `jqas-docx` -> { template: 'jqas', base: 'docx' }; null for a plain format name. */
+export function splitExtensionFormat(key: string): { template: string; base: string } | null {
+  const m = /^(.+)-(docx|typst|html|pdf|revealjs|odt|epub)$/.exec(key);
+  return m ? { template: m[1], base: m[2] } : null;
+}

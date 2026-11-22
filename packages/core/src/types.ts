@@ -562,6 +562,111 @@ export interface ReferenceDocResponse {
   error?: string;
 }
 
+// ---------------------------------------------------------------------------
+// Templates (`_extensions/<name>/qwrite-template.yml`; see core/src/template.ts and docs/ARCHITECTURE.md)
+
+export interface TemplateHeadingLevel {
+  bold: boolean;
+  italic: boolean;
+  beforePt: number;
+  afterPt: number;
+}
+
+/** Left / centre / right text; may hold {page}, {pages}, {title}, {author}. Empty strings for none. */
+export interface TemplateHeaderFooter {
+  left: string;
+  center: string;
+  right: string;
+}
+
+/** A normalised template spec: every field present, lengths in points (paper in mm). */
+export interface TemplateSpec {
+  name: string;
+  title: string;
+  description: string;
+  page: {
+    paper: string;
+    widthMm: number;
+    heightMm: number;
+    landscape: boolean;
+    margins: { top: number; right: number; bottom: number; left: number };
+  };
+  fonts: { body: string; heading: string; mono: string };
+  sizes: {
+    body: number;
+    title: number;
+    subtitle: number;
+    h1: number;
+    h2: number;
+    h3: number;
+    h4: number;
+    h5: number;
+    h6: number;
+    caption: number;
+    table: number;
+    footnote: number;
+    tableNote: number;
+    abstract: number;
+    headerFooter: number;
+  };
+  spacing: {
+    /** Line spacing as a multiple of single spacing (null when exact: lineExactPt). */
+    line: number | null;
+    lineExactPt: number | null;
+    beforePt: number;
+    afterPt: number;
+    /** First-line indent (0 = none; the first paragraph after a heading is never indented). */
+    indentPt: number;
+    /** Table cell line spacing, a multiple of single. */
+    tableLine: number;
+    /** Space above and below table cell text. */
+    tablePaddingPt: number;
+  };
+  justify: boolean;
+  headings: { numbered: boolean; levels: TemplateHeadingLevel[] };
+  captions: { table: 'above' | 'below'; figure: 'above' | 'below'; label: 'plain' | 'bold' | 'italic'; separator: string | null };
+  colors: { heading: string; link: string };
+  header: TemplateHeaderFooter;
+  footer: TemplateHeaderFooter;
+}
+
+/** A template qwrite can see: in the document's project (`_extensions/`) or bundled with qwrite. */
+export interface TemplateInfo {
+  name: string;
+  title: string;
+  description: string;
+  source: 'project' | 'bundled';
+  /** Folder holding qwrite-template.yml (absolute). */
+  dir: string;
+}
+
+/** `GET /api/template`: the templates the document's `format:` names use, and what is available. */
+export interface TemplateResponse {
+  /** Templates used by the document's formats (`<name>-docx` etc.), with their parsed specs. */
+  used: Array<{
+    name: string;
+    /** The document's format keys that use it, e.g. ["jqas-docx", "jqas-typst"]. */
+    formats: string[];
+    dir: string;
+    spec: TemplateSpec;
+    errors: string[];
+    warnings: string[];
+    /** The generated files are missing or older than the spec. */
+    stale: boolean;
+  }>;
+  /** Format names of the form `<name>-docx` whose template has no qwrite-template.yml (plain Quarto extensions or missing). */
+  missing: string[];
+  available: TemplateInfo[];
+}
+
+export interface TemplateGenerateResult {
+  name: string;
+  dir: string;
+  /** Files written, relative to `dir`. */
+  written: string[];
+  warnings: string[];
+}
+
 export interface ExportRequest {
   format: ExportFormat;
   /** docx only: write pending changes as Word tracked changes and comments. */

@@ -11,6 +11,7 @@ import { AssetWatcher } from './assets.js';
 import { DocService } from './doc.js';
 import { ExportService } from './export.js';
 import { referenceDocFor } from './refdoc.js';
+import { findExtensionDir, formatWithTemplate, generateTemplate, installTemplate, SPEC_FILE, templateStatus } from './template.js';
 import { McpClients, clientDisplayName, createMcpServer, requestAuthor, type AppContext, type McpClientInfo } from './mcp.js';
 import { ReviewService } from './review.js';
 import { RepoService, cloneRepo } from './repo.js';
@@ -341,6 +342,39 @@ export async function createQwriteApp(
   // ------------------------------------------------------------------ export, selection
   app.post('/api/export', wrap((req) => exporter.export(req.body as ExportRequest)));
   app.get('/api/reference-doc', wrap(async () => referenceDocFor(await doc.getMeta(), doc.dir)));
+
+  // ------------------------------------------------------------------ templates (server/src/template.ts)
+  const templateDir = (name: unknown) => {
+    if (typeof name !== 'string' || !name) throw new HttpError(400, '`name` is required');
+    const hit = findExtensionDir(doc.dir, name);
+    if (!hit?.hasSpec) throw new HttpError(404, `no ${SPEC_FILE} for template "${name}" in the document's _extensions/ folders`);
+    return hit.dir;
+  };
+  app.get('/api/template', wrap(async () => templateStatus(await doc.getMeta(), doc.dir)));
+  app.post(
+    '/api/template/generate',
+    wrap(async (req) => {
+      const names: string[] = req.body?.name ? [req.body.name] : (await templateStatus(await doc.getMeta(), doc.dir)).used.map((u) => u.name);
+      return { results: await Promise.all(names.map((n) => generateTemplate(templateDir(n)))) };
+    }),
+  );
+  app.post(
+    '/api/template/use',
+    wrap(async (req) => {
+      const name = req.body?.name;
+      if (typeof name !== 'string' || !name) throw new HttpError(400, '`name` is required');
+      // Installs and generates; the client then sets `format:` through PATCH /api/doc/frontmatter.
+      const r = await installTemplate(doc.dir, name);
+      return { ...r, format: formatWithTemplate((await doc.getMeta()).format, name) };
+    }),
+  );
+  app.post(
+    '/api/template/reveal',
+    wrap((req) => {
+      revealInFolder(path.join(templateDir(req.body?.name), SPEC_FILE));
+      return { ok: true };
+    }),
+  );
   app.post(
     '/api/selection',
     wrap((req) => {

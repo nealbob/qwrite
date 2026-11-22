@@ -1,0 +1,33 @@
+---
+title: "A test $paper$ with \"quotes\""
+author: Jane Doe
+format:
+  jqas-docx: default
+  jqas-typst: default
+  jqas-html: default
+---
+
+# Introduction {#sec-intro}
+
+Some body text with a [link](https://example.com) and `code`. More text to fill the paragraph so it
+wraps over several lines in the output, for a check of the leading and the paragraph spacing.
+
+A second paragraph.[^1]
+
+[^1]: A footnote.
+
+## Data
+
+| A | B |
+|---|---|
+| 1 | 2 |
+
+: A table caption {#tbl-one}
+
+See @tbl-one and @sec-intro.
+
+### Third level
+
+#### Fourth level
+
+Text.

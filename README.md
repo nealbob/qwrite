@@ -39,6 +39,19 @@ works in both Visual and Source mode (in Source it edits the markdown); the
 Document metadata is edited in the Details (yaml) tab; in the text, reference it with
 `{{< meta title >}}` (shown as a chip in the visual editor).
 
+**Templates.** A qwrite template is one small YAML file,
+`_extensions/<name>/qwrite-template.yml`: paper, margins, fonts, sizes,
+spacing, heading and caption styles, header and footer. From it qwrite
+generates a Quarto extension beside it (a Word `reference.docx`, Typst
+settings, HTML CSS and `_brand.yml`), so the document uses
+`format: { <name>-docx: default, <name>-typst: default }` and still renders
+with plain `quarto render`; the page preview follows the same spec. **File >
+Template…** lists the templates in your project and the bundled ones
+(`templates/jqas` for JQAS submissions, `templates/article`); *Use template*
+copies one next to the document and switches its formats. Edit the YAML in a
+text editor; exports regenerate the files when it changed (or run
+`qwrite template _extensions/<name>`). Commit the `_extensions` folder.
+
 Development mode, with hot reload for the web UI (Vite on port 5173,
 proxying to the server):
 
