@@ -563,6 +563,15 @@ All JSON. Types in `@qwrite/core`.
 | `PUT /api/bib/:key` | `{ bibtex }` | `{ entries }` |
 | `DELETE /api/bib/:key` | | `{ entries }` |
 | `GET /api/bib/search?q=` | | `{ results: Array<{ title, authors, year, doi, container, bibtex }>, error?: string }` (Crossref; `results: []` plus `error` when offline; `bibtex` keys are unique authorYEAR[a-z] against the .bib) |
+| `GET /api/zotero` | | `ZoteroStatus` (machine-level, not per document: `~/.qwrite/zotero.json` holds the connection and API key, `~/.qwrite/zotero-cache/` the search index) |
+| `POST /api/zotero/connect` | `{ apiKey }` or `{ local: true }` | `ZoteroStatus`; web: api.zotero.org (user library + readable groups, incremental sync by library version); local: the Zotero 7 app's local API |
+| `POST /api/zotero/disconnect` | | `ZoteroStatus`; forgets the key and index |
+| `POST /api/zotero/sync` | | `ZoteroStatus` |
+| `PATCH /api/zotero/options` | `{ saveNew?, saveCollection? }` | `ZoteroStatus`; `saveNew` (needs a key with write access): references added by `POST /api/bib` or `add_reference {doi\|bibtex}` are also created in Zotero, tagged `added-by-qwrite` (an item with the same DOI is linked instead) |
+| `GET /api/zotero/collections` | | `{ collections: Array<{ key, name }> }` |
+| `GET /api/zotero/search?q=&limit=` | | `{ hits: ZoteroHit[] }` (`inBib`: key of the entry already imported into this document) |
+| `POST /api/zotero/import` | `{ ids }` | `{ items: Array<{ id, key, added }>, entries }`; copies items into the .bib as Zotero's BibTeX, keyed by the item's own citation key (Better BibTeX) or authorYEAR, tagged `zotero = {users/1/items/KEY}`; an item already imported, or an entry with the same DOI, is reused |
+| `POST /api/zotero/refresh` | | `{ updated, failed, entries }`; re-exports every tagged entry, keys unchanged |
 | `POST /api/citations/render` | `RenderCitationsRequest` | `RenderCitationsResponse` |
 | `POST /api/export` | `ExportRequest` | `ExportResponse` |
 | `POST /api/selection` | `SelectionInfo` | `{ ok: true }` |
@@ -703,7 +712,8 @@ creates `.qmd` / `.md` files; the Host/Origin checks apply as everywhere.
 `get_document`, `get_selection`, `list_comments`, `propose_edit`,
 `add_comment`, `reply_comment`, `resolve_comment`, `get_pending_changes`,
 `check_render`, `list_references`, `add_reference`, `update_reference`,
-`remove_reference`, `search_references`. Served over Streamable HTTP at
+`remove_reference`, `search_references`, `search_library` (the connected
+Zotero library; `add_reference {zotero_id}` imports from it). Served over Streamable HTTP at
 `/mcp` by the running app, and over stdio by `qwrite mcp`, which forwards to
 the running app's HTTP endpoint and starts the app first when none is running
 (again if it was quit meanwhile). The forwarder adds one tool of its own,

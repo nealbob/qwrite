@@ -46,9 +46,10 @@ app; you edit through the MCP tools or by editing the file directly.
 | `get_pending_changes` | List changes not yet accepted by the human, with authors and rationales. |
 | `check_render` | Render the document with Quarto and report errors and warnings. |
 | `list_references` | List bibliography entries (keys, authors, years, titles). |
-| `add_reference` | Append a BibTeX entry to the bibliography. |
+| `add_reference` | Add a reference: a Zotero item (`zotero_id`), a `doi`, or BibTeX. |
 | `update_reference` | Replace the BibTeX for an existing key. |
 | `remove_reference` | Delete an entry by key. |
+| `search_library` | Search the user's Zotero library (when connected); returns ids for `add_reference`. |
 | `search_references` | Search Crossref for works; returns BibTeX you can add. |
 
 ## Who you are
@@ -133,9 +134,11 @@ anchor, via direct editing) only when nothing in the text can be anchored.
 
 ## Bibliography
 
-- Use `list_references` before citing. Use `search_references` to find a
-  work, then `add_reference` to add its BibTeX. Prefer real, verified entries;
-  never fabricate a reference or DOI.
+- Use `list_references` before citing. To find a work not there yet, first try
+  `search_library` (the user's own Zotero library, when connected) and add it
+  with `add_reference {zotero_id}`, which returns the key to cite. Otherwise use
+  `search_references` (Crossref) and `add_reference` with its BibTeX or DOI.
+  Prefer real, verified entries; never fabricate a reference or DOI.
 - Use `update_reference` or `remove_reference` only when asked.
 
 ## Before declaring done

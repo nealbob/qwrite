@@ -30,6 +30,8 @@ import type {
   SyncErrorCode,
   GitIdentity,
   CloneRequest,
+  ZoteroHit,
+  ZoteroStatus,
 } from '@qwrite/core/types';
 
 export class ApiError extends Error {
@@ -89,8 +91,19 @@ export const api = {
   parse: (markdown: string) => call<{ blocks: PandocBlock[] }>('POST', '/api/pandoc/parse', { markdown }),
   write: (blocks: PandocBlock[]) => call<{ markdown: string }>('POST', '/api/pandoc/write', { blocks }),
   getBib: () => call<{ files: string[]; entries: BibEntry[] }>('GET', '/api/bib'),
-  addBib: (bibtex: string) => call<{ entries: BibEntry[] }>('POST', '/api/bib', { bibtex }),
+  addBib: (bibtex: string) =>
+    call<{ entries: BibEntry[]; zotero?: { saved: Array<{ key: string; id: string; created: boolean }>; error?: string } }>('POST', '/api/bib', { bibtex }),
   searchBib: (q: string) => call<{ results: CrossrefResult[] }>('GET', `/api/bib/search?q=${encodeURIComponent(q)}`),
+  // Zotero (a library to find references in; imported entries go into the .bib)
+  zotero: () => call<ZoteroStatus>('GET', '/api/zotero'),
+  zoteroConnect: (req: { apiKey: string } | { local: true }) => call<ZoteroStatus>('POST', '/api/zotero/connect', req),
+  zoteroDisconnect: () => call<ZoteroStatus>('POST', '/api/zotero/disconnect'),
+  zoteroSync: () => call<ZoteroStatus>('POST', '/api/zotero/sync'),
+  zoteroOptions: (o: { saveNew?: boolean; saveCollection?: { key: string; name: string } | null }) => call<ZoteroStatus>('PATCH', '/api/zotero/options', o),
+  zoteroCollections: () => call<{ collections: Array<{ key: string; name: string }> }>('GET', '/api/zotero/collections'),
+  zoteroSearch: (q: string, limit = 12) => call<{ hits: ZoteroHit[] }>('GET', `/api/zotero/search?q=${encodeURIComponent(q)}&limit=${limit}`),
+  zoteroImport: (ids: string[]) => call<{ items: Array<{ id: string; key: string; added: boolean }>; entries: BibEntry[] }>('POST', '/api/zotero/import', { ids }),
+  zoteroRefresh: () => call<{ updated: string[]; failed: Array<{ key: string; error: string }>; entries: BibEntry[] }>('POST', '/api/zotero/refresh'),
   renderCitations: (req: RenderCitationsRequest) => call<RenderCitationsResponse>('POST', '/api/citations/render', req),
   exportDoc: (req: ExportRequest) => call<ExportResponse>('POST', '/api/export', req),
   referenceDoc: () => call<ReferenceDocResponse>('GET', '/api/reference-doc'),

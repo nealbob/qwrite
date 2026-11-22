@@ -5,7 +5,7 @@ import { matchXref } from '../editor/suggest';
 import { openFileDialog } from '../files/store';
 import { useAppState, useController } from './context';
 import { bibAuthorYear, bibTitle } from './bibFormat';
-import { CiteFields, CitePreview } from './CiteFields';
+import { CiteFields, CitePreview, LibraryHits, useLibraryHits } from './CiteFields';
 import type { CiteModel } from '../editor/citeModel';
 
 export function Modal({ title, children, onClose, wide }: { title: string; children: React.ReactNode; onClose: () => void; wide?: boolean }) {
@@ -42,6 +42,8 @@ function CitePicker({ onClose }: { onClose: () => void }) {
   const list = bib.filter((e) => !ql || ql.split(/\s+/).every((t) => `${e.id} ${bibAuthorYear(e)} ${bibTitle(e)}`.toLowerCase().includes(t)));
   const [hi, setHi] = useState(0);
   const sel = model.items.map((it) => it.key);
+  const library = useLibraryHits(q);
+  const connected = useAppState((s) => !!s.zotero?.connected);
   const toggle = (id: string) =>
     setModel({ ...model, items: sel.includes(id) ? model.items.filter((it) => it.key !== id) : [...model.items, { key: id, prefix: '', suffix: '' }] });
   const insert = (m = model) => {
@@ -102,8 +104,17 @@ function CitePicker({ onClose }: { onClose: () => void }) {
             </div>
           </li>
         ))}
-        {!list.length && <li className="qw-muted">{bib.length ? 'No matches.' : 'The bibliography is empty.'}</li>}
+        {!list.length && <li className="qw-muted">{bib.length ? 'No matches in the bibliography.' : 'The bibliography is empty.'}</li>}
       </ul>
+      <LibraryHits
+        className="qw-library-dialog"
+        hits={library}
+        exclude={list.map((e) => e.id)}
+        onKey={(k) => {
+          if (!sel.includes(k)) setModel((m) => ({ ...m, items: [...m.items, { key: k, prefix: '', suffix: '' }] }));
+        }}
+      />
+      {connected && q.trim().length >= 2 && !library.length && !list.length && <p className="qw-muted qw-small">Nothing in Zotero matches either.</p>}
       {sel.length > 0 && (
         <div className="qw-cite-compose">
           <CiteFields model={model} setModel={setModel} onEnter={() => insert()} />
@@ -207,7 +218,12 @@ function AddReferenceDialog({ onClose }: { onClose: () => void }) {
       c.store.set({ bib: r.entries });
       void c.loadBib();
       c.refreshCitations(true);
-      setMsg('Added to the bibliography.');
+      const z = r.zotero;
+      setMsg(
+        'Added to the bibliography.' +
+          (z?.saved.length ? (z.saved.some((x) => x.created) ? ' Also saved to Zotero.' : ' Linked to the copy already in Zotero.') : '') +
+          (z?.error ? ` Not saved to Zotero: ${z.error}` : ''),
+      );
     } catch (e) {
       setMsg(e instanceof Error ? e.message : String(e));
     } finally {

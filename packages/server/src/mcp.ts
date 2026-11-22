@@ -12,8 +12,9 @@ import { parseComments, splitBlocks, type SelectionInfo } from '@qwrite/core';
 import { cleanAuthorName } from './settings.js';
 import type { DocService } from './doc.js';
 import type { ReviewService } from './review.js';
-import type { BibService } from './bib.js';
+import { scanBibtex, type BibService } from './bib.js';
 import type { ExportService } from './export.js';
+import { importZoteroItems, saveAddedToZotero, type ZoteroService } from './zotero.js';
 import { HttpError, lazy } from './util.js';
 import { appUrl, ensureApp, openBrowser, openInApp, probe } from './launch.js';
 
@@ -23,6 +24,7 @@ export interface AppContext {
   bib: BibService;
   exporter: ExportService;
   selection: { current: SelectionInfo | null };
+  zotero: ZoteroService;
 }
 
 type ToolResult = { content: Array<{ type: 'text'; text: string }>; isError?: boolean };
@@ -498,14 +500,23 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
   server.registerTool(
     'add_reference',
     {
-      description: 'Add a reference to the bibliography. Provide `bibtex` (one or more entries) or a `doi` (fetched as BibTeX from doi.org).',
-      inputSchema: { bibtex: z.string().optional(), doi: z.string().optional() },
+      description:
+        "Add a reference to the bibliography. Provide `zotero_id` (an item from search_library: the user's own library, preferred), a `doi` (fetched as BibTeX from doi.org) or `bibtex` (one or more entries). With `zotero_id` the result is the citation key to use; an item already in the bibliography is not added twice.",
+      inputSchema: { zotero_id: z.string().optional(), bibtex: z.string().optional(), doi: z.string().optional() },
     },
-    ({ bibtex, doi }) =>
+    ({ zotero_id, bibtex, doi }) =>
       guarded(async () => {
-        if (!bibtex && !doi) throw new Error('provide `bibtex` or `doi`');
+        if (zotero_id) {
+          const [r] = await importZoteroItems(ctx.zotero, ctx.bib, [zotero_id]);
+          return json({ key: r.key, added: r.added, cite: `[@${r.key}]` });
+        }
+        if (!bibtex && !doi) throw new Error('provide `zotero_id`, `bibtex` or `doi`');
         const src = bibtex ?? (await ctx.bib.bibtexFromDoi(doi!));
-        return json((await ctx.bib.add(src)).map(brief));
+        await ctx.bib.add(src);
+        const keys = scanBibtex(src).map((x) => x.key);
+        // Also into the user's Zotero library, when they have switched that on.
+        const saved = await saveAddedToZotero(ctx.zotero, ctx.bib, keys);
+        return json({ added: keys, ...(saved ? { zotero: saved } : {}), entries: (await ctx.bib.entries()).map(brief) });
       }),
   );
 
@@ -522,8 +533,24 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
   );
 
   server.registerTool(
+    'search_library',
+    {
+      description:
+        "Search the user's Zotero library (when connected in qwrite) by author, year, title words, citation key or DOI. Prefer it to search_references: these are works the user keeps. Pass a result's `id` as `zotero_id` to add_reference; `inBib` is the key of one already in the bibliography.",
+      inputSchema: { query: z.string().min(1), limit: z.number().int().min(1).max(50).optional() },
+    },
+    ({ query, limit }) =>
+      guarded(async () => {
+        if (!ctx.zotero.isConnected()) throw new Error('No Zotero library is connected (Details > Bibliography in qwrite). Use search_references instead.');
+        const hits = await ctx.zotero.search(query, limit ?? 10);
+        const imported = await ctx.bib.sourcedKeys().catch(() => new Map<string, string>());
+        return json(hits.map((h) => (imported.has(h.id) ? { ...h, inBib: imported.get(h.id) } : h)));
+      }),
+  );
+
+  server.registerTool(
     'search_references',
-    { description: 'Search Crossref for works matching a query. Each result includes ready-to-add BibTeX (pass it to add_reference).', inputSchema: { query: z.string().min(1) } },
+    { description: 'Search Crossref (all published works) for a query. Each result includes ready-to-add BibTeX (pass it to add_reference). When a Zotero library is connected, try search_library first.', inputSchema: { query: z.string().min(1) } },
     ({ query }) =>
       guarded(async () => {
         const r = await ctx.bib.search(query);

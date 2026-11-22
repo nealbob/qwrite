@@ -178,7 +178,7 @@ describe('MCP', () => {
       [
         'add_comment', 'add_reference', 'check_render', 'get_document', 'get_pending_changes', 'get_selection',
         'list_comments', 'list_references', 'propose_edit', 'remove_reference', 'reply_comment', 'resolve_comment',
-        'search_references', 'update_reference',
+        'search_library', 'search_references', 'update_reference',
       ].sort(),
     );
     const call = (name: string, args: unknown) => mcp('tools/call', { name, arguments: args }, { 'X-Qwrite-Author': 'Claude' });

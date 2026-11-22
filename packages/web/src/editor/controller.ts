@@ -9,7 +9,7 @@ import type { Node as PMNode } from '@tiptap/pm/model';
 import { EditorState, NodeSelection, TextSelection, type Selection } from '@tiptap/pm/state';
 import { Mapping } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
-import type { CommentThread, DocPayload, PandocBlock, SaveResponse, ServerEvent } from '@qwrite/core/types';
+import type { CommentThread, DocPayload, PandocBlock, SaveResponse, ServerEvent, ZoteroHit, ZoteroStatus } from '@qwrite/core/types';
 import { api, ApiError } from '../api';
 import { connectEvents } from '../api';
 import { inserts, type SourceCommand } from '../source/commands';
@@ -20,7 +20,7 @@ import { createAppStore, type AppStore, type PopoverTarget } from '../state/app'
 import { computeDerived, isXrefCite } from './derived';
 import { buildCitations, citeMarkdown, citeNodeData, keyRef, nextStyle, parseCite, type CiteModel } from './citeModel';
 import { insertRefsTr } from './refs';
-import { suggestItems, type SuggestMatch } from './suggest';
+import { allSuggestions, type SuggestMatch } from './suggest';
 import { EMPTY_ATTR } from './schema';
 import { ReviewController } from '../review/review';
 import { buildSaveRequest } from '../review/comments';
@@ -105,6 +105,7 @@ export class DocController {
       else this.store.set({ loadError: errMsg(e) });
     }
     void this.loadBib();
+    void this.loadZotero();
   }
 
   /**
@@ -604,6 +605,58 @@ export class DocController {
     }, force ? 0 : 400);
   }
 
+  // -------------------------------------------------------------------------
+  // Zotero
+
+  private libCache = new Map<string, Promise<ZoteroHit[]>>();
+  private libTimer: ReturnType<typeof setTimeout> | undefined;
+
+  async loadZotero(): Promise<void> {
+    try {
+      this.store.set({ zotero: await api.zotero() });
+    } catch {
+      /* older server or offline */
+    }
+  }
+
+  /** Set the Zotero status (after connect, sync, options) and forget cached searches. */
+  setZotero(status: ZoteroStatus): void {
+    this.libCache.clear();
+    this.store.set({ zotero: status });
+  }
+
+  /** Zotero items matching a query; [] when not connected, for short queries, or on errors. */
+  searchLibrary(q: string): Promise<ZoteroHit[]> {
+    const k = q.trim().toLowerCase();
+    if (!this.store.get().zotero?.connected || k.length < 2) return Promise.resolve([]);
+    let p = this.libCache.get(k);
+    if (!p) {
+      p = api
+        .zoteroSearch(k)
+        .then((r) => r.hits)
+        .catch(() => []);
+      this.libCache.set(k, p);
+      if (this.libCache.size > 200) this.libCache.delete(this.libCache.keys().next().value!);
+    }
+    return p;
+  }
+
+  /** Import a Zotero item into the bibliography (or find it there); its citation key, or null on failure. */
+  async importFromLibrary(id: string): Promise<string | null> {
+    try {
+      const r = await api.zoteroImport([id]);
+      this.libCache.clear();
+      await this.loadBib();
+      this.refreshCitations(true);
+      const it = r.items[0];
+      if (it?.added) this.toast(`Added @${it.key} to the bibliography from Zotero`);
+      return it?.key ?? null;
+    } catch (e) {
+      this.toast(`Zotero: ${errMsg(e)}`);
+      return null;
+    }
+  }
+
   async loadBib(): Promise<void> {
     try {
       const r = await api.getBib();
@@ -968,11 +1021,21 @@ export class DocController {
     if (s.active && s.from === m.from && s.query === m.query && s.bracket === m.bracket) return;
     const c = view.coordsAtPos(m.from);
     this.store.set({ suggest: { active: true, query: m.query, from: m.from, to: m.to, rect: { left: c.left, top: c.top, bottom: c.bottom }, index: 0, bracket: m.bracket } });
+    // Zotero matches follow the bibliography's own, a moment later.
+    clearTimeout(this.libTimer);
+    if (this.store.get().zotero?.connected && m.query.length >= 2) {
+      this.libTimer = setTimeout(() => {
+        void this.searchLibrary(m.query).then((hits) => {
+          const cur = this.store.get().suggest;
+          if (cur.active && cur.query === m.query) this.store.set({ libraryHits: { query: m.query, hits } });
+        });
+      }, 150);
+    }
   }
 
   currentSuggestions() {
     const st = this.store.get();
-    return suggestItems(st.suggest.query, st.bib, st.derived.xrefs);
+    return allSuggestions(st.suggest.query, st.bib, st.derived.xrefs, st.libraryHits);
   }
 
   onSuggestKey(e: KeyboardEvent): boolean {
@@ -990,15 +1053,32 @@ export class DocController {
       return true;
     }
     if (e.key === 'Enter' || e.key === 'Tab') {
-      this.pickSuggestion(items[Math.min(s.index, items.length - 1)].key);
+      const it = items[Math.min(s.index, items.length - 1)];
+      this.pickSuggestion(it.key, it.kind === 'library');
       return true;
     }
     return false;
   }
 
-  pickSuggestion(key: string): void {
+  /** Insert the picked suggestion; a Zotero item (`fromLibrary`) is imported into the bibliography first. */
+  pickSuggestion(key: string, fromLibrary = false): void {
     const s = this.store.get().suggest;
     this.store.set({ suggest: { ...s, active: false } });
+    if (fromLibrary) {
+      const typed = this.editor?.state.doc.textBetween(s.from, s.to) ?? '';
+      void this.importFromLibrary(key).then((k) => {
+        if (!k || !this.editor) return;
+        // Still the @query that was typed? Replace it; otherwise insert at the cursor.
+        const same = s.to <= this.editor.state.doc.content.size && this.editor.state.doc.textBetween(s.from, s.to) === typed;
+        const sel = this.editor.state.selection;
+        this.applySuggestion(k, same ? s : { ...s, from: sel.from, to: sel.to });
+      });
+      return;
+    }
+    this.applySuggestion(key, s);
+  }
+
+  private applySuggestion(key: string, s: { from: number; to: number; bracket: boolean }): void {
     if (s.bracket) {
       // Typing a bracketed citation: the key as text; the closing ] makes it a citation.
       this.editor?.chain().focus().insertContentAt({ from: s.from, to: s.to }, { type: 'text', text: keyRef(key) }).run();

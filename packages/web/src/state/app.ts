@@ -1,4 +1,4 @@
-import type { BibEntry, CommentThread, DocPayload } from '@qwrite/core/types';
+import type { BibEntry, CommentThread, DocPayload, ZoteroHit, ZoteroStatus } from '@qwrite/core/types';
 import type { Derived } from '../editor/derived';
 import { Store } from './store';
 
@@ -40,6 +40,10 @@ export interface AppState {
   mode: Mode;
   bib: BibEntry[];
   bibFiles: string[];
+  /** The Zotero connection (null until known). */
+  zotero: ZoteroStatus | null;
+  /** Zotero matches for the inline @ suggestions' query. */
+  libraryHits: { query: string; hits: ZoteroHit[] };
   /** Formatted citation text by raw citation string. */
   citeText: Record<string, string>;
   missingKeys: string[];
@@ -69,6 +73,8 @@ export const initialState: AppState = {
   mode: 'visual',
   bib: [],
   bibFiles: [],
+  zotero: null,
+  libraryHits: { query: '', hits: [] },
   citeText: {},
   missingKeys: [],
   bibliographyHtml: '',

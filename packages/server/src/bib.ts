@@ -129,6 +129,82 @@ function crossrefToBibtex(item: any, key: string): string {
   return `@${type}{${key},\n${body}\n}\n`;
 }
 
+/** authorYEAR (ASCII, lower case) from a BibTeX entry's author and year, else `fallback`. */
+export function keyBase(entry: string, fallback: string): string {
+  const author = rawValue(entry, 'author') || rawValue(entry, 'editor');
+  const year = /\d{4}/.exec(rawValue(entry, 'year') || rawValue(entry, 'date'))?.[0] ?? '';
+  const firstRaw = author.split(/\s+and\s+/)[0]?.trim() ?? '';
+  const first = cleanTex(firstRaw);
+  // {World Bank}: a name kept whole; else "Family, Given" or "Given Family".
+  const family = /^\{[^{}]*\}$/.test(firstRaw) ? first : first.includes(',') ? first.split(',')[0] : (first.split(/\s+/).pop() ?? '');
+  const base = ascii(family).toLowerCase();
+  return base && year ? `${base}${year}` : fallback;
+}
+
+/** A field's value as written (inside its outer braces or quotes; inner braces kept), or ''. */
+export function rawValue(entry: string, field: string): string {
+  const m = new RegExp(`[,\\s]${field}\\s*=\\s*`, 'i').exec(entry);
+  if (!m) return '';
+  let i = m.index + m[0].length;
+  let raw = '';
+  if (entry[i] === '{') {
+    let depth = 0;
+    for (; i < entry.length; i++) {
+      const c = entry[i];
+      if (c === '\\') {
+        raw += c + (entry[i + 1] ?? '');
+        i++;
+        continue;
+      }
+      if (c === '{') depth++;
+      else if (c === '}' && --depth === 0) break;
+      raw += c;
+    }
+    raw = raw.slice(1);
+  } else if (entry[i] === '"') {
+    const end = entry.indexOf('"', i + 1);
+    raw = entry.slice(i + 1, end < 0 ? undefined : end);
+  } else {
+    raw = /^[^,}\n]*/.exec(entry.slice(i))?.[0] ?? '';
+  }
+  return raw.trim();
+}
+
+/**
+ * A field's value in a BibTeX entry, as plain text: braces that protect case dropped, simple
+ * LaTeX accents and escapes undone. '' when absent.
+ */
+export function fieldValue(entry: string, field: string): string {
+  return cleanTex(rawValue(entry, field));
+}
+
+/** BibTeX text as plain text: simple accents and escapes undone, braces dropped. */
+function cleanTex(raw: string): string {
+  const ACCENT: Record<string, string> = { "'": '́', '`': '̀', '^': '̂', '"': '̈', '~': '̃', c: '̧', '=': '̄', '.': '̇', u: '̆', v: '̌' };
+  return raw
+    .replace(/\\([`'^"~=.]|[cuv](?=[\s{]))\s*\{?([A-Za-z])\}?/g, (_m, a: string, ch: string) => (ch + (ACCENT[a] ?? '')).normalize('NFC'))
+    .replace(/\\([&%$#_{}])/g, '$1')
+    .replace(/[{}]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** The entry with its key replaced (the first occurrence, right after `@type{`). */
+export function rekey(entry: string, from: string, to: string): string {
+  const i = entry.indexOf(from, entry.search(/[{(]/));
+  return i < 0 ? entry : entry.slice(0, i) + to + entry.slice(i + from.length);
+}
+
+/** The entry with `field = {value}` set (replacing an existing one), as its last field. */
+export function tagEntry(entry: string, field: string, value: string): string {
+  const re = new RegExp(`,?\\s*\\b${field}\\s*=\\s*\\{[^}]*\\}`, 'i');
+  const body = normalizeEol(entry).trim().replace(re, '');
+  const close = body.slice(-1);
+  // Indented like the entry's own fields (Zotero uses tabs).
+  const indent = /\n([ \t]+)[A-Za-z][\w-]*\s*=/.exec(body)?.[1] ?? '  ';
+  return `${body.slice(0, -1).replace(/[\s,]*$/, '')},\n${indent}${field} = {${value}}\n${close}`;
+}
+
 export interface SearchResult {
   title: string;
   authors: string[];
@@ -447,13 +523,73 @@ export class BibService {
     const span = scanBibtex(text)[0];
     if (!span) return text + '\n';
     const entry = text.slice(span.start, span.end);
-    const author = /\bauthor\s*=\s*[{"]([^}"]*)/i.exec(entry)?.[1] ?? '';
-    const year = /\byear\s*=\s*[{"]?\s*(\d{4})/i.exec(entry)?.[1] ?? '';
-    const first = author.split(/\s+and\s+/)[0]?.trim() ?? '';
-    const family = first.includes(',') ? first.split(',')[0] : (first.split(/\s+/).pop() ?? '');
-    const base = family && year ? `${ascii(family).toLowerCase()}${year}` : span.key;
-    const key = uniqueKey(base || span.key, await this.takenKeys());
-    return entry.replace(span.key, key) + '\n';
+    const key = uniqueKey(keyBase(entry, span.key), await this.takenKeys());
+    return rekey(entry, span.key, key) + '\n';
+  }
+
+  // ------------------------------------------------------------------ entries from a reference library
+
+  /** Entries that came from a library: source id (e.g. `users/1/items/ABCD1234`) → citation key. */
+  async sourcedKeys(field = 'zotero'): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    const re = new RegExp(`\\b${field}\\s*=\\s*[{"]\\s*([^}"\\s]+)`, 'i');
+    for (const f of await this.files()) {
+      if (!/\.(bib|bibtex|biblatex)$/i.test(f)) continue;
+      const text = normalizeEol(await this.readText(f));
+      for (const s of scanBibtex(text)) {
+        const m = re.exec(text.slice(s.start, s.end));
+        if (m) out.set(m[1], s.key);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Add a library item's BibTeX under a new unique key (its own `citationKey` if it has one, else
+   * authorYEAR), tagged with `field = {source}` so it is found again. An item already imported, or
+   * an entry with the same DOI, is reused instead.
+   */
+  async importEntry(bibtex: string, opts: { source: string; field?: string; citationKey?: string; doi?: string }): Promise<{ key: string; added: boolean }> {
+    const field = opts.field ?? 'zotero';
+    const known = (await this.sourcedKeys(field)).get(opts.source);
+    if (known) return { key: known, added: false };
+    const doi = opts.doi?.trim().toLowerCase();
+    if (doi) {
+      const same = (await this.entries()).find((e) => String(e.DOI ?? '').trim().toLowerCase() === doi);
+      if (same) return { key: same.id, added: false };
+    }
+    const span = scanBibtex(bibtex)[0];
+    if (!span) throw new HttpError(502, 'the library returned no BibTeX entry');
+    const own = opts.citationKey && /^[\w][\w:.#$%&\-+?<>~/]*$/.test(opts.citationKey) ? opts.citationKey : '';
+    const key = uniqueKey(own || keyBase(bibtex.slice(span.start, span.end), span.key), await this.takenKeys());
+    await this.add(tagEntry(rekey(bibtex.slice(span.start, span.end), span.key, key), field, opts.source));
+    return { key, added: true };
+  }
+
+  /** A field of an entry as written in the .bib (outer braces / quotes removed), or '' . */
+  async rawField(key: string, field: string): Promise<string> {
+    const found = await this.locate(key);
+    if (!found) return '';
+    return fieldValue(normalizeEol(found.text).slice(found.span.start, found.span.end), field);
+  }
+
+  /** Tag an entry with `field = {source}` (it now has a copy in a library). */
+  async tagSource(key: string, source: string, field = 'zotero'): Promise<void> {
+    const found = await this.locate(key);
+    if (!found) throw new HttpError(404, `reference "${key}" not found`);
+    await this.update(key, tagEntry(normalizeEol(found.text).slice(found.span.start, found.span.end), field, source));
+  }
+
+  /** Replace an imported entry with the library's current BibTeX, keeping its key and tag. False if unchanged. */
+  async refreshEntry(key: string, bibtex: string, source: string, field = 'zotero'): Promise<boolean> {
+    const span = scanBibtex(bibtex)[0];
+    const found = await this.locate(key);
+    if (!span || !found) return false;
+    const next = tagEntry(rekey(bibtex.slice(span.start, span.end), span.key, key), field, source);
+    const cur = normalizeEol(found.text).slice(found.span.start, found.span.end);
+    if (cur.trim() === normalizeEol(next).trim()) return false;
+    await this.update(key, next);
+    return true;
   }
 
   // ------------------------------------------------------------------ citations

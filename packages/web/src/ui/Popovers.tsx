@@ -10,7 +10,7 @@ import type { PopoverTarget } from '../state/app';
 import { useAppState, useController } from './context';
 import { placeBox } from './placement';
 import { externalUrl } from './links';
-import { CiteFields, CitePreview } from './CiteFields';
+import { CiteFields, CitePreview, LibraryHits, useLibraryHits } from './CiteFields';
 import { parseCite, type CiteModel } from '../editor/citeModel';
 import { suggestItems } from '../editor/suggest';
 
@@ -437,6 +437,7 @@ function CitePopover({ target }: { target: PopoverTarget }) {
     setAdding('');
   };
   const matches = adding.trim() ? suggestItems(adding, bib, {}, 8).filter((s) => s.kind === 'cite' && !model.items.some((it) => it.key === s.key)) : [];
+  const library = useLibraryHits(adding);
   const apply = async () => {
     setBusy(true);
     await c.applyCiteModel(target.pos, model);
@@ -461,15 +462,20 @@ function CitePopover({ target }: { target: PopoverTarget }) {
             }
           }}
         />
-        {matches.length > 0 && (
-          <ul className="qw-suggest qw-cite-matches">
-            {matches.map((m) => (
-              <li key={m.key} onMouseDown={(e) => e.preventDefault()} onClick={() => add(m.key)}>
-                <span className="qw-suggest-key">@{m.key}</span>
-                <span className="qw-suggest-detail">{m.detail}</span>
-              </li>
-            ))}
-          </ul>
+        {(matches.length > 0 || library.length > 0) && (
+          <div className="qw-suggest qw-cite-matches">
+            {matches.length > 0 && (
+              <ul>
+                {matches.map((m) => (
+                  <li key={m.key} onMouseDown={(e) => e.preventDefault()} onClick={() => add(m.key)}>
+                    <span className="qw-suggest-key">@{m.key}</span>
+                    <span className="qw-suggest-detail">{m.detail}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <LibraryHits hits={library} exclude={[...model.items.map((it) => it.key), ...matches.map((m) => m.key)]} onKey={add} />
+          </div>
         )}
       </div>
       <CitePreview model={model} empty="No references left: Apply removes the citation." />

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useAppState, useController } from './context';
 import { FrontMatterForm } from './FrontMatterForm';
+import { ZoteroPanel } from './ZoteroPanel';
 import { setPanes, usePanes } from './panes';
 import { SourceControl } from '../git/GitUI';
 
@@ -31,7 +32,16 @@ function Outline() {
 /** Tabs of the left pane (document structure). */
 export const leftTabs: SidePanelTab[] = [
   { id: 'outline', title: 'Outline', render: () => <Outline /> },
-  { id: 'details', title: 'Details', render: () => <FrontMatterForm /> },
+  {
+    id: 'details',
+    title: 'Details',
+    render: () => (
+      <>
+        <FrontMatterForm />
+        <ZoteroPanel />
+      </>
+    ),
+  },
 ];
 
 /** A chevron pointing left or right. */

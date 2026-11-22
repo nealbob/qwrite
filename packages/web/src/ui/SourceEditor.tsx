@@ -13,9 +13,19 @@ import { headingLevel, insertLink, sourceStyle, wrapInline, type SourceCommand }
 import { NO_SOURCE_FMT, sourceFmt } from '../source/state';
 import { citeExtensions, setCiteContext, type CiteContext } from '../source/cite';
 import type { AppState } from '../state/app';
+import type { DocController } from '../editor/controller';
 
-/** What source-mode citation help needs from the app state. */
-const citeContextOf = (s: AppState): CiteContext => ({ bib: s.bib, xrefs: s.derived.xrefs, loaded: s.bibFiles.length > 0 });
+/** What source-mode citation help needs from the app (state, and the Zotero search / import). */
+const citeContextOf = (c: DocController): CiteContext => {
+  const s: AppState = c.store.get();
+  return {
+    bib: s.bib,
+    xrefs: s.derived.xrefs,
+    loaded: s.bibFiles.length > 0,
+    searchLibrary: (q) => c.searchLibrary(q),
+    importFromLibrary: (id) => c.importFromLibrary(id),
+  };
+};
 
 /** Search panel: follow the scheme's colours instead of the light default. */
 const searchTheme = EditorView.baseTheme({
@@ -77,7 +87,7 @@ export function SourceEditor({ active = true }: { active?: boolean }) {
           scheme.of(first.scheme),
           quartoTheme,
           quartoDecorations,
-          citeExtensions(citeContextOf(c.store.get())),
+          citeExtensions(citeContextOf(c)),
           wrap.of(first.wrap),
           keymap.of([
             { key: 'Mod-b', run: (v) => run(v, wrapInline('bold')) },
@@ -103,9 +113,9 @@ export function SourceEditor({ active = true }: { active?: boolean }) {
       view.dispatch({ effects: [scheme.reconfigure(p.scheme), numbers.reconfigure(p.numbers), wrap.reconfigure(p.wrap), vimC.reconfigure(p.vim)] });
     });
     // The bibliography or the labels changed: completions, hover cards and missing-key marks follow.
-    let citeCtx = citeContextOf(c.store.get());
+    let citeCtx = citeContextOf(c);
     const offStore = c.store.subscribe(() => {
-      const next = citeContextOf(c.store.get());
+      const next = citeContextOf(c);
       if (next.bib === citeCtx.bib && next.xrefs === citeCtx.xrefs && next.loaded === citeCtx.loaded) return;
       citeCtx = next;
       view.dispatch({ effects: setCiteContext.of(next) });

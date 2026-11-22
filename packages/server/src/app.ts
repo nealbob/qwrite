@@ -6,7 +6,7 @@ import express, { type NextFunction, type Request, type RequestHandler, type Res
 import { WebSocketServer, type WebSocket } from 'ws';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { ExportRequest, SaveBlocksRequest, SaveTextRequest, SelectionInfo, ServerEvent } from '@qwrite/core';
-import { BibService } from './bib.js';
+import { BibService, scanBibtex } from './bib.js';
 import { DocService } from './doc.js';
 import { ExportService } from './export.js';
 import { referenceDocFor } from './refdoc.js';
@@ -16,6 +16,7 @@ import { RepoService, cloneRepo } from './repo.js';
 import { checkCreatable, checkOpenable, listDir, newDocText, RecentStore, revealInFolder } from './fs.js';
 import { HttpError, lazy } from './util.js';
 import { buildStamp } from './launch.js';
+import { ZoteroService, importZoteroItems, refreshZoteroEntries, saveAddedToZotero } from './zotero.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 /** The code this process started with (a later launch compares it with the code on disk). */
@@ -119,9 +120,19 @@ const NO_DOC = 'No document is open. Open or create one in the qwrite app (File 
 /** `docPath` may be null: the server then starts with no document (start screen) until one is opened. */
 export async function createQwriteApp(
   docPath: string | null,
-  opts: { webDist?: string; watch?: boolean; /** Folder holding `.qwrite/recent.json` (default: the user's home). */ home?: string } = {},
+  opts: {
+    webDist?: string;
+    watch?: boolean;
+    /** Folder holding `.qwrite/recent.json` (default: the user's home). */
+    home?: string;
+    /** Zotero API endpoints and fetch (tests). */
+    zotero?: ConstructorParameters<typeof ZoteroService>[1];
+  } = {},
 ): Promise<QwriteApp> {
   let cur: Services | null = docPath ? await openServices(docPath, { watch: opts.watch }) : null;
+  const recent = new RecentStore(opts.home);
+  // Machine-level (not per document): the Zotero connection and its search index.
+  const zotero = new ZoteroService(path.dirname(recent.file), opts.zotero);
   const need = (): Services => {
     if (!cur) throw new HttpError(409, NO_DOC);
     return cur;
@@ -142,13 +153,13 @@ export async function createQwriteApp(
       return need().exporter;
     },
     selection: { current: null },
+    zotero,
   };
   const doc = lazy(() => need().doc);
   const review = lazy(() => need().review);
   const bib = lazy(() => need().bib);
   const exporter = lazy(() => need().exporter);
   const repo = lazy(() => need().repo);
-  const recent = new RecentStore(opts.home);
   const mcpClients = new McpClients(path.join(path.dirname(recent.file), 'mcp-clients.json'));
   if (cur) void recent.add(cur.doc.docPath);
   const webDist = opts.webDist ?? DEFAULT_WEB_DIST;
@@ -250,7 +261,9 @@ export async function createQwriteApp(
     '/api/bib',
     wrap(async (req) => {
       if (typeof req.body?.bibtex !== 'string') throw new HttpError(400, '`bibtex` is required');
-      return { entries: await bib.add(req.body.bibtex) };
+      await bib.add(req.body.bibtex);
+      const zotero_ = await saveAddedToZotero(zotero, bib, scanBibtex(req.body.bibtex).map((x) => x.key));
+      return { entries: await bib.entries(), ...(zotero_ ? { zotero: zotero_ } : {}) };
     }),
   );
   app.put(
@@ -261,6 +274,48 @@ export async function createQwriteApp(
     }),
   );
   app.delete('/api/bib/:key', wrap(async (req) => ({ entries: await bib.remove(req.params.key) })));
+  // ------------------------------------------------------------------ Zotero (a library to find references in)
+  app.get('/api/zotero', wrap(() => zotero.status()));
+  app.post(
+    '/api/zotero/connect',
+    wrap((req) => {
+      if (req.body?.local) return zotero.connectLocal();
+      if (typeof req.body?.apiKey !== 'string') throw new HttpError(400, '`apiKey` or `local: true` is required');
+      return zotero.connectWeb(req.body.apiKey);
+    }),
+  );
+  app.post('/api/zotero/disconnect', wrap(() => zotero.disconnect()));
+  app.patch('/api/zotero/options', wrap((req) => zotero.setOptions(req.body ?? {})));
+  app.get('/api/zotero/collections', wrap(async () => ({ collections: await zotero.collections() })));
+  app.post(
+    '/api/zotero/sync',
+    wrap(async () => {
+      await zotero.sync();
+      return zotero.status();
+    }),
+  );
+  app.get(
+    '/api/zotero/search',
+    wrap(async (req) => {
+      const hits = await zotero.search(String(req.query.q ?? ''), Math.min(50, Number(req.query.limit) || 20));
+      // Mark what this document has already imported (when one is open).
+      const imported = cur ? await bib.sourcedKeys().catch(() => new Map<string, string>()) : new Map<string, string>();
+      return { hits: hits.map((h) => (imported.has(h.id) ? { ...h, inBib: imported.get(h.id) } : h)) };
+    }),
+  );
+  app.post(
+    '/api/zotero/import',
+    wrap(async (req) => {
+      const ids = req.body?.ids;
+      if (!Array.isArray(ids) || !ids.length || !ids.every((x) => typeof x === 'string')) throw new HttpError(400, '`ids` must be a non-empty array of item ids');
+      const items = await importZoteroItems(zotero, bib, ids);
+      return { items, entries: await bib.entries() };
+    }),
+  );
+  app.post(
+    '/api/zotero/refresh',
+    wrap(async () => ({ ...(await refreshZoteroEntries(zotero, bib)), entries: await bib.entries() })),
+  );
   app.post(
     '/api/citations/render',
     wrap((req) => {

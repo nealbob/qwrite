@@ -455,6 +455,51 @@ export interface BibEntry {
   [field: string]: unknown;
 }
 
+/** A Zotero library qwrite can search: the user's own (`users/<id>`) or a group (`groups/<id>`). */
+export interface ZoteroLibrary {
+  id: string;
+  name: string;
+  /** Items in the local search index. */
+  items: number;
+}
+
+export interface ZoteroStatus {
+  connected: boolean;
+  /** `web`: api.zotero.org with an API key; `local`: the Zotero desktop app on this computer. */
+  source?: 'web' | 'local';
+  /** Zotero user name (web). */
+  account?: string;
+  libraries: ZoteroLibrary[];
+  /** ISO time of the last successful sync. */
+  lastSync?: string;
+  syncing: boolean;
+  /** The last sync's error, if it failed. */
+  error?: string;
+  /** The API key may write to the user's library (web only). */
+  canWrite?: boolean;
+  /** References added from Crossref / a DOI / BibTeX are also saved to Zotero. */
+  saveNew?: boolean;
+  /** The collection they go into. */
+  saveCollection?: { key: string; name: string };
+}
+
+/** A Zotero item matching a search. */
+export interface ZoteroHit {
+  /** `users/123/items/ABCD1234` (library + item key): what the import takes. */
+  id: string;
+  library: string;
+  title: string;
+  /** Family names, e.g. "Smith & Jones" or "Smith et al.". */
+  authors: string;
+  year: string;
+  container: string;
+  doi: string;
+  /** The item's own citation key (Better BibTeX, or Zotero's Citation Key field), if any. */
+  citationKey?: string;
+  /** Key of the entry already imported into this document's bibliography, if any. */
+  inBib?: string;
+}
+
 export interface RenderCitationsRequest {
   /** Raw citation strings exactly as in markdown, e.g. '[@smith2020, p. 4]' or '@smith2020'. */
   cites: string[];

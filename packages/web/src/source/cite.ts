@@ -6,12 +6,12 @@
  * The bibliography and labels live in the app store; the editor gets them
  * through a state field, updated with `setCiteContext`.
  */
-import { autocompletion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
+import { autocompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
 import { RangeSetBuilder, StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, hoverTooltip, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
-import type { BibEntry } from '@qwrite/core/types';
-import { suggestItems } from '../editor/suggest';
+import type { BibEntry, ZoteroHit } from '@qwrite/core/types';
+import { libraryItems, suggestItems } from '../editor/suggest';
 import { keyRef } from '../editor/citeModel';
 import { XREF_NAMES, xrefKind, type XrefTarget } from '../editor/derived';
 import { bibAuthorYear, bibTitle } from '../ui/bibFormat';
@@ -21,6 +21,10 @@ export interface CiteContext {
   xrefs: Record<string, XrefTarget>;
   /** The bibliography has been loaded (until then no key is flagged as missing). */
   loaded: boolean;
+  /** Search the connected Zotero library ([] when none). */
+  searchLibrary?: (q: string) => Promise<ZoteroHit[]>;
+  /** Import a Zotero item into the bibliography; its citation key, or null. */
+  importFromLibrary?: (id: string) => Promise<string | null>;
 }
 
 export const EMPTY_CITE_CONTEXT: CiteContext = { bib: [], xrefs: {}, loaded: false };
@@ -77,26 +81,52 @@ export function findKeys(text: string, offset = 0): KeyAt[] {
 // ---------------------------------------------------------------------------
 // Completion
 
-export function citeCompletions(context: CompletionContext): CompletionResult | null {
+export async function citeCompletions(context: CompletionContext): Promise<CompletionResult | null> {
   const word = context.matchBefore(/(?<![\w@.])-?@[\w:.#$%&\-+?<>~/]*$/);
   if (!word) return null;
   if (inCode(context.state, word.from)) return null;
   const at = word.text.indexOf('@');
   const query = word.text.slice(at + 1);
-  const { bib, xrefs } = context.state.field(citeContextField);
-  const items = suggestItems(query, bib, xrefs, 60);
-  if (!items.length) return null;
+  const ctx = context.state.field(citeContextField);
+  const items = suggestItems(query, ctx.bib, ctx.xrefs, 60);
+  // Then the connected Zotero library: picking an item imports it into the bibliography.
+  const hits = ctx.searchLibrary && query.length >= 2 ? await ctx.searchLibrary(query) : [];
+  if (context.aborted) return null;
+  const library = libraryItems(hits, items, 15);
+  if (!items.length && !library.length) return null;
+  const from = word.from + at;
+  const importing = (id: string): Completion['apply'] => (view, _c, a, b) => {
+    const typed = view.state.sliceDoc(a, b);
+    void ctx.importFromLibrary?.(id).then((key) => {
+      if (!key) return;
+      const same = b <= view.state.doc.length && view.state.sliceDoc(a, b) === typed;
+      const r = same ? { from: a, to: b } : view.state.selection.main;
+      const insert = keyRef(key);
+      view.dispatch({ changes: { from: r.from, to: r.to, insert }, selection: { anchor: r.from + insert.length }, userEvent: 'input.complete' });
+    });
+  };
   return {
-    from: word.from + at,
+    from,
     filter: false,
-    options: items.map((it, i) => ({
-      label: '@' + it.key,
-      apply: keyRef(it.key),
-      detail: it.detail,
-      type: it.kind === 'xref' ? 'variable' : 'text',
-      section: it.kind === 'xref' ? 'Cross-references' : 'References',
-      boost: -i,
-    })),
+    options: [
+      ...items.map((it, i) => ({
+        label: '@' + it.key,
+        apply: keyRef(it.key),
+        detail: it.detail,
+        type: it.kind === 'xref' ? 'variable' : 'text',
+        section: { name: it.kind === 'xref' ? 'Cross-references' : 'References', rank: it.kind === 'xref' ? 0 : 1 },
+        boost: -i,
+      })),
+      ...library.map((it, i) => ({
+        label: it.label,
+        apply: importing(it.key),
+        detail: it.detail,
+        info: 'From your Zotero library: picking it adds it to the bibliography.',
+        type: 'text',
+        section: { name: 'From Zotero', rank: 2 },
+        boost: -i,
+      })),
+    ],
   };
 }
 

@@ -4,14 +4,15 @@
  */
 import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
-import type { BibEntry } from '@qwrite/core/types';
+import type { BibEntry, ZoteroHit } from '@qwrite/core/types';
 import type { XrefTarget } from './derived';
 import { XREF_NAMES } from './derived';
 import { bibAuthorYear, bibTitle } from '../ui/bibFormat';
 
 export interface SuggestItem {
+  /** Citation key or label; for 'library' the Zotero item id (imported when picked). */
   key: string;
-  kind: 'cite' | 'xref';
+  kind: 'cite' | 'xref' | 'library';
   label: string;
   detail: string;
 }
@@ -89,4 +90,28 @@ export function suggestPlugin(hooks: SuggestHooks): Plugin {
       handleKeyDown: (_view, event) => hooks.onKeyDown(event),
     },
   });
+}
+
+/**
+ * Zotero matches as suggestions, after the bibliography's own: only items not already in the
+ * bibliography (an imported one is offered under its key by `suggestItems`).
+ */
+export function libraryItems(hits: ZoteroHit[], local: SuggestItem[], limit = 6): SuggestItem[] {
+  const keys = new Set(local.map((l) => l.key));
+  return hits
+    .filter((h) => !h.inBib && !(h.citationKey && keys.has(h.citationKey)))
+    .slice(0, limit)
+    .map((h) => ({
+      key: h.id,
+      kind: 'library' as const,
+      label: h.citationKey ?? [h.authors, h.year].filter(Boolean).join(' '),
+      // The label is the author and year unless the item has its own key: then they go here.
+      detail: h.citationKey ? `${[h.authors, h.year].filter(Boolean).join(' ')} — ${h.title}` : h.title,
+    }));
+}
+
+/** Everything the inline @ list shows: bibliography and labels, then Zotero (when its hits are for this query). */
+export function allSuggestions(query: string, bib: BibEntry[], xrefs: Record<string, XrefTarget>, library: { query: string; hits: ZoteroHit[] }): SuggestItem[] {
+  const local = suggestItems(query, bib, xrefs);
+  return library.query === query ? [...local, ...libraryItems(library.hits, local)] : local;
 }
