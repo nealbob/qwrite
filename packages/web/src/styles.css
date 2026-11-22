@@ -533,8 +533,8 @@ a.qw-btn { text-decoration: none; color: inherit; display: inline-block; }
 
 /* ---------------------------------------------------------------- side panes (left: outline/details; right: review + source control) */
 :root { --qw-left-w: 240px; --qw-right-w: 340px; }
-.qw-side-left { width: var(--qw-left-w); border-left: 0; border-right: 1px solid var(--qw-line); }
-.qw-side-right { width: var(--qw-right-w); }
+.qw-side-left { width: min(var(--qw-left-w), 50vw); position: relative; border-left: 0; border-right: 1px solid var(--qw-line); }
+.qw-side-right { width: min(var(--qw-right-w), 50vw); position: relative; }
 .qw-side { min-height: 0; }
 .qw-pane-head { display: flex; align-items: flex-end; border-bottom: 1px solid var(--qw-line); }
 .qw-pane-head .qw-tabs { flex: 1; border-bottom: 0; min-width: 0; }
@@ -555,7 +555,7 @@ a.qw-btn { text-decoration: none; color: inherit; display: inline-block; }
 .qw-tb-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 10px; }
 .qw-tb-review { flex: none; display: flex; align-items: center; justify-content: flex-end; padding: 6px 10px 6px 8px; }
 .qw-tb-review .qw-tb-group { border-left: 0; padding: 0; gap: 4px; }
-.qw-tb-review.is-over-pane { width: var(--qw-right-w); border-left: 1px solid var(--qw-line); justify-content: space-between; }
+.qw-tb-review.is-over-pane { width: min(var(--qw-right-w), 50vw); border-left: 1px solid var(--qw-line); justify-content: space-between; }
 .qw-tb-review.is-over-pane .qw-tb-group { flex: 1; justify-content: space-between; }
 .qw-tb-review .qw-view-select { min-width: 0; margin-left: 0; }
 .qw-tb-review .qw-view-select + .qw-switch { margin-left: 4px; }
@@ -611,3 +611,21 @@ a.qw-btn { text-decoration: none; color: inherit; display: inline-block; }
 .qw-zotero .qw-check { display: flex; gap: 6px; align-items: baseline; }
 .qw-zotero-libs { margin: 4px 0; padding-left: 18px; }
 .qw-zotero-collection .qw-muted { display: block; margin-top: 3px; }
+.qw-zotero-settings { margin-top: 0; padding-top: 0; border-top: 0; }
+.qw-zotero-status { margin: 0 0 6px; }
+
+/* drag handle on a side pane's inner edge */
+.qw-pane-resize { position: absolute; top: 0; bottom: 0; width: 7px; cursor: col-resize; z-index: 5; touch-action: none; }
+.qw-pane-resize-left { right: -4px; }
+.qw-pane-resize-right { left: -4px; }
+.qw-pane-resize::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; transition: background .12s; }
+.qw-pane-resize:hover::after, .qw-pane-resize:focus-visible::after, body.is-pane-resizing .qw-pane-resize::after { background: var(--qw-accent); }
+.qw-pane-resize:focus-visible { outline: none; }
+body.is-pane-resizing { cursor: col-resize; user-select: none; }
+
+/* settings dialog */
+.qw-settings-tabs { margin: 0 -16px 12px; padding: 0 12px; }
+.qw-settings-section { margin: 0 0 14px; }
+.qw-settings-section .qw-check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; margin: 4px 0; }
+.qw-settings-section label.qw-block { display: block; margin: 8px 0; font-size: 13px; }
+.qw-settings-section label.qw-block > .qw-input { margin-top: 3px; width: 100%; box-sizing: border-box; }

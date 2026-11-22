@@ -35,8 +35,8 @@ paths, so qwrite has its own file dialog, backed by `/api/fs/*` on the local
 server (it lists folders and only opens or creates `.qmd` / `.md` files).
 Recent documents are kept in `~/.qwrite/recent.json`. The formatting toolbar
 works in both Visual and Source mode (in Source it edits the markdown); the
-**View** menu holds the source colour scheme, line numbers and soft wrap.
-Document metadata is edited in the Details tab; in the text, reference it with
+**View** menu holds the source colour scheme, line numbers and soft wrap (also in File > **Settings… > Editor**, which stays in sync with it; Zotero lives in Settings > Zotero).
+Document metadata is edited in the Details (yaml) tab; in the text, reference it with
 `{{< meta title >}}` (shown as a chip in the visual editor).
 
 Development mode, with hot reload for the web UI (Vite on port 5173,
@@ -105,13 +105,13 @@ other uncommitted files are in the way, qwrite changes nothing and tells you to
 merge outside qwrite. A branch that is not on the remote yet can be published
 from the same dialog. The badge on the Sync button shows commits to send (↑)
 and to receive (↓) as of the last fetch; qwrite only fetches when you sync,
-press "Fetch now", or turn on the background check in Repository settings.
+press "Fetch now", or turn on the background check in Settings > Repository.
 
 **Collaborators.** Edits that arrive by sync appear as tracked changes by the
 person who committed them, in their own colour. Anyone committing with a git
 identity other than yours is shown as a person (not as an AI, and not as
-you): their changes are always tracked, even when "Track my changes" is off.
-In File > **Repository settings…** you can mark an identity as AI (an agent
+you): their changes are always tracked, even when "Track changes" is off.
+In File > **Settings… > Repository** you can mark an identity as AI (an agent
 committing with git), keep `.qwrite/` out of git on this computer (it is then
 listed in `.git/info/exclude`, not in your `.gitignore`), and share the
 review state through the remote, so that pending changes and their authors
@@ -124,7 +124,7 @@ repository) into a new folder and then lets you open or create a document in it.
 pushes or pulls unless you press Sync, never rebases, never rewrites your
 history, never stores credentials, and never lets an AI agent commit or push
 through its tools. The older behaviour, a commit on the branch for every save,
-is still available as "Directly on the branch" in Repository settings;
+is still available as "Directly on the branch" in Settings > Repository;
 documents edited that way are moved to qwrite's own history when opened, with
 their pending changes kept.
 
@@ -199,7 +199,7 @@ status bar and the authorship view. The Changes tab filters by author.
   document, or another name, optionally "Always use this for this document".
   The per-document setting `outsideEditAuthor` (`ask`, `me` or a name, in
   `.qwrite/settings.json`) stores that choice. Edits credited to you follow
-  "Track my changes" like your own typing.
+  "Track changes" like your own typing.
 - **Correcting a mistake:** "Change author…" on any change card. The
   correction is stored in `.qwrite/attribution.json`; git history is never
   rewritten.

@@ -1,11 +1,11 @@
-/** State and actions behind the git UI: status indicator, Commit to branch, Sync, Clone, Repository settings. */
+/** State and actions behind the git UI: status indicator, Commit to branch, Sync, Clone. */
 import type { RepoStatus, SyncResult } from '@qwrite/core/types';
 import { api, ApiError } from '../api';
 import type { DocController } from '../editor/controller';
 import { Store, useStore } from '../state/store';
 import { needsCommit } from './logic';
 
-export type GitDialog = null | 'commit' | 'sync' | 'settings' | 'clone';
+export type GitDialog = null | 'commit' | 'sync' | 'clone';
 
 export interface GitUiState {
   status: RepoStatus | null;

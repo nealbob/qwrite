@@ -200,15 +200,15 @@ function ChangeCard({ ch, text }: { ch: Change; text: string }) {
   );
 }
 
-/** "Track my changes": the document's trackHuman setting. AI changes are always tracked. */
+/** "Track changes": the document's trackHuman setting (your own edits). Others' (AI, collaborators) changes are always tracked. */
 export function TrackSwitch() {
   const c = useController();
   const on = useReview((s) => s.trackHuman);
   const label = on === null
     ? 'Unavailable: the running qwrite server is older than this window. Stop qwrite and start it again.'
     : on
-    ? 'Your edits show as tracked changes for review. AI edits are always tracked.'
-    : 'Your edits are saved to history but not marked up or awaiting approval. AI edits are always tracked.';
+    ? 'Track changes is on: your own edits show as tracked changes for review. Edits by others (AI, collaborators) are always tracked.'
+    : 'Track changes is off: your own edits are saved to history but not marked up or awaiting approval. Edits by others (AI, collaborators) are always tracked.';
   return (
     <label className="qw-switch" title={label}>
       <button
@@ -221,7 +221,7 @@ export function TrackSwitch() {
       >
         <span className="qw-switch-knob" />
       </button>
-      <span>Track my changes</span>
+      <span>Track changes</span>
     </label>
   );
 }
@@ -790,7 +790,7 @@ export function ReviewToolbar() {
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => c.review.openComposer()}
       >
-        Comment
+        + New comment
       </button>
       <select className="qw-style-select qw-view-select" value={view} title="Review view" onChange={(e) => c.review.setView(e.target.value as ReviewView)}>
         {views.map(([v, l, t]) => (

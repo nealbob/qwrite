@@ -365,7 +365,7 @@ export class DocService {
     }
     let sha: string | null = null;
     // An outside edit credited to the human (setting 'me', or the user's own git commit) follows
-    // "Track my changes" like the human's own edits.
+    // "Track changes" like the human's own edits.
     let human: boolean;
     if (committed) {
       // Someone committed this text to the branch (the user, a collaborator, an agent using git):

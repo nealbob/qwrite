@@ -636,7 +636,7 @@ export class ReviewService {
   /**
    * Re-attribute commits without rewriting history: the override is stored in `.qwrite/attribution.json`
    * and applied when the version chain is built. `id` names a change (all the commits it came from);
-   * null means `req.shas`. Credited to the human while "Track my changes" is off, the commits' edits
+   * null means `req.shas`. Credited to the human while "Track changes" is off, the commits' edits
    * are folded into the baseline as if the human had typed them (they stop being pending).
    */
   attribute(id: string | null, req: AttributeRequest = {}): Promise<ChangesResponse> {

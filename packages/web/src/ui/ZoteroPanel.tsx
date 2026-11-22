@@ -1,11 +1,12 @@
 /**
- * Details > Zotero: connect a Zotero library to find references in. The document keeps citing
+ * Zotero: the compact status in the left pane (ZoteroPanel) and the full connection / options UI (ZoteroSettings, in Settings > Zotero). Connect a Zotero library to find references in. The document keeps citing
  * from its .bib file; items picked from Zotero are copied into it. Optionally, references added
  * from Crossref / a DOI are saved to Zotero as well.
  */
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { useAppState, useController } from './context';
+import { openSettings } from './settingsUi';
 
 const KEYS_URL = 'https://www.zotero.org/settings/keys/new';
 
@@ -17,7 +18,7 @@ function ago(iso?: string): string {
   return new Date(iso).toLocaleString();
 }
 
-export function ZoteroPanel() {
+export function ZoteroSettings() {
   const c = useController();
   const z = useAppState((s) => s.zotero);
   const bibFiles = useAppState((s) => s.bibFiles);
@@ -54,8 +55,7 @@ export function ZoteroPanel() {
   const targetName = target ? target.split(/[\\/]/).pop() : 'refs.bib (created when needed)';
 
   return (
-    <section className="qw-zotero">
-      <h4>Zotero</h4>
+    <section className="qw-zotero qw-zotero-settings">
       {!z.connected ? (
         <>
           <p className="qw-small qw-muted">
@@ -181,6 +181,53 @@ export function ZoteroPanel() {
         </>
       )}
       {msg && <p className="qw-small">{msg}</p>}
+      {err && <p className="qw-error-text">{err}</p>}
+    </section>
+  );
+}
+
+/** The day-to-day part, at the bottom of the left pane: connection status, sync, and a link to the settings. */
+export function ZoteroPanel() {
+  const c = useController();
+  const z = useAppState((s) => s.zotero);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  if (!z) return null;
+  const sync = async () => {
+    setBusy(true);
+    setErr('');
+    try {
+      c.setZotero(await api.zoteroSync());
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="qw-zotero">
+      <h4>Zotero</h4>
+      <p className="qw-small qw-zotero-status">
+        {z.connected ? (
+          <>
+            {z.source === 'local' ? 'Connected to the Zotero app.' : `Connected to zotero.org${z.account ? ` as ${z.account}` : ''}.`}{' '}
+            <span className="qw-muted">{z.syncing || busy ? 'Syncing…' : `Synced ${ago(z.lastSync)}.`}</span>
+            {z.error && <span className="qw-error-text"> Last sync failed: {z.error}</span>}
+          </>
+        ) : (
+          <span className="qw-muted">Not connected.</span>
+        )}
+      </p>
+      <div className="qw-row">
+        {z.connected && (
+          <button className="qw-btn qw-btn-sm" disabled={busy || z.syncing} onClick={() => void sync()}>
+            {busy ? 'Syncing…' : 'Sync now'}
+          </button>
+        )}
+        <button className="qw-link-btn" onClick={() => openSettings('zotero')}>
+          Zotero settings…
+        </button>
+      </div>
       {err && <p className="qw-error-text">{err}</p>}
     </section>
   );

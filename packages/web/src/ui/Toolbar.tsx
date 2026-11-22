@@ -21,6 +21,7 @@ import { MenuPanel } from './MenuPanel';
 import { closeDocument, openFileDialog, openPath, quitApp, revealDocument } from '../files/store';
 import { setPanes, usePanes } from './panes';
 import { openGitDialog, startSync } from '../git/store';
+import { openSettings } from './settingsUi';
 
 function Menu({ label, title, children, disabled }: { label: React.ReactNode; title?: string; disabled?: boolean; children: (close: () => void) => React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -194,11 +195,12 @@ function FileMenu() {
             <div className="qw-menu-sep" />
             {item('Commit changes…', () => openGitDialog('commit'), { disabled: !hasDoc })}
             {item('Sync', () => void startSync(c), { disabled: !hasDoc, hint: 'fetch, merge, push' })}
-            {item('Repository settings…', () => openGitDialog('settings'), { disabled: !hasDoc })}
             {item('Clone repository…', () => openGitDialog('clone'))}
             <div className="qw-menu-sep" />
             {item('Show in folder', () => void revealDocument(c), { disabled: !hasDoc })}
             {item('Close document', () => void closeDocument(c).catch((e) => c.toast(e instanceof Error ? e.message : String(e))), { disabled: !hasDoc })}
+            <div className="qw-menu-sep" />
+            {item('Settings…', () => openSettings('editor'))}
             {item('Quit qwrite', () => void quitApp(c))}
           </>
         );

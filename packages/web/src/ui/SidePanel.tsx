@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useAppState, useController } from './context';
 import { FrontMatterForm } from './FrontMatterForm';
 import { ZoteroPanel } from './ZoteroPanel';
-import { setPanes, usePanes } from './panes';
+import { DEFAULT_PANE_W, dragPaneWidth, endPaneResize, setPanes, usePanes } from './panes';
 import { SourceControl } from '../git/GitUI';
 
 export interface SidePanelTab {
@@ -34,7 +34,7 @@ export const leftTabs: SidePanelTab[] = [
   { id: 'outline', title: 'Outline', render: () => <Outline /> },
   {
     id: 'details',
-    title: 'Details',
+    title: 'Details (yaml)',
     render: () => (
       <>
         <FrontMatterForm />
@@ -67,6 +67,52 @@ function Tabs({ tabs, active, onPick, side }: { tabs: SidePanelTab[]; active: st
         <Chevron dir={side} />
       </button>
     </div>
+  );
+}
+
+/** Drag the pane's inner edge to resize it; double-click resets the default width. */
+function ResizeHandle({ side }: { side: 'left' | 'right' }) {
+  const start = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const el = e.currentTarget;
+    const x0 = e.clientX;
+    const w0 = el.parentElement!.getBoundingClientRect().width;
+    el.setPointerCapture(e.pointerId);
+    document.body.classList.add('is-pane-resizing');
+    const move = (ev: PointerEvent) => dragPaneWidth(side, w0 + (side === 'left' ? ev.clientX - x0 : x0 - ev.clientX));
+    const end = () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', end);
+      el.removeEventListener('pointercancel', end);
+      document.body.classList.remove('is-pane-resizing');
+      endPaneResize();
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+  };
+  const nudge = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    const w = e.currentTarget.parentElement!.getBoundingClientRect().width;
+    dragPaneWidth(side, w + (e.key === 'ArrowRight' ? 1 : -1) * (side === 'left' ? 1 : -1) * 16);
+    endPaneResize();
+  };
+  return (
+    <div
+      className={`qw-pane-resize qw-pane-resize-${side}`}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={`Resize the ${side} pane (double-click to reset)`}
+      title="Drag to resize; double-click to reset"
+      tabIndex={0}
+      onPointerDown={start}
+      onKeyDown={nudge}
+      onDoubleClick={() => {
+        dragPaneWidth(side, DEFAULT_PANE_W[side]);
+        endPaneResize();
+      }}
+    />
   );
 }
 
@@ -104,6 +150,7 @@ export function LeftPanel() {
     <aside className="qw-side qw-side-left">
       <Tabs tabs={leftTabs} active={tab.id} onPick={pick} side="left" />
       <div className="qw-side-body">{tab.render()}</div>
+      <ResizeHandle side="left" />
     </aside>
   );
 }
@@ -127,6 +174,7 @@ export function RightPanel({ tabs }: { tabs: SidePanelTab[] }) {
       <Tabs tabs={tabs} active={tab.id} onPick={pick} side="right" />
       <div className="qw-side-body">{tab.render()}</div>
       <SourceControl />
+      <ResizeHandle side="right" />
     </aside>
   );
 }
