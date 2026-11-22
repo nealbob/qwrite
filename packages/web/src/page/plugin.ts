@@ -14,7 +14,7 @@ import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import type { DocController } from '../editor/controller';
 import { Store } from '../state/store';
-import { MIN_LINES, paginate, type BlockMeasure, type PageBreak } from './paginate';
+import { MIN_LINES, listUnits, paginate, type BlockMeasure, type PageBreak } from './paginate';
 import { SHEET_GAP_PX } from './css';
 
 export interface PageConfig {
@@ -97,6 +97,20 @@ export function breakDom(page: number, fill: number): HTMLElement {
   top.className = 'qw-pgb-top';
   el.append(end, gap, top);
   return el;
+}
+
+/** Attributes of the list item that starts a page: it is padded down by the break stack, which CSS draws (page.css). */
+export function liBreakAttrs(page: number, fill: number, gap: number, off: number): Record<string, string> {
+  return {
+    class: 'qw-li-brk',
+    'data-pgnum': String(page),
+    style: [
+      `--fill:${fill.toFixed(1)}px`,
+      `--gap:${SHEET_GAP_PX}px`,
+      `--lig:${gap.toFixed(1)}px`,
+      `--lioff:${off.toFixed(1)}px`,
+    ].join(';'),
+  };
 }
 
 interface LineBox {
@@ -227,6 +241,8 @@ export function pagePlugin(c: DocController): Plugin<PState> {
         const mbs: number[] = [];
         // Splittable paragraphs, by measured-unit index: where their lines start (client coordinates now).
         const lineInfo = new Map<number, { offset: number; node: PMNode; boxes: LineBox[] }>();
+        // Items of top-level lists after the first, by measured-unit index: the break is a node decoration on the <li>.
+        const liAt = new Map<number, { from: number; to: number; gap: number; off: number }>();
         let prevEl: HTMLElement | null = null;
         let prevMb = 0;
         let prevBottom = 0;
@@ -258,6 +274,40 @@ export function pagePlugin(c: DocController): Plugin<PState> {
               mbs.push(last ? mb : Math.max(0, parseFloat(ecs.marginBottom) || 0));
               prevBottom = bottom;
             });
+          } else if (
+            (node.type.name === 'bulletList' || node.type.name === 'orderedList') &&
+            node.childCount > 1 &&
+            Array.from(el.children).filter((x) => x.tagName === 'LI').length === node.childCount
+          ) {
+            // Each item of a list is a unit, so a break can fall between two items. (Items of lists nested in
+            // items, and lists in blockquotes, are not separate units: they stay whole.)
+            const lis = Array.from(el.children).filter((x) => x.tagName === 'LI') as HTMLElement[];
+            // A break already drawn above an item (class qw-li-brk: padding-top and a negative margin-top that
+            // cancels the gap above it) is taken out, so boxes are in "natural" flow without the page gaps.
+            const rects = lis.map((li) => li.getBoundingClientRect());
+            const pad = lis.map((li) => Math.max(0, parseFloat(getComputedStyle(li).paddingTop) || 0));
+            const lig = lis.map((li) => Math.max(0, -(parseFloat(getComputedStyle(li).marginTop) || 0)));
+            const boxes: Array<{ top: number; bottom: number }> = [];
+            let y = 0;
+            rects.forEach((q, k) => {
+              const top = k === 0 ? 0 : y + Math.max(0, (q.top - rects[k - 1].bottom) / z) + lig[k];
+              const bottom = k === 0 ? (q.bottom - r.top) / z - pad[0] : top + q.height / z - pad[k];
+              boxes.push({ top, bottom });
+              y = bottom;
+            });
+            const listBottom = y + (r.bottom - rects[rects.length - 1].bottom) / z;
+            const units = listUnits({ top: 0, bottom: listBottom }, boxes, gap);
+            let childOff = offset + 1;
+            node.forEach((child, _o, k) => {
+              const li = lis[k];
+              const u = units[k];
+              blocks.push(u);
+              targets.push(k === 0 ? offset : childOff);
+              if (k > 0) liAt.set(blocks.length - 1, { from: childOff, to: childOff + child.nodeSize, gap: u.gapBefore, off: (rects[k].left - view.dom.getBoundingClientRect().left) / z });
+              mbs.push(k === lis.length - 1 ? mb : Math.max(0, parseFloat(getComputedStyle(li).marginBottom) || 0));
+              childOff += child.nodeSize;
+            });
+            prevBottom = r.bottom;
           } else {
             const pgb = isPageBreakBlock(node);
             // Page breaks already placed inside this paragraph (it was split) take up room: leave them out.
@@ -326,11 +376,14 @@ export function pagePlugin(c: DocController): Plugin<PState> {
         const pmBreaks = pg.breaks.filter((b) => typeof targets[b.index] === 'number' && (b.line === undefined || splitPos.has(b)));
         const refBreaks = pg.breaks.filter((b) => typeof targets[b.index] !== 'number');
         const offsetOf = (b: PageBreak) => splitPos.get(b) ?? (targets[b.index] as number);
-        const fillOf = (b: PageBreak) => Math.max(0, b.fill - (b.line !== undefined ? 0 : (mbs[b.index - 1] ?? 0)));
-        const sig = pmBreaks.map((b) => `${offsetOf(b)}:${b.page}:${Math.round(fillOf(b))}`).join('|');
+        // The margin above a list item is cancelled by the break's own box (negative margin), so nothing is subtracted.
+        const fillOf = (b: PageBreak) => Math.max(0, b.fill - (b.line !== undefined || liAt.has(b.index) ? 0 : (mbs[b.index - 1] ?? 0)));
+        const sig = pmBreaks.map((b) => `${offsetOf(b)}:${b.page}:${Math.round(fillOf(b))}${liAt.has(b.index) ? 'i' + Math.round(liAt.get(b.index)!.off) : ''}`).join('|');
         if (sig !== (pageKey.getState(view.state)?.sig ?? '')) {
           const decos = pmBreaks.map((b) => {
             const fill = fillOf(b);
+            const li = liAt.get(b.index);
+            if (li) return Decoration.node(li.from, li.to, liBreakAttrs(b.page, fill, li.gap, li.off), { key: `pgli${b.page}` });
             return Decoration.widget(offsetOf(b), () => breakDom(b.page, fill), {
               side: -1,
               key: `pg${b.page}:${Math.round(fill)}`,

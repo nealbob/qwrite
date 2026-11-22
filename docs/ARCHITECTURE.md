@@ -771,9 +771,16 @@ pagination, one ProseMirror decoration plugin, `page.css`) and
   authors and date (as printed)".
 - **Approximate**: fonts (Libertinus, Aptos, Computer Modern are rarely
   installed; a metrically close system font is used and nothing is
-  downloaded), pagination (blocks are measured and never split, headings
+  downloaded), pagination (blocks are measured and not split, except that
+  paragraphs break between lines (widow/orphan control) and the items of a
+  top-level bullet or ordered list are separate units, so a break can fall
+  between two items: it is a node decoration on the first item of the next
+  page (class `qw-li-brk`, CSS variables for the gap; `page.css` paints the
+  page gap with pseudo-elements, since a widget cannot sit between `<li>`s),
+  numbering continues because the DOM is unchanged. Nested list items and
+  lists inside blockquotes are not split; headings
   keep with the next block, so a page can end earlier than in the export;
-  blocks taller than a page overflow; the reference list is paginated
+  blocks or items taller than a page overflow; the reference list is paginated
   per entry, both at the end of the page and in a top-level `::: {#refs}`
   block, whose entries are measured separately and get plain-DOM breaks
   inside the node view; a refs div with content is one tall block), LaTeX margins (KOMA defaults, unchecked), Word headers/footers,

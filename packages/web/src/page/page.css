@@ -138,6 +138,31 @@
 .qw-pv .qw-pgbreak + * { margin-top: 0 !important; }
 .qw-pv-html .qw-pgb-last { display: none; }
 
+/* A page break between two items of a list (decoration on the first item of the next page; a widget cannot sit
+   between <li>s). The item is pushed down by the break stack (fill + bottom margin, gap, top margin), its own
+   margin-top cancels the space above it (--lig), and ::before paints the stack across the whole sheet. */
+.qw-pv .qw-doc li.qw-li-brk {
+  position: relative;
+  margin-top: calc(var(--lig) * -1) !important;
+  padding-top: calc(var(--fill) + var(--pv-mb) + var(--gap) + var(--pv-mt));
+}
+.qw-pv li.qw-li-brk::before, .qw-pv li.qw-li-brk::after {
+  content: ''; position: absolute; top: 0; pointer-events: none; user-select: none; text-indent: 0; text-align: left;
+}
+.qw-pv li.qw-li-brk::before {
+  left: calc(var(--lioff) * -1 - var(--pv-ml) - 20px); width: calc(var(--pv-w) + 40px);
+  height: calc(var(--fill) + var(--pv-mb) + var(--gap) + var(--pv-mt)); z-index: 1;
+  background:
+    linear-gradient(to top, rgba(0, 0, 0, 0.28), transparent 7px) 0 calc(var(--fill) + var(--pv-mb) + var(--gap) - 7px) / 100% 7px no-repeat,
+    linear-gradient(rgba(0, 0, 0, 0.28), transparent 7px) 0 calc(var(--fill) + var(--pv-mb)) / 100% 7px no-repeat,
+    linear-gradient(var(--qw-desk), var(--qw-desk)) 0 calc(var(--fill) + var(--pv-mb)) / 100% var(--gap) no-repeat,
+    linear-gradient(var(--qw-page), var(--qw-page)) 20px 0 / calc(100% - 40px) 100% no-repeat;
+}
+.qw-pv li.qw-li-brk::after {
+  content: attr(data-pgnum); left: calc(var(--lioff) * -1 - var(--pv-ml)); width: var(--pv-w); z-index: 2;
+  top: calc(var(--fill) + var(--pv-mb) * 0.7 - 11px); text-align: center; font: 11px var(--qw-sans); color: #8a8f96; line-height: 11px;
+}
+
 @media print {
   .qw-pgbreak, .qw-pgb-last { display: none; }
   .qw-title-add, .qw-title-remove { display: none; }
