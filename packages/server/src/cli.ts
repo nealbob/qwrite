@@ -2,7 +2,7 @@
 import path from 'node:path';
 import { createQwriteApp } from './app.js';
 import { runStdioForwarder } from './mcp.js';
-import { appUrl, openBrowser, openInApp, probe, quitApp, startDetached } from './launch.js';
+import { appUrl, buildStamp, openBrowser, openInApp, probe, quitApp, startDetached, stopApp } from './launch.js';
 
 const USAGE = `qwrite [file.qmd] [--port 4777] [--no-open] [--background] [--new]
 qwrite mcp [--port 4777] [--author "Name"]
@@ -63,11 +63,19 @@ async function main() {
   }
   // `npm run dev -w` runs with the package folder as cwd: resolve relative paths against where npm was invoked.
   const fromNpm = process.env.npm_lifecycle_event === 'dev' || process.env.npm_lifecycle_event === 'start';
-  const file = o.positional[0] ? path.resolve(fromNpm && process.env.INIT_CWD ? process.env.INIT_CWD : process.cwd(), o.positional[0]) : null;
+  const target = o.positional[0] ? path.resolve(fromNpm && process.env.INIT_CWD ? process.env.INIT_CWD : process.cwd(), o.positional[0]) : null;
   // One app per machine: a second `qwrite` hands its document to the running one. Not for `npm run dev`
   // (a development server beside the installed app) or `--new`.
+  let file = target;
   if (!o.fresh && process.env.npm_lifecycle_event !== 'dev') {
-    const running = await probe(o.port);
+    let running = await probe(o.port);
+    if (running && running.build !== buildStamp()) {
+      // qwrite was rebuilt or updated since that app started: restart it on the same document.
+      console.log('qwrite: the running app is older than the installed code; restarting it');
+      if (!(await stopApp(o.port))) throw new Error(`the old qwrite on port ${o.port} did not stop; use File > Quit qwrite and try again`);
+      file ??= running.document;
+      running = null;
+    }
     if (running || o.background) {
       if (running && file) await openInApp(o.port, file);
       else if (!running) await startDetached(o.port, file);

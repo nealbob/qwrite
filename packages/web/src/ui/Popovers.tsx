@@ -130,7 +130,7 @@ function MathPopover({ target, display }: { target: PopoverTarget; display: bool
         value={tex}
         onChange={(e) => setTex(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || !display)) {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || e.shiftKey || !display)) {
             e.preventDefault();
             done();
           } else if (e.key === 'Escape') {
@@ -141,7 +141,7 @@ function MathPopover({ target, display }: { target: PopoverTarget; display: bool
       />
       <div className="qw-math-preview" dangerouslySetInnerHTML={{ __html: tex.trim() ? renderTex(tex, display) : '<span class="qw-muted">preview</span>' }} />
       <div className="qw-row">
-        <button className="qw-btn qw-btn-primary" onClick={done}>
+        <button className="qw-btn qw-btn-primary" title="Shift+Enter" onClick={done}>
           Done
         </button>
         <button
@@ -156,7 +156,7 @@ function MathPopover({ target, display }: { target: PopoverTarget; display: bool
         >
           Delete
         </button>
-        <span className="qw-muted qw-small">{display ? 'Ctrl+Enter applies' : 'Enter applies'} · Esc cancels</span>
+        <span className="qw-muted qw-small">{display ? 'Shift+Enter applies' : 'Enter applies'} · Esc cancels</span>
       </div>
     </Shell>
   );
@@ -256,8 +256,7 @@ function FigurePopover({ target }: { target: PopoverTarget }) {
       <label className="qw-inline-label">
         Image
         <input className="qw-input" autoFocus value={src} onChange={(e) => setSrc(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && done()} />
-      </label>
-      <label className="qw-inline-label">
+      </label>      <label className="qw-inline-label">
         Width
         <input className="qw-input" placeholder="e.g. 60%" value={width} onChange={(e) => setWidth(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && done()} />
       </label>

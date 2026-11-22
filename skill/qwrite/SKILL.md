@@ -38,11 +38,11 @@ app; you edit through the MCP tools or by editing the file directly.
 | --- | --- |
 | `get_document` | Read the current .qmd text and metadata. |
 | `get_selection` | Read the text the human has selected in the editor. |
-| `list_comments` | List comment threads; filter with `to: "ai"` for those addressed to you. |
+| `list_comments` | List comment threads; filter with `to: "ai"` for those addressed to you. `include_resolved: true` adds earlier resolved threads (history kept in `.qwrite/resolved-comments.jsonl`). |
 | `propose_edit` | Replace text in the document; recorded as your tracked change, with a rationale. |
 | `add_comment` | Add a comment thread on an anchor text (or address one to the human). |
 | `reply_comment` | Append a reply to an existing thread. |
-| `resolve_comment` | Remove a thread, keeping its anchor text (the human normally does this). |
+| `resolve_comment` | Remove a thread from the file, keeping its anchor text; it is logged to the resolved history (the human normally does this). |
 | `get_pending_changes` | List changes not yet accepted by the human, with authors and rationales. |
 | `check_render` | Render the document with Quarto and report errors and warnings. |
 | `list_references` | List bibliography entries (keys, authors, years, titles). |

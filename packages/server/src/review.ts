@@ -2,18 +2,19 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
   acceptChange,
+  acceptChanges,
   computeChanges,
   diffTokens,
   foldEdit,
   hashText,
   parseComments,
-  rejectChange,
   stripCommentsWithMap,
   tokenize,
   type CommentThread,
   type AuthorRange,
   type Change,
   type ChangeActionRequest,
+  type ChangeGroupRequest,
   type ChangeSet,
   type ChangesResponse,
   type DocPayload,
@@ -27,7 +28,7 @@ import {
   OUTSIDE_EDIT_AUTHOR,
 } from '@qwrite/core';
 import { handleOf, type DocService, type WriteSource } from './doc.js';
-import { OUTSIDE_IDENTITY, aiIdentity, type Identity } from './git.js';
+import { OUTSIDE_IDENTITY, aiIdentity, type Identity, type VersionChain } from './git.js';
 import { AttributionStore, SettingsService, cleanAuthorName } from './settings.js';
 import { HttpError, Mutex } from './util.js';
 
@@ -235,10 +236,43 @@ export class ReviewService {
     return this.doc.locked(() => this.computeHeld());
   }
 
+  /**
+   * Cache of the last computation. Computing reads the whole version chain from git and diffs it,
+   * which takes a noticeable fraction of a second on a long document with many versions; one accept
+   * computes several times (before, after, and the client's refetch). Everything the result depends on
+   * is in the key: the text, the baseline and tip commits (and their refs), the attribution overrides,
+   * the settings and the human identity.
+   */
+  private cache: { key: string; text: string; c: Computed } | null = null;
+  /** A version chain known in advance for a state key (after moving the baseline without reading git). */
+  private seeded: { key: string; chain: VersionChain } | null = null;
+
+  private async stateKey(baseSha?: string | null): Promise<string> {
+    const git = this.doc.git;
+    const [base, tip, attribution, settings] = await Promise.all([
+      baseSha === undefined ? git.refSha(git.baselineRef) : Promise.resolve(baseSha),
+      git.tipSha(),
+      this.attribution.get(),
+      this.settings.get(),
+    ]);
+    return JSON.stringify([git.mode, git.baselineRef, git.workRef, base, tip, git.human, attribution, settings]);
+  }
+
   /** Same, for a caller that holds the document lock. */
   private async computeHeld(): Promise<Computed> {
     const text = this.doc.text;
-    const chain = await this.doc.git.versionChain(text, await this.attribution.get());
+    const key = await this.stateKey();
+    if (this.cache && this.cache.key === key && this.cache.text === text) return this.cache.c;
+    const seeded = this.seeded?.key === key ? this.seeded.chain : null;
+    this.seeded = null;
+    const chain = seeded && seeded.versions[seeded.versions.length - 1].text === text ? seeded : await this.doc.git.versionChain(text, await this.attribution.get());
+    const c = await this.fromChain(chain, text);
+    // versionChain may itself write a baseline (none yet): key the result on the state after it.
+    this.cache = { key: await this.stateKey(), text, c };
+    return c;
+  }
+
+  private async fromChain(chain: VersionChain, text: string): Promise<Computed> {
     const { trackHuman } = await this.settings.get();
     // Comments are not edits: every version is compared with its comment markup removed.
     const r = computeChanges(
@@ -335,7 +369,7 @@ export class ReviewService {
       expected = expected.slice(0, ic.curStart) + ic.deleted + expected.slice(ic.curEnd);
     }
     const all = idx.length === c.set.changes.length;
-    if (stripCommentsWithMap(real).text !== expected) return all ? c.inner.baseText : rejectChange(c.inner, c.inner.changes[idx[0]].id);
+    if (stripCommentsWithMap(real).text !== expected) return all ? c.inner.baseText : expected;
     if (all && parseComments(real).length === 0) return c.inner.baseText;
     return real;
   }
@@ -454,9 +488,16 @@ export class ReviewService {
 
   private async setBaseline(c: Computed, text: string): Promise<void> {
     const git = this.doc.git;
-    await git.exclusive(async () => {
-      await git.writeBaseline(text, c.fellBack ? await git.tipSha() : c.baselineHead);
-    });
+    const sha = await git.exclusive(async () => git.writeBaseline(text, c.fellBack ? await git.tipSha() : c.baselineHead));
+    // The commits after the baseline are unchanged (same Qwrite-Head), so the new chain is the old one
+    // with the new baseline text: no need to read it back from git.
+    if (!c.fellBack && typeof sha === 'string') {
+      const v0 = { ...c.versions[0], text: stripCommentsWithMap(text).text, sha };
+      this.seeded = {
+        key: await this.stateKey(sha),
+        chain: { versions: [v0, ...c.versions.slice(1)], baseline: { sha, head: c.baselineHead, text: v0.text }, fellBack: false },
+      };
+    }
   }
 
   accept(id: string, req?: ChangeActionRequest): Promise<ChangesResponse> {
@@ -475,6 +516,56 @@ export class ReviewService {
         await this.tidyHeld();
         this.doc.emit({ type: 'changes-updated' });
         return this.toResponse(await this.computeHeld());
+      }),
+    );
+  }
+
+  /**
+   * The current changes a group request means (e.g. the changes inside the user's selection), each
+   * resolved like a single accept / reject. A change that only partly survives (it grew since) is a
+   * 409: act on it alone.
+   */
+  private targets(c: Computed, req: ChangeGroupRequest | undefined, mode: 'accept' | 'reject'): number[] {
+    const list = Array.isArray(req?.changes) ? req.changes : [];
+    if (!list.length) throw new HttpError(400, '`changes` must be a non-empty array');
+    const idx = new Set<number>();
+    for (const ch of list) {
+      if (!ch || typeof ch.id !== 'string') throw new HttpError(400, 'each change needs an `id`');
+      const t = this.target(c, ch.id, { change: ch, baseline: req?.baseline }, mode);
+      if (!t.whole) throw new HttpError(409, 'a selected change was edited since; accept or reject it on its own');
+      idx.add(t.index);
+    }
+    return [...idx].sort((a, b) => a - b);
+  }
+
+  acceptMany(req?: ChangeGroupRequest): Promise<ChangesResponse> {
+    return this.lock.run(() =>
+      this.doc.locked(async () => {
+        const c = await this.computeHeld();
+        const idx = this.targets(c, req, 'accept');
+        await this.setBaseline(c, acceptChanges(c.inner, idx.map((i) => c.inner.changes[i].id)));
+        await this.log('accept', idx.map((i) => c.set.changes[i]));
+        await this.tidyHeld();
+        this.doc.emit({ type: 'changes-updated' });
+        return this.toResponse(await this.computeHeld());
+      }),
+    );
+  }
+
+  rejectMany(req?: ChangeGroupRequest): Promise<{ doc: DocPayload; changes: ChangesResponse }> {
+    return this.lock.run(() =>
+      this.doc.locked(async () => {
+        const c = await this.computeHeld();
+        const idx = this.targets(c, req, 'reject');
+        const logged = idx.map((i) => c.set.changes[i]);
+        const res = await this.doc.writeHeld(this.rejectIdx(c, idx), {
+          actor: this.doc.humanActor(),
+          message: logged.length === 1 ? `Reject: ${summarize(logged[0])}` : `Reject ${logged.length} selected changes`,
+          source: 'review',
+        });
+        await this.log('reject', logged);
+        await this.tidyHeld();
+        return { doc: res.doc, changes: this.toResponse(await this.computeHeld()) };
       }),
     );
   }

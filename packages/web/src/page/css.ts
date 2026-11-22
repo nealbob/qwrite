@@ -46,5 +46,20 @@ export function styleToVars(s: PageStyle, paged: boolean): Record<string, string
     '--pv-pgbreaks': paged && s.paged && s.columns === 1 ? '1' : '0',
   };
   s.headings.scale.forEach((x, i) => (v[`--pv-h${i + 1}`] = `${+x.toFixed(3)}em`));
+  if (s.table) {
+    const pt = (n: number) => `${+n.toFixed(2)}pt`;
+    if (s.table.fontPt) v['--pv-table-fs'] = pt(s.table.fontPt);
+    if (s.table.lineHeight) v['--pv-table-lh'] = String(+s.table.lineHeight.toFixed(3));
+    if (s.table.padTopPt != null) v['--pv-table-pt'] = pt(s.table.padTopPt);
+    if (s.table.padBottomPt != null) v['--pv-table-pb'] = pt(s.table.padBottomPt);
+  }
+  if (s.title) {
+    v['--pv-title-fs'] = `${+s.title.sizePt.toFixed(2)}pt`;
+    v['--pv-title-weight'] = String(s.title.weight);
+    v['--pv-title-font'] = s.title.font;
+    v['--pv-title-color'] = s.title.color ?? 'inherit';
+    v['--pv-title-align'] = s.title.align;
+    v['--pv-title-mb'] = `${+s.title.spaceAfterPt.toFixed(2)}pt`;
+  }
   return v;
 }

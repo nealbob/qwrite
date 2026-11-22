@@ -9,6 +9,8 @@ import { sheetGeometry, styleToVars } from '../page/css';
 import { getPagePrefs, setPagePrefs, usePagePrefs, ZOOMS, type Zoom } from '../page/prefs';
 import { pageAt, pageConfig, pageLayout } from '../page/plugin';
 import { installLinkClicks } from './links';
+import { api } from '../api';
+import type { ReferenceDocStyle } from '@qwrite/core/types';
 import '../page/page.css';
 
 export function metaString(v: unknown): string {
@@ -233,13 +235,53 @@ function Toc({ editor, depth, title, numbered, withPages }: { editor: Editor | n
   );
 }
 
+/** The `reference-doc:` values in the front matter, as a change key ('' when none is set). */
+function referenceDocKey(meta: Record<string, unknown> | undefined): string {
+  const f = meta?.format;
+  const fromFormat = f && typeof f === 'object' && !Array.isArray(f) ? (f as Record<string, any>).docx?.['reference-doc'] : Array.isArray(f) ? f.find((e) => e && typeof e === 'object' && 'docx' in e)?.docx?.['reference-doc'] : undefined;
+  const v = fromFormat ?? meta?.['reference-doc'];
+  return typeof v === 'string' ? v : '';
+}
+
+/**
+ * The Word reference document's page and styles, for the Word preview. Read again when the front
+ * matter names another file and when the window regains focus (the file may have been edited in Word).
+ */
+function useReferenceDoc(path: string, key: string, enabled: boolean): ReferenceDocStyle | null {
+  const [style, setStyle] = useState<ReferenceDocStyle | null>(null);
+  useEffect(() => {
+    if (!enabled || !key) {
+      setStyle(null);
+      return;
+    }
+    let live = true;
+    const load = () =>
+      api.referenceDoc().then(
+        (r) => {
+          if (!live) return;
+          if (r.error) console.warn(`qwrite: ${r.error}`);
+          setStyle(r.style);
+        },
+        () => live && setStyle(null),
+      );
+    void load();
+    window.addEventListener('focus', load);
+    return () => {
+      live = false;
+      window.removeEventListener('focus', load);
+    };
+  }, [path, key, enabled]);
+  return style;
+}
+
 /** The sheet: physical page size, margins and typography from the document's front matter. */
 export function PageSheet({ editor, visible }: { editor: Editor | null; visible: boolean }) {
   const path = useAppState((s) => s.payload?.path ?? '');
   const meta = useAppState((s) => s.payload?.meta) as Record<string, unknown> | undefined;
   const prefs = usePagePrefs(path);
   const target: PreviewTarget = prefs.target === 'auto' ? defaultTarget(meta) : prefs.target;
-  const style = useMemo(() => derivePageStyle(meta, target), [meta, target]);
+  const refDoc = useReferenceDoc(path, referenceDocKey(meta), target === 'docx');
+  const style = useMemo(() => derivePageStyle(meta, target, refDoc), [meta, target, refDoc]);
   const geo = sheetGeometry(style);
   const paging = style.paged && prefs.pageBreaks && style.columns === 1;
   const secDepth = style.sectionNumbers.enabled ? style.sectionNumbers.depth : 0;
@@ -269,10 +311,10 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
 
   const zoom = prefs.zoom === 'fit' ? fit : prefs.zoom;
   const vars = styleToVars(style, prefs.pageBreaks) as CSSProperties;
-  const cls = ['qw-page', 'qw-pv', `qw-pv-${style.engine}`, paging ? 'is-paged' : 'is-continuous', style.columns > 1 ? 'is-columns' : '', prefs.htmlComments ? 'qw-show-comments' : ''].join(' ');
+  const cls = ['qw-page', 'qw-pv', `qw-pv-${style.engine}`, paging ? 'is-paged' : 'is-continuous', style.columns > 1 ? 'is-columns' : '', prefs.htmlComments ? 'qw-show-comments' : '', prefs.hyphenate ? 'qw-hyphenate' : ''].join(' ');
   return (
     <div ref={wrapRef} className="qw-zoom" style={{ zoom, display: visible ? undefined : 'none' }}>
-      <article className={cls} style={vars} lang={style.lang}>
+      <article className={cls} style={vars} lang={meta?.lang || prefs.hyphenate ? style.lang : undefined}>
         {meta && <TitleBlock meta={meta} showRest={prefs.titleBlock} />}
         {style.toc.enabled && <Toc editor={editor} depth={style.toc.depth} title={style.toc.title} numbered={style.sectionNumbers.enabled} withPages={paging} />}
         <EditorContent editor={editor} />
@@ -299,7 +341,7 @@ export function PageStatus({ editor }: { editor: Editor | null }) {
       clearTimeout(t);
       t = setTimeout(() => {
         const { $from } = editor.state.selection;
-        setPage(pageAt(pageLayout.get(), $from.depth >= 1 ? $from.before(1) : 0));
+        setPage(pageAt(pageLayout.get(), $from.pos));
       }, 120);
     };
     run();
@@ -356,6 +398,9 @@ export function PageMenuItems() {
       </button>
       <button role="menuitemcheckbox" aria-checked={prefs.titleBlock} onMouseDown={keep} onClick={() => set({ titleBlock: !prefs.titleBlock })}>
         <span className="qw-menu-check">{prefs.titleBlock ? '✓' : ''}</span>Show authors and date (as printed)
+      </button>
+      <button role="menuitemcheckbox" aria-checked={prefs.hyphenate} title="Split long words across lines with a hyphen" onMouseDown={keep} onClick={() => set({ hyphenate: !prefs.hyphenate })}>
+        <span className="qw-menu-check">{prefs.hyphenate ? '✓' : ''}</span>Hyphenate words
       </button>
       <button role="menuitemcheckbox" aria-checked={prefs.htmlComments} onMouseDown={keep} onClick={() => set({ htmlComments: !prefs.htmlComments })}>
         <span className="qw-menu-check">{prefs.htmlComments ? '✓' : ''}</span>Show HTML comments

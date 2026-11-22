@@ -22,7 +22,8 @@ import { CalloutView, DivView, LockedView, RefsView, TableView } from './nodevie
 import { isHtmlComment, HtmlCommentSkip } from './htmlComment';
 import { stringify } from '../pandoc/text';
 import { reviewPlugin } from '../review/plugin';
-import { pagePlugin } from '../page/plugin';
+import { commentClipboardPlugin } from '../review/clipboard';
+import { pagePlugin, isPageBreakBlock } from '../page/plugin';
 import { TableCaptionView } from '../table/TableUI';
 import { TableBehaviour } from '../table/plugin';
 
@@ -84,6 +85,33 @@ const DOM_VIEWS: Record<string, (node: PMNode) => HTMLElement> = {
     return img;
   },
 };
+
+/** Backspace/Delete: drop an explicit page break that is selected, or adjacent to an empty/edge caret. */
+function removePageBreakNear(editor: any, dir: -1 | 1): boolean {
+  const { state, view } = editor;
+  const sel = state.selection;
+  const drop = (pos: number, node: any) => {
+    let tr = state.tr;
+    if (state.doc.childCount === 1) tr = tr.replaceWith(pos, pos + node.nodeSize, state.schema.nodes.paragraph.create());
+    else tr = tr.delete(pos, pos + node.nodeSize);
+    view.dispatch(tr.scrollIntoView());
+    return true;
+  };
+  // Selected chip, or caret inside the break paragraph itself.
+  const insideNode = sel.$from.depth >= 1 ? sel.$from.node(1) : null;
+  if (insideNode && isPageBreakBlock(insideNode) && sel.$from.depth === 1) return drop(sel.$from.before(1), insideNode);
+  if (!sel.empty || sel.$from.depth !== 1 || sel.$from.parent.type.name !== 'paragraph') return false;
+  const $p = sel.$from;
+  if (dir < 0 && $p.parentOffset === 0 && $p.index(0) > 0) {
+    const prev = state.doc.child($p.index(0) - 1);
+    if (isPageBreakBlock(prev)) return drop($p.before(1) - prev.nodeSize, prev);
+  }
+  if (dir > 0 && $p.parentOffset === $p.parent.content.size && $p.index(0) < state.doc.childCount - 1) {
+    const next = state.doc.child($p.index(0) + 1);
+    if (isPageBreakBlock(next)) return drop($p.after(1), next);
+  }
+  return false;
+}
 
 export function editorExtensions(c: DocController): AnyExtension[] {
   const exts: AnyExtension[] = schemaExtensions.map((ext) => {
@@ -153,6 +181,7 @@ export function editorExtensions(c: DocController): AnyExtension[] {
           },
         }),
         labelPlugin(c),
+        commentClipboardPlugin(c),
         reviewPlugin(c),
         pagePlugin(c),
       ];
@@ -166,6 +195,8 @@ export function editorExtensions(c: DocController): AnyExtension[] {
     priority: 1000,
     addKeyboardShortcuts() {
       return {
+        Backspace: () => removePageBreakNear(this.editor, -1),
+        Delete: () => removePageBreakNear(this.editor, 1),
         'Mod-Enter': () => {
           const parent = this.editor.state.selection.$from.parent;
           if (parent.type.spec.code || parent.type.name === 'lineBlock') return false;

@@ -24,9 +24,11 @@ const searchTheme = EditorView.baseTheme({
 });
 
 /** Source mode: the whole .qmd in CodeMirror 6. */
-export function SourceEditor() {
+export function SourceEditor({ active = true }: { active?: boolean }) {
   const c = useController();
   const host = useRef<HTMLDivElement>(null);
+  /** Hooks into the view for the activation effect below (the view itself lives as long as the component). */
+  const life = useRef<{ activate: () => void; deactivate: () => void } | null>(null);
 
   useEffect(() => {
     if (!host.current) return;
@@ -41,7 +43,6 @@ export function SourceEditor() {
       const p = sourcePrefs.get();
       return { scheme: schemeById(p.scheme).extension, numbers: p.lineNumbers ? lineNumbers() : [], wrap: p.wrap ? EditorView.lineWrapping : [], vim: p.vim ? vim() : [] };
     };
-    const first = prefsExt();
     const run = (view: EditorView, cmd: SourceCommand) => {
       const spec = cmd(view.state);
       if (spec) view.dispatch(spec);
@@ -53,11 +54,11 @@ export function SourceEditor() {
       const cur = sourceFmt.get();
       if (cur.level !== next.level || cur.style !== next.style || cur.canUndo !== next.canUndo || cur.canRedo !== next.canRedo) sourceFmt.set(next);
     };
-    const view = new EditorView({
-      parent: host.current,
-      state: EditorState.create({
-        doc: c.sourceText,
-        selection: { anchor: Math.min(c.sourceCursor, c.sourceText.length) },
+    const makeState = (doc: string, anchor: number) => {
+      const first = prefsExt();
+      return EditorState.create({
+        doc,
+        selection: { anchor: Math.min(anchor, doc.length) },
         extensions: [
           vimC.of(first.vim), // before the other keymaps
           numbers.of(first.numbers),
@@ -88,16 +89,14 @@ export function SourceEditor() {
             if (u.docChanged || u.selectionSet) publish(u.state);
           }),
         ],
-      }),
-    });
-    publish(view.state);
+      });
+    };
+    const view = new EditorView({ parent: host.current, state: makeState(c.sourceText, c.sourceCursor) });
     const offPrefs = sourcePrefs.subscribe(() => {
       const p = prefsExt();
       view.dispatch({ effects: [scheme.reconfigure(p.scheme), numbers.reconfigure(p.numbers), wrap.reconfigure(p.wrap), vimC.reconfigure(p.vim)] });
     });
-    view.dispatch({ effects: EditorView.scrollIntoView(Math.min(c.sourceCursor, c.sourceText.length), { y: 'start', yMargin: 80 }) });
-    view.focus();
-    c.sourceView = {
+    const handle: NonNullable<typeof c.sourceView> = {
       getCursor: () => view.state.selection.main.head,
       setText: (text, keepCursor) => {
         const head = view.state.selection.main.head;
@@ -119,13 +118,40 @@ export function SourceEditor() {
       },
       selectionText: () => view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to),
     };
+    life.current = {
+      // Shown (again): the view is kept while Visual mode is up, so catch it up with the controller's
+      // text (a no-op when nothing changed) and put the cursor where the visual selection was.
+      activate: () => {
+        const text = c.sourceText;
+        const cur = view.state.doc;
+        const same = cur.length === text.length && cur.toString() === text;
+        const anchor = Math.min(c.sourceCursor, text.length);
+        // New text: start a fresh state (so Undo cannot reach back into edits of the old text).
+        if (!same) view.setState(makeState(text, anchor));
+        view.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'start', yMargin: 80 }) });
+        publish(view.state);
+        c.sourceView = handle;
+        view.focus();
+      },
+      deactivate: () => {
+        c.sourceView = null;
+        sourceFmt.set(NO_SOURCE_FMT);
+      },
+    };
     return () => {
       offPrefs();
+      life.current = null;
       c.sourceView = null;
       sourceFmt.set(NO_SOURCE_FMT);
       view.destroy();
     };
   }, [c]);
+
+  useEffect(() => {
+    if (!active) return;
+    life.current?.activate();
+    return () => life.current?.deactivate();
+  }, [active, c]);
 
   return <div className={`qw-source`} ref={host} />;
 }

@@ -9,13 +9,18 @@ import type { ExportRequest, SaveBlocksRequest, SaveTextRequest, SelectionInfo, 
 import { BibService } from './bib.js';
 import { DocService } from './doc.js';
 import { ExportService } from './export.js';
+import { referenceDocFor } from './refdoc.js';
 import { McpClients, clientDisplayName, createMcpServer, requestAuthor, type AppContext, type McpClientInfo } from './mcp.js';
 import { ReviewService } from './review.js';
 import { RepoService, cloneRepo } from './repo.js';
 import { checkCreatable, checkOpenable, listDir, newDocText, RecentStore, revealInFolder } from './fs.js';
 import { HttpError, lazy } from './util.js';
+import { buildStamp } from './launch.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+/** The code this process started with (a later launch compares it with the code on disk). */
+const BUILD = buildStamp();
+
 export const DEFAULT_WEB_DIST = path.resolve(here, '..', '..', 'web', 'dist');
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
@@ -176,6 +181,8 @@ export async function createQwriteApp(
   app.get('/api/changes', wrap(() => review.changes()));
   app.post('/api/changes/accept-all', wrap(() => review.acceptAll()));
   app.post('/api/changes/reject-all', wrap(() => review.rejectAll()));
+  app.post('/api/changes/accept-selected', wrap((req) => review.acceptMany(req.body)));
+  app.post('/api/changes/reject-selected', wrap((req) => review.rejectMany(req.body)));
   app.post('/api/changes/:id/accept', wrap((req) => review.accept(req.params.id, req.body)));
   app.post('/api/changes/:id/reject', wrap((req) => review.reject(req.params.id, req.body)));
   // re-attribution ("Change author…", "who made this outside edit?"): overrides, git history untouched
@@ -214,6 +221,7 @@ export async function createQwriteApp(
       return doc.replyComment(req.params.id, req.body.body, doc.humanActor());
     }),
   );
+  app.get('/api/comments/resolved', wrap(() => doc.resolvedComments()));
   app.post('/api/comments/:id/resolve', wrap((req) => doc.resolveComment(req.params.id, doc.humanActor())));
 
   // ------------------------------------------------------------------ pandoc snippets
@@ -263,6 +271,7 @@ export async function createQwriteApp(
 
   // ------------------------------------------------------------------ export, selection
   app.post('/api/export', wrap((req) => exporter.export(req.body as ExportRequest)));
+  app.get('/api/reference-doc', wrap(async () => referenceDocFor(await doc.getMeta(), doc.dir)));
   app.post(
     '/api/selection',
     wrap((req) => {
@@ -275,7 +284,7 @@ export async function createQwriteApp(
 
   // ------------------------------------------------------------------ app lifecycle
   // `qwrite` asks this before starting: a running app is reused instead of starting a second one.
-  app.get('/api/health', (_req, res) => void res.json({ app: 'qwrite', pid: process.pid, document: cur?.doc.docPath ?? null, viewers: clients.size }));
+  app.get('/api/health', (_req, res) => void res.json({ app: 'qwrite', pid: process.pid, document: cur?.doc.docPath ?? null, viewers: clients.size, build: BUILD }));
   app.post('/api/quit', (_req, res) => {
     if (!qw.onQuit) return void res.status(501).json({ error: 'This qwrite cannot be stopped from here' });
     res.json({ ok: true });
@@ -283,7 +292,7 @@ export async function createQwriteApp(
   });
 
   // ------------------------------------------------------------------ file dialog / switching documents
-  app.get('/api/fs/list', wrap((req) => listDir(req.query.dir, cur?.doc.dir)));
+  app.get('/api/fs/list', wrap((req) => listDir(req.query.dir, cur?.doc.dir, req.query.filter)));
   app.get('/api/fs/recent', wrap(async () => ({ current: cur?.doc.docPath ?? null, recent: await recent.list() })));
   app.post(
     '/api/fs/open',

@@ -32,6 +32,31 @@ export function requestRecompute(view: EditorView) {
   view.dispatch(view.state.tr.setMeta(reviewKey, { recompute: true }).setMeta('addToHistory', false));
 }
 
+/**
+ * Ids of the changes drawn inside [from, to]: insertions/modified nodes that overlap it, and
+ * deletion / formatting markers that sit within it (edges included). Flags and cell tints don't count.
+ */
+export function changesInRange(state: EditorState, from: number, to: number): string[] {
+  const st = reviewKey.getState(state);
+  if (!st || from >= to) return [];
+  const ids = new Set<string>();
+  for (const d of st.deco.find(from, to, (spec) => typeof spec.change === 'string')) {
+    const inside = d.from === d.to ? d.from >= from && d.from <= to : d.from < to && d.to > from;
+    if (inside) ids.add((d.spec as { change: string }).change);
+  }
+  return [...ids];
+}
+
+/**
+ * Ids of the changes inside the selection. A cell selection (dragging across table cells) is one
+ * range per cell, and `selection.from/to` only covers the first of them, so every range is checked.
+ */
+export function changesInSelection(state: EditorState): string[] {
+  const ids: string[] = [];
+  for (const r of state.selection.ranges) for (const id of changesInRange(state, r.$from.pos, r.$to.pos)) if (!ids.includes(id)) ids.push(id);
+  return ids;
+}
+
 const LONG = 240;
 
 function initial(name: string): string {
@@ -121,26 +146,27 @@ function changeDecorations(doc: PMNode, specs: DecoSpec[], byId: Map<string, Cha
     if (s.t === 'inline' || s.t === 'node') tintCell(s.from, au, s.change);
     else tintCell(s.pos, au, s.change);
     if (s.t === 'inline') {
-      out.push(Decoration.inline(s.from, s.to, { class: `qw-ins ${au}`, 'data-change': s.change }));
+      out.push(Decoration.inline(s.from, s.to, { class: `qw-ins ${au}`, 'data-change': s.change }, { change: s.change }));
       flagAt(s.from, au, s.change);
     } else if (s.t === 'node') {
       const cls = s.cls === 'block-ins' ? 'qw-block-ins' : 'qw-modified';
       const node = doc.nodeAt(s.from);
       if (!node || s.from + node.nodeSize !== s.to) continue;
-      out.push(Decoration.node(s.from, s.to, { class: `${cls} ${au}`, 'data-change': s.change, 'data-initial': initial(author), title: s.cls === 'modified' ? `Changed by ${author}` : `Inserted by ${author}` }));
+      out.push(Decoration.node(s.from, s.to, { class: `${cls} ${au}`, 'data-change': s.change, 'data-initial': initial(author), title: s.cls === 'modified' ? `Changed by ${author}` : `Inserted by ${author}` }, { change: s.change }));
       if (node.isInline) flagAt(s.from, au, s.change);
     } else if (s.t === 'widget') {
       out.push(
         Decoration.widget(s.pos, () => widgetDom(s.text, s.block, au, s.kind, c, s.change), {
           side: s.side,
           key: `del-${s.change}-${s.block}-${au}`,
+          change: s.change,
           ignoreSelection: true,
           marks: [],
         }),
       );
       if (!s.block) flagAt(s.pos, au, s.change);
     } else {
-      out.push(Decoration.widget(s.pos, () => markerDom(au, s.change), { side: -1, key: `mk-${s.change}-${au}`, ignoreSelection: true, marks: [] }));
+      out.push(Decoration.widget(s.pos, () => markerDom(au, s.change), { side: -1, key: `mk-${s.change}-${au}`, change: s.change, ignoreSelection: true, marks: [] }));
       flagAt(s.pos, au, s.change);
     }
   }
@@ -206,8 +232,17 @@ export function reviewPlugin(c: DocController): Plugin<ReviewPluginState> {
           c.review.recompute();
         }
       };
+      // The changes inside the selection, for "Accept / Reject selected".
+      const select = () => c.review.setSelected(changesInSelection(view.state));
       check();
-      return { update: check };
+      select();
+      return {
+        update: () => {
+          check();
+          select();
+        },
+        destroy: () => c.review.setSelected([]),
+      };
     },
     props: {
       decorations: (state) => reviewKey.getState(state)?.deco,

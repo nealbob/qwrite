@@ -5,7 +5,8 @@
  * UI components talk to it through `useController()`.
  */
 import type { Editor } from '@tiptap/core';
-import { EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state';
+import type { Node as PMNode } from '@tiptap/pm/model';
+import { EditorState, NodeSelection, TextSelection, type Selection } from '@tiptap/pm/state';
 import { Mapping } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
 import type { CommentThread, DocPayload, PandocBlock, SaveResponse, ServerEvent } from '@qwrite/core/types';
@@ -82,8 +83,18 @@ export class DocController {
   async init(): Promise<void> {
     this.disposeWs = connectEvents(
       (e) => void this.onServerEvent(e),
-      (open) => this.store.set({ connected: open }),
+      (open) => {
+        this.store.set({ connected: open });
+        // Events sent while the socket was down are lost: catch up on (re)connect.
+        if (open && this.everConnected) void this.resync();
+        if (open) this.everConnected = true;
+      },
     );
+    this.wakeHandler = () => {
+      if (document.visibilityState !== 'hidden') void this.resync();
+    };
+    document.addEventListener('visibilitychange', this.wakeHandler);
+    window.addEventListener('focus', this.wakeHandler);
     try {
       const payload = await api.getDoc();
       this.store.set({ payload, threads: payload.threads, loadError: null });
@@ -140,7 +151,28 @@ export class DocController {
     this.eventListeners.forEach((l) => l({ type: 'changes-updated' }));
   }
 
+  private everConnected = false;
+  private wakeHandler: (() => void) | null = null;
+
+  /** Safety net for missed events: if the server's document is newer than ours, load it (unsaved edits are saved/merged, never dropped). */
+  async resync(): Promise<void> {
+    if (!this.store.get().payload) return;
+    await this.chain;
+    try {
+      const doc = await api.getDoc();
+      const cur = this.store.get().payload;
+      if (!cur || doc.version === cur.version) return;
+      await this.reloadFromServer();
+    } catch {
+      /* offline or no document: the next event or wake-up retries */
+    }
+  }
+
   dispose(): void {
+    if (this.wakeHandler) {
+      document.removeEventListener('visibilitychange', this.wakeHandler);
+      window.removeEventListener('focus', this.wakeHandler);
+    }
     this.disposeWs?.();
     clearTimeout(this.saveTimer);
   }
@@ -168,25 +200,30 @@ export class DocController {
     if (p) this.loadIntoEditor(p);
   }
 
+  /** Selection at the start of the first top-level node that came from block `id`. */
+  private selectionForBlock(doc: PMNode, id: string): Selection | undefined {
+    let pos = -1;
+    doc.forEach((n, off) => {
+      if (pos < 0 && n.attrs.origin === id) pos = off;
+    });
+    if (pos < 0) return undefined;
+    const node = doc.nodeAt(pos)!;
+    return node.isTextblock ? TextSelection.create(doc, pos + 1) : node.isAtom ? NodeSelection.create(doc, pos) : TextSelection.near(doc.resolve(pos + 1));
+  }
+
+  /** The payload version the editor's document was last loaded from or reconciled with. */
+  private editorVersion: string | null = null;
+
   /** Replace the editor content with a payload, resetting undo history. */
   loadIntoEditor(payload: DocPayload, focusBlock?: string): void {
     const editor = this.editor;
     if (!editor) return;
     const doc = toPM(payload.blocks, editor.schema);
-    let selection;
-    if (focusBlock) {
-      let pos = -1;
-      doc.forEach((n, off) => {
-        if (pos < 0 && n.attrs.origin === focusBlock) pos = off;
-      });
-      if (pos >= 0) {
-        const node = doc.nodeAt(pos)!;
-        selection = node.isTextblock ? TextSelection.create(doc, pos + 1) : node.isAtom ? NodeSelection.create(doc, pos) : TextSelection.near(doc.resolve(pos + 1));
-      }
-    }
+    const selection = focusBlock ? this.selectionForBlock(doc, focusBlock) : undefined;
     const state = EditorState.create({ doc, plugins: editor.state.plugins, selection });
     editor.view.updateState(state);
     this.bk = buildBookkeeping(editor.state.doc, payload.blocks);
+    this.editorVersion = payload.version;
     this.dirty = false;
     this.store.set({ payload, threads: payload.threads });
     // The new EditorState starts without review decorations, and the payload may be the very object
@@ -312,6 +349,7 @@ export class DocController {
       editor.view.dispatch(tr);
     }
     this.bk = r.bk;
+    this.editorVersion = payload.version;
     this.store.set({ payload, threads: payload.threads });
     this.scheduleDerived(0);
   }
@@ -453,7 +491,15 @@ export class DocController {
       this.store.set({ mode });
       if (payload) {
         const block = payload.blocks.find((b) => cursor >= b.start && cursor < b.end) ?? payload.blocks[payload.blocks.length - 1];
-        this.loadIntoEditor(payload, block?.id);
+        const editor = this.editor;
+        if (editor && this.editorVersion === payload.version && !this.dirty) {
+          // The source was not changed (or came back to the same text): the editor still shows exactly
+          // this document, so keep it (no re-conversion, DOM rebuild, repagination) and move the cursor.
+          const sel = block ? this.selectionForBlock(editor.state.doc, block.id) : undefined;
+          if (sel) editor.view.dispatch(editor.state.tr.setSelection(sel).setMeta('addToHistory', false).setMeta('preventUpdate', true));
+          this.review.recompute(); // plans are skipped while the editor is hidden
+          requestAnimationFrame(() => this.scrollToPos(editor.state.selection.from));
+        } else this.loadIntoEditor(payload, block?.id);
         this.editor?.commands.focus();
       }
     }

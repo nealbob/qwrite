@@ -189,6 +189,23 @@ describe('comments are not tracked changes', () => {
     expect(ch.baseText).toBe(stripComments(await read()));
   });
 
+  it('accepts and rejects a selected group of changes, leaving the rest pending', async () => {
+    const { svc, review, read, ai } = await setup();
+    await svc.addComment({ anchorText: 'lazy dog', body: 'keep me', actor: svc.humanActor() });
+    const before = await read();
+    await ai(before.replace('quick', 'slow').replace('jumps', 'leaps').replace('lazy', 'sleepy').replace('Second', 'Other'), 'many');
+    let ch = await review.changes();
+    const by = (w: string) => ch.changes.find((c) => c.inserted.includes(w))!;
+    ch = await review.acceptMany({ changes: [by('slow'), by('Other')], baseline: ch.baseline });
+    expect(ch.baseText).toBe(DOC.replace('quick', 'slow').replace('Second', 'Other'));
+    expect(ch.changes.map((c) => c.inserted.trim()).sort()).toEqual(['leaps', 'sleepy']);
+    const out = await review.rejectMany({ changes: ch.changes, baseline: ch.baseline });
+    expect(out.changes.changes).toEqual([]);
+    expect(stripComments(out.doc.text)).toBe(DOC.replace('quick', 'slow').replace('Second', 'Other'));
+    expect(parseComments(out.doc.text)).toHaveLength(1);
+    await expect(review.acceptMany({ changes: [] })).rejects.toThrow();
+  });
+
   it('copes with an old baseline that still contains comment markup', async () => {
     const withComment = DOC.replace('quick brown fox', '{==quick brown fox==}{>>@Tester #c1: old<<}');
     const { dir, svc, review, read, ai } = await setup(withComment);

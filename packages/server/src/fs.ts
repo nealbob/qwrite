@@ -14,6 +14,7 @@ import type { FsEntry, FsListResponse, FsPlace, RecentDoc } from '@qwrite/core/t
 import { HttpError } from './util.js';
 
 const DOC_EXT = /\.(qmd|md)$/i;
+const IMAGE_EXT = /\.(png|jpe?g|gif|svg|webp|pdf)$/i;
 const MAX_RECENT = 12;
 
 export const isDocPath = (p: string): boolean => DOC_EXT.test(p);
@@ -90,7 +91,8 @@ export async function places(currentDir?: string): Promise<FsPlace[]> {
 }
 
 /** List a directory: sub-folders plus .qmd/.md files. Empty `dir` lists the drives / root. */
-export async function listDir(dir: unknown, currentDir?: string): Promise<FsListResponse> {
+export async function listDir(dir: unknown, currentDir?: string, filter?: unknown): Promise<FsListResponse> {
+  const fileOk = filter === 'images' ? (n: string) => IMAGE_EXT.test(n) : isDocPath;
   const pl = await places(currentDir);
   if (dir === undefined || dir === null || dir === '') {
     return { dir: '', parent: null, entries: await roots(), places: pl };
@@ -122,7 +124,7 @@ export async function listDir(dir: unknown, currentDir?: string): Promise<FsList
       }
     }
     if (isDir) entries.push({ name: d.name, path: path.join(abs, d.name), kind: 'dir' });
-    else if (isFile && isDocPath(d.name)) entries.push({ name: d.name, path: path.join(abs, d.name), kind: 'file' });
+    else if (isFile && fileOk(d.name)) entries.push({ name: d.name, path: path.join(abs, d.name), kind: 'file' });
   }
   entries.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) : a.kind === 'dir' ? -1 : 1));
   const parent = path.dirname(abs);

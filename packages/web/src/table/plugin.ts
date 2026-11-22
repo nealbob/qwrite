@@ -6,7 +6,7 @@
  */
 import { Extension } from '@tiptap/core';
 import { Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model';
-import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
+import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import { CellSelection, TableMap, __pastedCells, __insertCells, __clipCells, addRowAfter, addColumnAfter, isInTable, selectedRect } from '@tiptap/pm/tables';
 import { columnSpecs, columnPx, layoutTable, type ColSpecCell } from './pandoc';
@@ -186,6 +186,8 @@ function noteDecorations(doc: PMNode): DecorationSet {
 class Handles {
   private col: HTMLElement;
   private row: HTMLElement;
+  /** Top-left corner: select the whole table (caption included). */
+  private corner: HTMLElement;
   private cellPos = -1;
   private hideTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -219,6 +221,18 @@ class Handles {
     };
     this.col = mk('col');
     this.row = mk('row');
+    this.corner = document.createElement('button');
+    this.corner.className = 'qw-tbl-handle qw-tbl-handle-corner';
+    this.corner.title = 'Select table';
+    this.corner.tabIndex = -1;
+    this.corner.contentEditable = 'false';
+    this.corner.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      this.selectTable();
+    });
+    this.corner.addEventListener('mouseenter', () => clearTimeout(this.hideTimer));
+    this.corner.addEventListener('mouseleave', () => this.hideSoon());
+    document.body.appendChild(this.corner);
     view.dom.addEventListener('mousemove', this.onMove);
     view.dom.addEventListener('mouseleave', this.onLeave);
     window.addEventListener('scroll', this.hide, true);
@@ -245,11 +259,12 @@ class Handles {
     const cr = cell.getBoundingClientRect();
     Object.assign(this.col.style, { display: 'flex', left: `${cr.left}px`, top: `${tr.top - 12}px`, width: `${cr.width}px` });
     Object.assign(this.row.style, { display: 'flex', left: `${tr.left - 12}px`, top: `${cr.top}px`, height: `${cr.height}px` });
+    Object.assign(this.corner.style, { display: 'block', left: `${tr.left - 14}px`, top: `${tr.top - 14}px` });
   };
 
   private onLeave = (e: MouseEvent) => {
     const to = e.relatedTarget as Node | null;
-    if (to && (this.col.contains(to) || this.row.contains(to))) return;
+    if (to && (this.col.contains(to) || this.row.contains(to) || this.corner.contains(to))) return;
     this.hideSoon();
   };
 
@@ -261,7 +276,19 @@ class Handles {
   hide = () => {
     this.col.style.display = 'none';
     this.row.style.display = 'none';
+    this.corner.style.display = 'none';
   };
+
+  private selectTable() {
+    if (this.cellPos < 0) return;
+    const $p = this.view.state.doc.resolve(this.cellPos);
+    for (let d = $p.depth; d > 0; d--) {
+      if ($p.node(d).type.name !== 'qwTable') continue;
+      this.view.dispatch(this.view.state.tr.setSelection(NodeSelection.create(this.view.state.doc, $p.before(d))));
+      break;
+    }
+    this.view.focus();
+  }
 
   private select(kind: 'col' | 'row') {
     if (this.cellPos < 0) return;
@@ -296,6 +323,7 @@ class Handles {
     window.removeEventListener('scroll', this.hide, true);
     this.col.remove();
     this.row.remove();
+    this.corner.remove();
   }
 }
 

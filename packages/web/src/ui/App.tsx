@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import type { DocController } from '../editor/controller';
 import { editorExtensions } from '../editor/extensions';
@@ -23,6 +23,9 @@ function Desk({ editor }: { editor: ReturnType<typeof useEditor> }) {
   const loadError = useAppState((s) => s.loadError);
   const loaded = useAppState((s) => !!s.payload);
   const noDocument = useAppState((s) => s.noDocument);
+  // Once opened, the source editor stays mounted (hidden) so switching back is quick.
+  const sourceOpened = useRef(false);
+  if (mode === 'source') sourceOpened.current = true;
   return (
     <main className="qw-desk">
       {loadError && (
@@ -33,9 +36,9 @@ function Desk({ editor }: { editor: ReturnType<typeof useEditor> }) {
       {!loaded && !loadError && !noDocument && <div className="qw-banner">Loading…</div>}
       {noDocument && <StartScreen />}
       <PageSheet editor={editor} visible={mode === 'visual' && loaded} />
-      {mode === 'source' && (
-        <div className="qw-page qw-page-source">
-          <SourceEditor />
+      {sourceOpened.current && (
+        <div className="qw-page qw-page-source" style={mode === 'source' ? undefined : { display: 'none' }}>
+          <SourceEditor active={mode === 'source'} />
         </div>
       )}
     </main>

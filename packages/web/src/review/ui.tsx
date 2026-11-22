@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/core';
 import { isSelf, type Change, type CommentThread } from '@qwrite/core/types';
 import { diffTokens, tokenize } from '@qwrite/core';
+import { api, type ResolvedComment } from '../api';
 import { useStore } from '../state/store';
 import { useAppState, useController } from '../ui/context';
 import type { SidePanelTab } from '../ui/SidePanel';
@@ -14,6 +15,7 @@ import { cleanMarkdown } from './plan';
 import { rationale, relTime, showMine, threadForAi, threadIsAi, waitingForAi, type ReviewState, type ReviewView } from './review';
 import { byFilter, countsByAuthor, type AuthorBook } from './authors';
 import { PageStatus } from '../ui/Page';
+import { EditorContextMenu } from './contextMenu';
 import './review.css';
 
 export function useReview<S>(select: (s: ReviewState) => S): S {
@@ -229,6 +231,7 @@ export function ChangesTab() {
   const filter = useReview((s) => s.filter);
   const confirm = useReview((s) => s.confirm);
   const busy = useReview((s) => s.busy);
+  const selected = useReview((s) => s.selected.length);
   const trackHuman = useReview((s) => s.trackHuman);
   const text = useAppState((s) => s.payload?.text ?? '');
   const book = useBook();
@@ -261,6 +264,19 @@ export function ChangesTab() {
           </button>
         </div>
       </div>
+      {selected > 0 && !confirm && (
+        <div className="qw-review-bar qw-sel-row">
+          <span className="qw-muted qw-small">{selected} in selection</span>
+          <span className="qw-row">
+            <button className="qw-btn qw-btn-sm qw-btn-accept" disabled={busy} onMouseDown={(e) => e.preventDefault()} onClick={() => void c.review.acceptSelected()} title="Accept the changes inside the selection in the page (Ctrl+Alt+Enter)">
+              ✓ Accept selected
+            </button>
+            <button className="qw-btn qw-btn-sm" disabled={busy} onMouseDown={(e) => e.preventDefault()} onClick={() => void c.review.rejectSelected()} title="Reject the changes inside the selection in the page (Ctrl+Alt+Backspace)">
+              ✕ Reject selected
+            </button>
+          </span>
+        </div>
+      )}
       {changes.length > 0 && (
         <div className="qw-review-bar">
           {confirm ? (
@@ -396,12 +412,30 @@ export function CommentsTab() {
   useReview((s) => s.pendingTick);
   useReview((s) => s.unread);
   const rows = c.review.orderedThreads();
+  const nThreads = useAppState((s) => Object.keys(s.threads).length);
+  const [showResolved, setShowResolved] = useState(false);
+  const [resolved, setResolved] = useState<ResolvedComment[]>([]);
+  // The resolved history lives on the server; reload it when shown and when a thread is added or resolved.
+  useEffect(() => {
+    if (!showResolved) return;
+    let live = true;
+    api
+      .resolvedComments()
+      .then((r) => live && setResolved(r.slice().reverse()))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [showResolved, nThreads]);
   return (
     <div className="qw-review-tab">
-      <div className="qw-review-bar">
-        <button className="qw-btn qw-btn-sm" onMouseDown={(e) => e.preventDefault()} onClick={() => c.review.openComposer()} title="Comment on the selection (Ctrl+Alt+M)">
+      <div className="qw-review-bar qw-sticky-bar">
+        <button className="qw-btn qw-btn-sm" onMouseDown={(e) => e.preventDefault()} onClick={() => c.review.openComposer()} title="Comment on the selection (Ctrl+Alt+M, or right-click)">
           + New comment
         </button>
+        <label className="qw-check" title="Resolved comments are removed from the document but kept in a history, which the AI can also read (list_comments, include_resolved)">
+          <input type="checkbox" checked={showResolved} onChange={(e) => setShowResolved(e.target.checked)} /> Show resolved
+        </label>
       </div>
       {!rows.length && <p className="qw-muted">No open comments. Select text and press Ctrl+Alt+M to add one.</p>}
       <ul className="qw-cards">
@@ -409,6 +443,27 @@ export function CommentsTab() {
           <ThreadCard key={r.thread.id} t={r.thread} pending={r.pending} />
         ))}
       </ul>
+      {showResolved && (
+        <>
+          <div className="qw-pop-title">Resolved{resolved.length ? ` (${resolved.length})` : ''}</div>
+          {!resolved.length && <p className="qw-muted qw-small">No resolved comments yet.</p>}
+          <ul className="qw-cards">
+            {resolved.map((r, i) => (
+              <li key={`${r.id}-${r.resolvedAt}-${i}`} className="qw-card qw-resolved-card">
+                <div className="qw-card-head">
+                  <span className="qw-anchor-snippet">{r.anchor ? `“${words(cleanMarkdown(r.anchor), 12, false)}”` : <em>Point comment</em>}</span>
+                </div>
+                {r.entries.map((e, j) => (
+                  <Entry key={j} e={e as CommentThread['entries'][number]} first={j === 0} />
+                ))}
+                <div className="qw-muted qw-small" title={r.resolvedAt}>
+                  Resolved by @{r.resolvedBy} {relTime(r.resolvedAt)}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   );
 }
@@ -513,7 +568,10 @@ function CommentComposer() {
         }}
       />
       <div className="qw-row">
-        <label className="qw-check">
+        <label
+          className="qw-check"
+          title="Address this comment to the AI. The AI's 'comments left for me' workflow (list_comments with to: ai) only picks up comments addressed to it; others are still visible to it but treated as notes for you or your co-authors."
+        >
           <input type="checkbox" checked={toAi} onChange={(e) => setToAi(e.target.checked)} /> Ask AI
         </label>
         <div className="qw-tb-spacer" />
@@ -528,10 +586,16 @@ function CommentComposer() {
   );
 }
 
-/** A small "Comment" button near a non-empty text selection. */
+/**
+ * Small buttons near a non-empty selection: "Comment", and when the selection holds tracked
+ * changes, "Accept N" / "Reject N" for just those.
+ */
 function SelectionCommentButton({ editor }: { editor: Editor | null }) {
   const c = useController();
   const composer = useReview((s) => !!s.composer);
+  const n = useReview((s) => s.selected.length);
+  const busy = useReview((s) => s.busy);
+  const [hasText, setHasText] = useState(false);
   const mode = useAppState((s) => s.mode);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   useEffect(() => {
@@ -540,9 +604,14 @@ function SelectionCommentButton({ editor }: { editor: Editor | null }) {
     const update = () => {
       clearTimeout(t);
       t = setTimeout(() => {
-        const { from, to, empty, $from } = editor.state.selection;
-        if (empty || !editor.view.hasFocus() || !$from.parent.isTextblock || !editor.state.doc.textBetween(from, to).trim()) return setPos(null);
-        const end = editor.view.coordsAtPos(to);
+        const sel = editor.state.selection;
+        const { from, to, empty, $from } = sel;
+        // Comments anchor to text in one paragraph; accept / reject also work on a cell or node selection.
+        const text = !empty && $from.parent.isTextblock && !!editor.state.doc.textBetween(from, to).trim();
+        const changes = c.review.store.get().selected.length > 0;
+        if (empty || !editor.view.hasFocus() || !(text || changes)) return setPos(null);
+        setHasText(text);
+        const end = editor.view.coordsAtPos(sel.ranges[sel.ranges.length - 1].$to.pos);
         const page = editor.view.dom.getBoundingClientRect();
         setPos({ left: page.right + 12, top: end.top - 4 });
       }, 120);
@@ -560,20 +629,33 @@ function SelectionCommentButton({ editor }: { editor: Editor | null }) {
       clearTimeout(t);
     };
   }, [editor]);
-  if (!pos || composer || mode !== 'visual') return null;
+  if (!pos || composer || mode !== 'visual' || (!hasText && !n)) return null;
+  const plural = n > 1 ? `${n} changes` : 'change';
   return (
-    <button
-      className="qw-sel-comment"
-      style={{ left: pos.left, top: pos.top }}
-      title="Comment (Ctrl+Alt+M)"
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={() => {
-        setPos(null);
-        c.review.openComposer();
-      }}
-    >
-      Comment
-    </button>
+    <div className="qw-sel-bar" style={{ left: pos.left, top: pos.top }} onMouseDown={(e) => e.preventDefault()}>
+      {hasText && (
+        <button
+          className="qw-sel-comment"
+          title="Comment (Ctrl+Alt+M)"
+          onClick={() => {
+            setPos(null);
+            c.review.openComposer();
+          }}
+        >
+          Comment
+        </button>
+      )}
+      {n > 0 && (
+        <>
+          <button className="qw-sel-comment qw-btn-accept" disabled={busy} title={`Accept the ${plural} in the selection (Ctrl+Alt+Enter)`} onClick={() => void c.review.acceptSelected()}>
+            ✓ Accept {n > 1 ? n : ''}
+          </button>
+          <button className="qw-sel-comment" disabled={busy} title={`Reject the ${plural} in the selection (Ctrl+Alt+Backspace)`} onClick={() => void c.review.rejectSelected()}>
+            ✕ Reject {n > 1 ? n : ''}
+          </button>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -662,6 +744,11 @@ export function ReviewOverlays({ editor }: { editor: Editor | null }) {
   const c = useController();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && (e.ctrlKey || e.metaKey) && (e.key === 'Enter' || e.key === 'Backspace') && c.review.store.get().selected.length) {
+        e.preventDefault();
+        void (e.key === 'Enter' ? c.review.acceptSelected() : c.review.rejectSelected());
+        return;
+      }
       if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === ']' || e.key === '[' || e.code === 'BracketRight' || e.code === 'BracketLeft')) {
         e.preventDefault();
         c.review.step(e.key === ']' || e.code === 'BracketRight' ? 1 : -1);
@@ -677,6 +764,7 @@ export function ReviewOverlays({ editor }: { editor: Editor | null }) {
       <ChangePopover />
       <CommentComposer />
       <SelectionCommentButton editor={editor} />
+      <EditorContextMenu editor={editor} />
     </>
   );
 }

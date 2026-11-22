@@ -28,6 +28,16 @@ import {
   type ServerEvent,
   type SourceBlock,
 } from '@qwrite/core';
+/** A resolved comment thread, as logged in `.qwrite/resolved-comments.jsonl`. */
+export interface ResolvedComment {
+  id: string;
+  anchor: string;
+  entries: CommentThread['entries'];
+  resolvedBy: string;
+  resolvedByKind: string;
+  resolvedAt: string;
+}
+
 import { GitService, OUTSIDE_IDENTITY, aiIdentity, stripTrailers, trailerKind, type Identity } from './git.js';
 import { AttributionStore, SettingsService } from './settings.js';
 import { PandocService } from './pandoc.js';
@@ -1027,14 +1037,58 @@ export class DocService {
     );
   }
 
+  /** Resolved threads are kept out of the file but logged here (one JSON object per line). */
+  get resolvedLogPath(): string {
+    return path.join(this.dir, '.qwrite', 'resolved-comments.jsonl');
+  }
+
+  /** The resolved-comment history, oldest first. */
+  async resolvedComments(): Promise<ResolvedComment[]> {
+    let raw = '';
+    try {
+      raw = await fs.readFile(this.resolvedLogPath, 'utf8');
+    } catch {
+      return [];
+    }
+    const out: ResolvedComment[] = [];
+    for (const line of raw.split('\n')) {
+      if (!line.trim()) continue;
+      try {
+        out.push(JSON.parse(line) as ResolvedComment);
+      } catch {
+        /* skip a damaged line */
+      }
+    }
+    return out;
+  }
+
   async resolveComment(id: string, actor: Actor): Promise<SaveResponse> {
-    return this.applyText(
+    let thread: CommentThread | undefined;
+    const res = await this.applyText(
       (text) => {
-        if (!parseComments(text).some((t) => t.id === id)) throw new HttpError(404, `comment ${id} not found`);
+        thread = parseComments(text).find((t) => t.id === id);
+        if (!thread) throw new HttpError(404, `comment ${id} not found`);
         return resolveComment(text, id);
       },
       { actor, message: `Resolve ${id}`, source: actor.kind === 'ai' ? 'mcp' : 'editor', autosave: actor.kind === 'human' },
     );
+    if (thread) {
+      const rec: ResolvedComment = {
+        id,
+        anchor: thread.anchor,
+        entries: thread.entries,
+        resolvedBy: actor.handle,
+        resolvedByKind: actor.kind,
+        resolvedAt: new Date().toISOString(),
+      };
+      try {
+        await fs.mkdir(path.dirname(this.resolvedLogPath), { recursive: true });
+        await fs.appendFile(this.resolvedLogPath, JSON.stringify(rec) + '\n', 'utf8');
+      } catch {
+        /* the history is a convenience: never fail a resolve over it */
+      }
+    }
+    return res;
   }
 
   /** Commit-and-write used by review (reject) and MCP edits. */

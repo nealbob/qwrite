@@ -13,11 +13,12 @@
   font-size: var(--pv-fs);
   line-height: var(--pv-lh);
   text-align: var(--pv-align);
-  hyphens: auto;
-  -webkit-hyphens: auto;
+  hyphens: manual;
+  -webkit-hyphens: manual;
   font-variant-ligatures: common-ligatures;
   overflow-wrap: break-word;
 }
+.qw-page.qw-pv.qw-hyphenate { hyphens: auto; -webkit-hyphens: auto; }
 .qw-pv .qw-doc { min-height: 2em; font: inherit; }
 .qw-pv .qw-doc > :first-child { margin-top: 0; }
 
@@ -72,7 +73,15 @@
 .qw-titleblock .qw-tb-aff { font-size: 0.9em; }
 .qw-titleblock .qw-tb-date { margin-top: 1em; }
 .qw-titleblock .qw-tb-abstract { margin: 1.6em 2em 0; text-align: justify; font-size: 0.95em; }
-.qw-pv-docx .qw-titleblock .qw-tb-title { font-weight: 400; font-size: 28pt; }
+/* Pandoc's Title style (28pt regular) unless the reference doc sets its own (--pv-title-*, from style.ts). */
+.qw-pv-docx .qw-titleblock .qw-tb-title {
+  font-weight: var(--pv-title-weight, 400); font-size: var(--pv-title-fs, 28pt); font-family: var(--pv-title-font, var(--pv-head));
+  color: var(--pv-title-color, inherit); text-align: var(--pv-title-align, center);
+}
+.qw-pv-docx .qw-titleblock .qw-title-wrap { margin-bottom: var(--pv-title-mb, 0); }
+/* Table text size, line spacing and cell padding from the reference doc, when it sets them. */
+.qw-pv.qw-pv-docx .qw-tbl table { font-size: var(--pv-table-fs, 14.5px); line-height: var(--pv-table-lh, inherit); }
+.qw-pv.qw-pv-docx .qw-tbl td, .qw-pv.qw-pv-docx .qw-tbl th { padding-top: var(--pv-table-pt, 4px); padding-bottom: var(--pv-table-pb, 4px); }
 .qw-pv-docx .qw-titleblock .qw-tb-subtitle { font-weight: 400; font-size: 15pt; color: #595959; }
 .qw-pv-docx .qw-titleblock .qw-tb-abstract { font-size: 10pt; text-align: left; margin: 1em 0 0; }
 .qw-pv-html .qw-titleblock { text-align: left; }

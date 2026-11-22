@@ -63,6 +63,15 @@ describe('export', () => {
     expect(usesTableNote('Text about .table-note here.\n')).toBe(false);
   });
 
+  it('adds the table-header filter to Word and PDF exports of documents with tables, not HTML', async () => {
+    const { exp } = await setup('---\ntitle: x\n---\n\nText.\n');
+    const doc = '| a |\n|---|\n| 1 |\n';
+    for (const f of ['docx', 'typst', 'pdf']) expect(exp.adjustForExport(doc, {}, f, undefined, undefined, 'h.lua').tableHeader).toBe(true);
+    expect(exp.adjustForExport(doc, {}, 'html', undefined, undefined, 'h.lua').tableHeader).toBe(false);
+    expect(exp.adjustForExport('No tables.\n', {}, 'docx', undefined, undefined, 'h.lua').tableHeader).toBe(false);
+    expect(YAML.parse(exp.adjustForExport(doc, {}, 'docx', undefined, undefined, 'h.lua').source.split('---\n')[1]).filters).toEqual(['h.lua']);
+  });
+
   it('makes a pandoc-created Table Note style small, leaving a user-defined one alone', () => {
     const styles = (tn: string) =>
       '<w:styles><w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="22" /></w:rPr></w:rPrDefault></w:docDefaults>' +

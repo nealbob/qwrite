@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, type CrossrefResult } from '../api';
 import { XREF_NAMES, XREF_PREFIXES, type XrefTarget } from '../editor/derived';
 import { matchXref } from '../editor/suggest';
+import { openFileDialog } from '../files/store';
 import { useAppState, useController } from './context';
 import { bibAuthorYear, bibTitle } from './bibFormat';
 
@@ -284,7 +285,12 @@ function FigureDialog({ onClose }: { onClose: () => void }) {
       >
         <label>
           Image path <span className="qw-muted">(relative to the document, or a URL)</span>
-          <input className="qw-input" autoFocus placeholder="figures/plot.png" value={src} onChange={(e) => setSrc(e.target.value)} />
+          <span className="qw-row">
+            <input className="qw-input" autoFocus placeholder="figures/plot.png" value={src} onChange={(e) => setSrc(e.target.value)} />
+            <button type="button" className="qw-btn" onClick={() => openFileDialog('image', { onFile: setSrc })}>
+              Browse…
+            </button>
+          </span>
         </label>
         <label>
           Caption <span className="qw-muted">(a captioned image becomes a numbered figure)</span>

@@ -14,7 +14,7 @@ import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import type { DocController } from '../editor/controller';
 import { Store } from '../state/store';
-import { paginate, type BlockMeasure } from './paginate';
+import { MIN_LINES, paginate, type BlockMeasure, type PageBreak } from './paginate';
 import { SHEET_GAP_PX } from './css';
 
 export interface PageConfig {
@@ -29,13 +29,13 @@ export const pageConfig = new Store<PageConfig>({ paging: false, contentHpx: 0, 
 
 export interface PageLayout {
   pages: number;
-  /** Document positions of the first block of every page after the first. */
+  /** Document positions where every page after the first starts: a block's start, or a position inside a split paragraph. */
   starts: number[];
 }
 
 export const pageLayout = new Store<PageLayout>({ pages: 1, starts: [] });
 
-/** Page (1-based) containing the top-level block that starts at or contains `pos`. */
+/** Page (1-based) on which document position `pos` lies (a block start gives the page the block starts on). */
 export function pageAt(layout: PageLayout, blockStart: number): number {
   let n = 1;
   for (const s of layout.starts) if (s <= blockStart) n++;
@@ -52,6 +52,11 @@ interface PState {
 export const pageKey = new PluginKey<PState>('qwPage');
 
 type Msg = { breaks: DecorationSet; sig: string } | { nums: DecorationSet };
+
+/** A block already at the top of a page is pulled back only if it fits with this much to spare (about one line). */
+const STICKY_SLACK_PX = 28;
+/** Wait for typing to pause this long before re-paginating, so the caret's paragraph does not jump mid-word. */
+const EDIT_DEBOUNCE_MS = 500;
 
 const PAGEBREAK_RE = /^\{\{<\s*pagebreak\s*>\}\}$/;
 
@@ -92,6 +97,40 @@ export function breakDom(page: number, fill: number): HTMLElement {
   top.className = 'qw-pgb-top';
   el.append(end, gap, top);
   return el;
+}
+
+interface LineBox {
+  /** Client coordinates at measuring time: top/bottom of the line's text, left edge of its first text. */
+  top: number;
+  bottom: number;
+  left: number;
+}
+
+/**
+ * The text lines of a paragraph, in client coordinates, skipping page-break widgets already inside it.
+ * Lines are found from the rectangles of its text nodes (one per line fragment), clustered by height.
+ */
+function textLines(el: HTMLElement): LineBox[] {
+  const out: LineBox[] = [];
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => ((n.parentElement?.closest('.qw-pgbreak') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)),
+  });
+  const range = document.createRange();
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (!n.nodeValue) continue;
+    range.selectNodeContents(n);
+    for (const r of Array.from(range.getClientRects())) {
+      if (r.height <= 0 || r.width <= 0) continue;
+      const mid = (r.top + r.bottom) / 2;
+      const last = out[out.length - 1];
+      if (last && mid <= last.bottom) {
+        last.top = Math.min(last.top, r.top);
+        last.bottom = Math.max(last.bottom, r.bottom);
+        last.left = Math.min(last.left, r.left);
+      } else out.push({ top: r.top, bottom: r.bottom, left: r.left });
+    }
+  }
+  return out;
 }
 
 function zoomOf(article: Element): number {
@@ -186,6 +225,8 @@ export function pagePlugin(c: DocController): Plugin<PState> {
         // or an element inside a reference list (break = DOM inserted before it).
         const targets: Array<number | HTMLElement> = [];
         const mbs: number[] = [];
+        // Splittable paragraphs, by measured-unit index: where their lines start (client coordinates now).
+        const lineInfo = new Map<number, { offset: number; node: PMNode; boxes: LineBox[] }>();
         let prevEl: HTMLElement | null = null;
         let prevMb = 0;
         let prevBottom = 0;
@@ -218,7 +259,23 @@ export function pagePlugin(c: DocController): Plugin<PState> {
               prevBottom = bottom;
             });
           } else {
-            blocks.push({ h: r.height / z, gapBefore: gap, keepWithNext: node.type.name === 'heading', breakAfter: isPageBreakBlock(node) });
+            const pgb = isPageBreakBlock(node);
+            // Page breaks already placed inside this paragraph (it was split) take up room: leave them out.
+            const inner = Array.from(el.querySelectorAll<HTMLElement>(':scope .qw-pgbreak')).map((w) => w.getBoundingClientRect());
+            const innerH = inner.reduce((a, w) => a + w.height, 0);
+            const m: BlockMeasure = { h: (r.height - innerH) / z, gapBefore: gap, keepWithNext: node.type.name === 'heading', breakAfter: pgb };
+            if (node.type.name === 'paragraph' && !pgb) {
+              const ls = textLines(el);
+              if (ls.length >= 2 * MIN_LINES) {
+                // Client y -> px from the block top with the inner breaks taken out.
+                const at = (yc: number) => (yc - r.top - inner.reduce((a, w) => a + (w.bottom <= yc + 0.5 ? w.height : 0), 0)) / z;
+                const mids = ls.map((l) => at((l.top + l.bottom) / 2));
+                // Line boxes meet halfway between neighbouring lines' text; the first starts at 0, the last ends at h.
+                m.lines = mids.map((c, k) => ({ top: k === 0 ? 0 : (mids[k - 1] + c) / 2, bottom: k === mids.length - 1 ? m.h : (c + mids[k + 1]) / 2 }));
+                lineInfo.set(blocks.length, { offset, node, boxes: ls });
+              }
+            }
+            blocks.push(m);
             targets.push(offset);
             mbs.push(mb);
             prevBottom = r.bottom;
@@ -245,11 +302,31 @@ export function pagePlugin(c: DocController): Plugin<PState> {
         const pad = parseFloat(getComputedStyle(article).paddingTop) || 0;
         const aTop = article.getBoundingClientRect().top;
         const startY = Math.max(0, (view.dom.getBoundingClientRect().top - aTop) / z - pad);
-        const pg = paginate(blocks, cfg.contentHpx, startY);
-        const pmBreaks = pg.breaks.filter((b) => typeof targets[b.index] === 'number');
+        // Blocks that started a page last time (positions mapped through edits) get hysteresis.
+        const prevBreaks = pageKey.getState(view.state)?.breaks.find() ?? [];
+        const prevAt = new Set(prevBreaks.map((d) => d.from));
+        const sticky = new Set<number>();
+        targets.forEach((t, i) => {
+          if (typeof t === 'number' && prevAt.has(t)) sticky.add(i);
+        });
+        const pg = paginate(blocks, cfg.contentHpx, startY, { sticky, slack: STICKY_SLACK_PX });
+        // A split paragraph's break goes at the document position where its first line on the new page starts.
+        const splitPos = new Map<PageBreak, number>();
+        for (const b of pg.breaks) {
+          if (b.line === undefined) continue;
+          const info = lineInfo.get(b.index);
+          const box = info?.boxes[b.line];
+          if (!info || !box) continue;
+          const hit = view.posAtCoords({ left: box.left + 1, top: (box.top + box.bottom) / 2 });
+          const lo = info.offset + 1;
+          const hi = info.offset + info.node.nodeSize - 1;
+          if (hit && hit.pos > lo && hit.pos < hi) splitPos.set(b, hit.pos);
+        }
+        // A split whose line could not be located is dropped (the paragraph then simply runs on).
+        const pmBreaks = pg.breaks.filter((b) => typeof targets[b.index] === 'number' && (b.line === undefined || splitPos.has(b)));
         const refBreaks = pg.breaks.filter((b) => typeof targets[b.index] !== 'number');
-        const offsetOf = (b: { index: number }) => targets[b.index] as number;
-        const fillOf = (b: { index: number; fill: number }) => Math.max(0, b.fill - (mbs[b.index - 1] ?? 0));
+        const offsetOf = (b: PageBreak) => splitPos.get(b) ?? (targets[b.index] as number);
+        const fillOf = (b: PageBreak) => Math.max(0, b.fill - (b.line !== undefined ? 0 : (mbs[b.index - 1] ?? 0)));
         const sig = pmBreaks.map((b) => `${offsetOf(b)}:${b.page}:${Math.round(fillOf(b))}`).join('|');
         if (sig !== (pageKey.getState(view.state)?.sig ?? '')) {
           const decos = pmBreaks.map((b) => {
@@ -302,7 +379,7 @@ export function pagePlugin(c: DocController): Plugin<PState> {
 
       return {
         update(v, prev) {
-          if (v.state.doc !== prev.doc) schedule();
+          if (v.state.doc !== prev.doc) schedule(v.hasFocus() ? EDIT_DEBOUNCE_MS : 220);
         },
         destroy() {
           destroyed = true;

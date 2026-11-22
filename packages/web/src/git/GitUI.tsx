@@ -24,15 +24,43 @@ export function GitIndicator() {
   const d = docBadge(st);
   const s = syncBadge(st);
   if (!st || !d) return null;
+  const where = st.branch ? `“${st.branch}”` : 'the checked-out commit';
+  const commitTip = `Commit: record your saved work as a commit on ${where}. ${d.title.split(/\r?\n/)[0]}`;
+  const syncTip = `Sync: fetch from the remote, merge in new commits, and push yours (${st.upstream ?? st.branch ?? 'branch'}).${s ? ` ${s.title}` : ''}`;
   return (
     <span className="qw-git">
-      <button className={`qw-tb-btn qw-git-chip is-${d.tone}`} title={`${d.title}\nClick to commit.`} onClick={() => openGitDialog('commit')}>
-        <span className="qw-git-branch">⎇ {st.branch ?? 'detached'}</span> · {d.label}
+      <button className={`qw-tb-btn qw-git-chip is-${d.tone}`} title={commitTip} aria-label="Commit" onClick={() => openGitDialog('commit')}>
+        <BranchIcon />
+        <span className="qw-git-branch">{st.branch ?? 'detached'}</span> · {d.label}
       </button>
-      <button className={`qw-tb-btn qw-git-sync is-${s?.tone ?? 'muted'}`} title={s?.title ?? 'Sync'} disabled={syncing} onClick={() => void startSync(c)}>
+      <button className={`qw-tb-btn qw-git-sync is-${s?.tone ?? 'muted'}`} title={syncTip} aria-label="Sync" disabled={syncing} onClick={() => void startSync(c)}>
+        <SyncIcon />
         {syncing ? 'Syncing…' : 'Sync'} {s && !syncing && <span className="qw-git-badge">{s.label}</span>}
       </button>
     </span>
+  );
+}
+
+const iconProps = { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, className: 'qw-git-icon' } as const;
+
+/** Source-control (branch) glyph. */
+function BranchIcon() {
+  return (
+    <svg {...iconProps}>
+      <circle cx="4" cy="3.5" r="1.6" />
+      <circle cx="4" cy="12.5" r="1.6" />
+      <circle cx="12" cy="5.5" r="1.6" />
+      <path d="M4 5.1v5.8M12 7.1c0 2.6-3 2.4-7 4" />
+    </svg>
+  );
+}
+
+/** Two-way arrows (sync) glyph. */
+function SyncIcon() {
+  return (
+    <svg {...iconProps}>
+      <path d="M2.5 6h10M10 3.2 12.8 6 10 8.8M13.5 10h-10M6 7.2 3.2 10 6 12.8" />
+    </svg>
   );
 }
 

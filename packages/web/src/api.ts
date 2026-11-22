@@ -6,6 +6,7 @@ import type {
   AttributeRequest,
   BibEntry,
   ChangeActionRequest,
+  ChangeGroupRequest,
   ChangesResponse,
   QwriteSettings,
   DocPayload,
@@ -14,6 +15,7 @@ import type {
   FsListResponse,
   PandocBlock,
   RecentDoc,
+  ReferenceDocResponse,
   RenderCitationsRequest,
   RenderCitationsResponse,
   SaveBlocksRequest,
@@ -68,6 +70,16 @@ export interface CrossrefResult {
   bibtex: string;
 }
 
+/** A resolved comment thread from the history (`.qwrite/resolved-comments.jsonl`). */
+export interface ResolvedComment {
+  id: string;
+  anchor: string;
+  entries: Array<{ author: string; to?: string; date: string; body: string }>;
+  resolvedBy: string;
+  resolvedByKind: string;
+  resolvedAt: string;
+}
+
 export const api = {
   getDoc: () => call<DocPayload>('GET', '/api/doc'),
   saveBlocks: (req: SaveBlocksRequest) => call<SaveResponse>('PUT', '/api/doc/blocks', req),
@@ -81,9 +93,10 @@ export const api = {
   searchBib: (q: string) => call<{ results: CrossrefResult[] }>('GET', `/api/bib/search?q=${encodeURIComponent(q)}`),
   renderCitations: (req: RenderCitationsRequest) => call<RenderCitationsResponse>('POST', '/api/citations/render', req),
   exportDoc: (req: ExportRequest) => call<ExportResponse>('POST', '/api/export', req),
+  referenceDoc: () => call<ReferenceDocResponse>('GET', '/api/reference-doc'),
   selection: (info: SelectionInfo) => call<{ ok: true }>('POST', '/api/selection', info),
   // Files (File menu)
-  fsList: (dir: string) => call<FsListResponse>('GET', `/api/fs/list?dir=${encodeURIComponent(dir)}`),
+  fsList: (dir: string, filter?: 'images') => call<FsListResponse>('GET', `/api/fs/list?dir=${encodeURIComponent(dir)}${filter ? `&filter=${filter}` : ''}`),
   fsRecent: () => call<{ current: string | null; recent: RecentDoc[] }>('GET', '/api/fs/recent'),
   fsOpen: (path: string) => call<{ path: string }>('POST', '/api/fs/open', { path }),
   fsNew: (path: string, title?: string) => call<{ path: string }>('POST', '/api/fs/new', { path, title }),
@@ -101,8 +114,11 @@ export const api = {
   getSettings: () => call<QwriteSettings>('GET', '/api/settings'),
   patchSettings: (p: Partial<QwriteSettings>) => call<QwriteSettings>('PATCH', '/api/settings', p),
   acceptAll: () => call<ChangesResponse>('POST', '/api/changes/accept-all'),
+  acceptSelected: (req: ChangeGroupRequest) => call<ChangesResponse>('POST', '/api/changes/accept-selected', req),
+  rejectSelected: (req: ChangeGroupRequest) => call<{ doc: DocPayload; changes: ChangesResponse }>('POST', '/api/changes/reject-selected', req),
   rejectAll: () => call<{ doc: DocPayload; changes: ChangesResponse }>('POST', '/api/changes/reject-all'),
   replyComment: (id: string, body: string) => call<SaveResponse>('POST', `/api/comments/${encodeURIComponent(id)}/reply`, { body }),
+  resolvedComments: () => call<ResolvedComment[]>('GET', '/api/comments/resolved'),
   resolveComment: (id: string) => call<SaveResponse>('POST', `/api/comments/${encodeURIComponent(id)}/resolve`),
   // Repository (git)
   gitStatus: () => call<RepoStatus>('GET', '/api/git/status'),
@@ -145,9 +161,21 @@ export function connectEvents(onEvent: (e: ServerEvent) => void, onStatus?: (ope
     };
   };
   open();
+  // Back from sleep / a background tab: don't wait out the backoff timer.
+  const wake = () => {
+    if (closed || document.visibilityState === 'hidden') return;
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+    clearTimeout(timer);
+    delay = 500;
+    open();
+  };
+  document.addEventListener('visibilitychange', wake);
+  window.addEventListener('focus', wake);
   return () => {
     closed = true;
     clearTimeout(timer);
+    document.removeEventListener('visibilitychange', wake);
+    window.removeEventListener('focus', wake);
     ws?.close();
   };
 }

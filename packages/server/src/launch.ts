@@ -4,6 +4,9 @@
  * the MCP client is launched before it).
  */
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export interface Health {
@@ -13,6 +16,43 @@ export interface Health {
   document: string | null;
   /** Browser tabs connected to the app. */
   viewers: number;
+  /** Fingerprint of the code the app started with (see buildStamp); absent from apps older than it. */
+  build?: string;
+}
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+/**
+ * Fingerprint of the installed code as it is on disk now: names, sizes and times of the server's and
+ * core's compiled files and the web UI's index (which names its hashed bundles). The app takes it at
+ * start-up; when a later launch finds a different one, the running app is older than the code and is
+ * restarted (a rebuild or update while it runs would otherwise leave the old server behind a new UI).
+ */
+export function buildStamp(): string {
+  const h = createHash('sha1');
+  const add = (dir: string, only?: (name: string) => boolean) => {
+    let names: string[];
+    try {
+      names = fs.readdirSync(dir).sort();
+    } catch {
+      return;
+    }
+    for (const n of names) {
+      if (only && !only(n)) continue;
+      try {
+        const st = fs.statSync(path.join(dir, n));
+        if (st.isFile()) h.update(`${dir}|${n}|${st.size}|${Math.round(st.mtimeMs)}
+`);
+      } catch {
+        /* vanished */
+      }
+    }
+  };
+  const js = (n: string) => n.endsWith('.js') || n.endsWith('.ts');
+  add(here, js);
+  add(path.resolve(here, '..', '..', 'core', 'dist'), js);
+  add(path.resolve(here, '..', '..', 'web', 'dist'), (n) => n === 'index.html');
+  return h.digest('hex').slice(0, 16);
 }
 
 export const appUrl = (port: number): string => `http://127.0.0.1:${port}/`;
@@ -23,7 +63,9 @@ export async function probe(port: number, timeoutMs = 1500): Promise<Health | nu
     const res = await fetch(`${appUrl(port)}api/health`, { signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok) return null;
     const j = (await res.json()) as Partial<Health>;
-    return j && j.app === 'qwrite' ? { app: 'qwrite', pid: Number(j.pid) || 0, document: j.document ?? null, viewers: Number(j.viewers) || 0 } : null;
+    return j && j.app === 'qwrite'
+      ? { app: 'qwrite', pid: Number(j.pid) || 0, document: j.document ?? null, viewers: Number(j.viewers) || 0, build: typeof j.build === 'string' ? j.build : undefined }
+      : null;
   } catch {
     return null;
   }
@@ -42,6 +84,17 @@ async function post(port: number, route: string, body?: unknown): Promise<unknow
 
 export const openInApp = (port: number, file: string): Promise<unknown> => post(port, 'api/fs/open', { path: file });
 export const quitApp = (port: number): Promise<unknown> => post(port, 'api/quit');
+
+/** Asks the app on `port` to quit and waits until the port is free. False if it is still answering. */
+export async function stopApp(port: number, timeoutMs = 10000): Promise<boolean> {
+  await quitApp(port);
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    if (!(await probe(port, 500))) return true;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return false;
+}
 
 /**
  * Starts the app as a detached process with no window (it outlives this process) and waits until it

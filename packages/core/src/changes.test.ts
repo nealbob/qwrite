@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, dirname } from 'node:path';
-import { acceptAll, acceptChange, computeChanges, rejectAll, rejectChange } from './changes.js';
+import { acceptAll, acceptChange, acceptChanges, computeChanges, rejectAll, rejectChange } from './changes.js';
 import type { Change, ChangeSet, Version } from './types.js';
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), '../../../fixtures');
@@ -365,5 +365,27 @@ describe('computeChanges on fixtures', () => {
     expect(s.changes.length).toBeGreaterThan(0);
     expect(new Set(s.changes.map((c) => c.author))).toEqual(new Set(['Neal', 'Claude']));
     for (const c of s.changes) expect(c.message).toBeTruthy();
+  });
+});
+
+describe('acceptChanges (a group)', () => {
+  it('applies just the picked changes, in any order, and all of them gives the current text', () => {
+    const base = 'one two three four five six seven';
+    const cur = 'ONE two THREE four FIVE six SEVEN';
+    const s = computeChanges([H(base), A(cur)]);
+    expect(s.changes).toHaveLength(4);
+    const [a, , c, d] = s.changes;
+    const nb = acceptChanges(s, [d.id, a.id, c.id]);
+    expect(nb).toBe('ONE two three four FIVE six SEVEN');
+    // the rest is still pending, and equals accepting one at a time
+    let one = acceptChange(s, a.id);
+    for (const x of [c, d]) {
+      const s2 = computeChanges([H(one), A(cur)]);
+      one = acceptChange(s2, s2.changes.find((y) => y.inserted === x.inserted)!.id);
+    }
+    expect(one).toBe(nb);
+    expect(computeChanges([H(nb), A(cur)]).changes).toHaveLength(1);
+    expect(acceptChanges(s, s.changes.map((x) => x.id))).toBe(cur);
+    expect(() => acceptChanges(s, ['nope'])).toThrow();
   });
 });

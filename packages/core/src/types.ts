@@ -301,6 +301,12 @@ export interface ChangeActionRequest {
   baseline?: string;
 }
 
+/** Accept / reject a group of changes (e.g. those inside the selection), each as the client saw it. */
+export interface ChangeGroupRequest {
+  changes: Change[];
+  baseline?: string;
+}
+
 /** Per-document settings (`.qwrite/settings.json` beside the document). */
 export interface QwriteSettings {
   /**
@@ -461,6 +467,52 @@ export interface RenderCitationsResponse {
 }
 
 export type ExportFormat = 'pdf' | 'docx' | 'html';
+
+/** One paragraph style of a Word reference document, resolved through `basedOn` and the document defaults. */
+export interface RefDocParagraphStyle {
+  /** Font family name (theme fonts resolved), or null when the document does not say. */
+  font: string | null;
+  sizePt: number;
+  bold: boolean;
+  italic: boolean;
+  /** `#rrggbb`, or null for automatic (black). */
+  color: string | null;
+  spaceBeforePt: number;
+  spaceAfterPt: number;
+  /** Unitless line height for "multiple" spacing, or null when the line spacing is exact/at-least (see lineExactPt). */
+  lineMultiple: number | null;
+  lineExactPt: number | null;
+  align: 'left' | 'center' | 'right' | 'justify';
+  firstLineIndentPt: number;
+}
+
+/** What qwrite's Word preview takes from the document's `reference-doc:`. Lengths in mm unless named. */
+export interface ReferenceDocStyle {
+  paper: { widthMm: number; heightMm: number; landscape: boolean };
+  margins: { top: number; right: number; bottom: number; left: number };
+  /** Body Text (pandoc's paragraph style). */
+  body: RefDocParagraphStyle;
+  /** Heading 1-6. */
+  headings: RefDocParagraphStyle[];
+  title: RefDocParagraphStyle;
+  caption: RefDocParagraphStyle;
+  /** Text size set by the "Table" table style (Pandoc's table style), or null when it sets none. */
+  tableSizePt: number | null;
+  /** Line spacing of table cell text (Pandoc's "Compact" paragraph style), as for body styles. */
+  tableLineMultiple: number | null;
+  tableLineExactPt: number | null;
+  /** Space above and below cell text from the "Table" style's cell margins, in pt (null when unset). */
+  tablePadTopPt: number | null;
+  tablePadBottomPt: number | null;
+}
+
+export interface ReferenceDocResponse {
+  /** The `reference-doc:` value from the front matter (format.docx first, then top level), or null when unset. */
+  path: string | null;
+  style: ReferenceDocStyle | null;
+  /** Why the file could not be read, when it is set but unusable. */
+  error?: string;
+}
 
 export interface ExportRequest {
   format: ExportFormat;

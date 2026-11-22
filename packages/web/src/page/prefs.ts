@@ -13,9 +13,11 @@ export interface PagePrefs {
   titleBlock: boolean;
   /** Show `<!-- -->` comments (hidden by default). */
   htmlComments: boolean;
+  /** Automatic hyphenation (off by default: words never split across lines). */
+  hyphenate: boolean;
 }
 
-export const DEFAULT_PREFS: PagePrefs = { target: 'auto', zoom: 'fit', pageBreaks: true, titleBlock: false, htmlComments: false };
+export const DEFAULT_PREFS: PagePrefs = { target: 'auto', zoom: 'fit', pageBreaks: true, titleBlock: false, htmlComments: false, hyphenate: false };
 const PREFIX = 'qwrite.page.prefs:';
 
 export function sanitizePrefs(j: any): PagePrefs {
@@ -26,6 +28,7 @@ export function sanitizePrefs(j: any): PagePrefs {
     pageBreaks: typeof j?.pageBreaks === 'boolean' ? j.pageBreaks : d.pageBreaks,
     titleBlock: typeof j?.titleBlock === 'boolean' ? j.titleBlock : d.titleBlock,
     htmlComments: typeof j?.htmlComments === 'boolean' ? j.htmlComments : d.htmlComments,
+    hyphenate: typeof j?.hyphenate === 'boolean' ? j.hyphenate : d.hyphenate,
   };
 }
 

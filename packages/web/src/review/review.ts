@@ -48,6 +48,8 @@ export interface ReviewState {
   unread: Record<string, true>;
   composer: Composer | null;
   confirm: null | 'accept-all' | 'reject-all';
+  /** Ids of the changes inside the editor's current (non-empty) selection, in document order. */
+  selected: string[];
   busy: boolean;
   /** Bumped when pending (unsaved) threads change. */
   pendingTick: number;
@@ -74,6 +76,7 @@ const initial: ReviewState = {
   unread: {},
   composer: null,
   confirm: null,
+  selected: [],
   busy: false,
   pendingTick: 0,
   flash: null,
@@ -378,7 +381,10 @@ export class ReviewController {
     try {
       await fn();
     } catch (e) {
-      if (e instanceof ApiError && (e.status === 404 || e.status === 409)) {
+      if (e instanceof ApiError && e.status === 404 && /unknown API route/.test(e.message)) {
+        // The server predates this UI build (it serves the UI from disk): the endpoint is missing, not the change.
+        this.doc.toast('qwrite was updated but the running server is the old one. Stop it (Ctrl+C) and start it again.');
+      } else if (e instanceof ApiError && (e.status === 404 || e.status === 409)) {
         this.doc.toast('That change no longer exists: it was edited or resolved since. The list has been refreshed.');
         this.scheduleFetch(0);
       } else this.doc.toast(e instanceof Error ? e.message : String(e));
@@ -403,6 +409,47 @@ export class ReviewController {
       const hint = this.hintFor(id);
       const res = await this.doc.applyRemote(() => api.rejectChange(id, hint));
       this.store.set({ hover: null, activeChange: next });
+      this.knownIds = new Set(res.changes.changes.map(signature));
+      this.setChanges(res.changes);
+    });
+  }
+
+  /** The pending changes inside the editor's selection. */
+  selectedChanges(): Change[] {
+    const { selected, changes } = this.store.get();
+    const ids = new Set(selected);
+    return changes.filter((c) => ids.has(c.id));
+  }
+
+  /** Called by the review plugin on every editor update. */
+  setSelected(ids: string[]) {
+    const cur = this.store.get().selected;
+    if (cur.length === ids.length && cur.every((x, i) => x === ids[i])) return;
+    this.store.set({ selected: ids });
+  }
+
+  /** Accept every change inside the selection (one request; a single one goes through accept). */
+  acceptSelected() {
+    const list = this.selectedChanges();
+    if (!list.length) return Promise.resolve();
+    if (list.length === 1) return this.accept(list[0].id);
+    return this.guard(async () => {
+      const res = await api.acceptSelected({ changes: list, baseline: this.store.get().response?.baseline });
+      this.store.set({ hover: null, activeChange: null });
+      this.knownIds = new Set(res.changes.map(signature));
+      this.setChanges(res);
+    });
+  }
+
+  /** Reject every change inside the selection. */
+  rejectSelected() {
+    const list = this.selectedChanges();
+    if (!list.length) return Promise.resolve();
+    if (list.length === 1) return this.reject(list[0].id);
+    return this.guard(async () => {
+      const baseline = this.store.get().response?.baseline;
+      const res = await this.doc.applyRemote(() => api.rejectSelected({ changes: list, baseline }));
+      this.store.set({ hover: null, activeChange: null });
       this.knownIds = new Set(res.changes.changes.map(signature));
       this.setChanges(res.changes);
     });

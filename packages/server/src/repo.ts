@@ -159,16 +159,18 @@ export class RepoService {
    */
   private async applyUnionMerge(): Promise<void> {
     const file = path.resolve(this.git.repoRoot, (await this.git.git(['rev-parse', '--git-path', 'info/attributes'])).trim());
-    const line = `${this.companionPattern()}review-log.jsonl merge=union`;
+    const lines = ['review-log.jsonl', 'resolved-comments.jsonl'].map((n) => `${this.companionPattern()}${n} merge=union`);
     let text = '';
     try {
       text = await fs.readFile(file, 'utf8');
     } catch {
       /* none yet */
     }
-    if (text.split(/\r?\n/).some((l) => l.trim() === line)) return;
+    const have = new Set(text.split(/\r?\n/).map((l) => l.trim()));
+    const missing = lines.filter((l) => !have.has(l));
+    if (!missing.length) return;
     await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(file, (text && !text.endsWith('\n') ? text + '\n' : text) + `# qwrite: keep both sides of the review log when merging\n${line}\n`, 'utf8');
+    await fs.writeFile(file, (text && !text.endsWith('\n') ? text + '\n' : text) + `# qwrite: keep both sides of the append-only logs when merging\n${missing.join('\n')}\n`, 'utf8');
   }
 
   private async applyExclude(ignore: boolean): Promise<void> {
@@ -234,7 +236,7 @@ export class RepoService {
     const out = [g.relPath];
     if (s.companionFiles === 'commit') {
       // attribution.json is keyed by side-history shas: only meaningful elsewhere when review state travels.
-      const names = ['review-log.jsonl', 'settings.json', ...(s.syncReviewState || s.historyMode === 'direct' ? ['attribution.json'] : [])];
+      const names = ['review-log.jsonl', 'resolved-comments.jsonl', 'settings.json', ...(s.syncReviewState || s.historyMode === 'direct' ? ['attribution.json'] : [])];
       for (const n of names) {
         const abs = path.join(this.doc.dir, '.qwrite', n);
         if (await exists(abs)) out.push(rel(abs));

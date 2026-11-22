@@ -22,6 +22,7 @@
  */
 import { parseFontSize, parseLength } from './lengths';
 import { paperSize, type Paper } from './paper';
+import type { ReferenceDocStyle } from '@qwrite/core/types';
 
 export type PreviewTarget = 'pdf' | 'docx' | 'html';
 export type Engine = 'typst' | 'latex' | 'docx' | 'html';
@@ -67,6 +68,10 @@ export interface PageStyle {
   lang: string;
   /** Title-block presentation when the user asks to see it. */
   titleStyle: 'center' | 'left';
+  /** The title's own style, when a Word reference document defines it (otherwise the CSS default for the engine). */
+  title?: { sizePt: number; weight: number; font: string; color: string | null; align: 'left' | 'center' | 'right' | 'justify'; spaceAfterPt: number };
+  /** Table text, when a Word reference document is read (otherwise the editor's defaults). */
+  table?: { fontPt: number | null; lineHeight: number | null; padTopPt: number | null; padBottomPt: number | null };
 }
 
 type Meta = Record<string, unknown>;
@@ -247,9 +252,78 @@ function komaMargins(p: Paper): Margins {
 
 const inch = 25.4;
 
-export function derivePageStyle(metaIn: Meta | null | undefined, target: PreviewTarget): PageStyle {
+export function derivePageStyle(
+  metaIn: Meta | null | undefined,
+  target: PreviewTarget,
+  /** The Word reference document's page and styles (`reference-doc:`), when set and readable. */
+  refDoc?: ReferenceDocStyle | null,
+): PageStyle {
   const meta = isObj(metaIn) ? metaIn : {};
   const s = scopeFor(meta, target);
+  const engine = s.engine;
+  const style = derivePlain(meta, s, target);
+  return engine === 'docx' && refDoc ? applyReferenceDoc(style, refDoc) : style;
+}
+
+/**
+ * Word export with a reference document: Pandoc copies its page setup and styles, so the preview
+ * follows them instead of Pandoc's defaults. Front-matter `fontsize`/`mainfont`/`linestretch` are
+ * ignored by Quarto's Word writer and so are ignored here too.
+ */
+export function applyReferenceDoc(base: PageStyle, ref: ReferenceDocStyle): PageStyle {
+  const { body } = ref;
+  const bodyPt = body.sizePt > 0 ? body.sizePt : base.fontSizePt;
+  const font = (name: string | null, dflt: 'serif' | 'sans', fallback: string) => (name ? fontStack(name, dflt, fallback) : fallback);
+  const lineHeight = body.lineMultiple != null ? WORD_LINE * body.lineMultiple : body.lineExactPt != null ? body.lineExactPt / bodyPt : base.lineHeight;
+  const h1 = ref.headings[0] ?? body;
+  const italicLevel = ref.headings.findIndex((h) => h.italic);
+  // Word puts the larger of one paragraph's space after and the next one's space before between them.
+  const gapPt = Math.max(body.spaceAfterPt, body.spaceBeforePt);
+  return {
+    ...base,
+    paper: { name: 'reference-doc', widthMm: ref.paper.widthMm, heightMm: ref.paper.heightMm },
+    margins: { ...ref.margins },
+    table: {
+      fontPt: ref.tableSizePt,
+      lineHeight:
+        ref.tableLineMultiple != null
+          ? WORD_LINE * ref.tableLineMultiple
+          : ref.tableLineExactPt != null
+            ? ref.tableLineExactPt / (ref.tableSizePt ?? bodyPt)
+            : null,
+      padTopPt: ref.tablePadTopPt,
+      padBottomPt: ref.tablePadBottomPt,
+    },
+    title: {
+      sizePt: ref.title.sizePt > 0 ? ref.title.sizePt : bodyPt,
+      weight: ref.title.bold ? 700 : 400,
+      font: font(ref.title.font, 'sans', font(h1.font, 'sans', base.headingFont)),
+      color: ref.title.color,
+      align: ref.title.align,
+      spaceAfterPt: ref.title.spaceAfterPt,
+    },
+    fontSizePt: bodyPt,
+    bodyFont: font(body.font, 'sans', base.bodyFont),
+    headingFont: font(h1.font, 'sans', base.headingFont),
+    lineHeight,
+    justify: body.align === 'justify',
+    paragraphGapEm: gapPt / bodyPt,
+    paragraphIndentEm: Math.max(0, body.firstLineIndentPt / bodyPt),
+    headings: {
+      scale: ref.headings.map((h) => (h.sizePt > 0 ? h.sizePt / bodyPt : 1)),
+      weight: h1.bold ? 700 : 400,
+      color: h1.color,
+      italicFrom: italicLevel >= 0 ? italicLevel + 1 : 99,
+      marginTopEm: h1.spaceBeforePt / (h1.sizePt || bodyPt),
+      marginBottomEm: h1.spaceAfterPt / (h1.sizePt || bodyPt),
+    },
+  };
+}
+
+/** Word's single line spacing as a multiple of the font size (roughly; it depends on the font). */
+const WORD_LINE = 1.2;
+
+function derivePlain(meta: Meta, s: Scope, target: PreviewTarget): PageStyle {
   const engine = s.engine;
 
   // --- font size ---------------------------------------------------------

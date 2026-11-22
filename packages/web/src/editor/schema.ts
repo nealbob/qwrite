@@ -162,7 +162,7 @@ export const QCodeBlock = Node.create({
     return [{ tag: 'pre', preserveWhitespace: 'full' }];
   },
   renderHTML({ HTMLAttributes }) {
-    return ['pre', HTMLAttributes, ['code', 0]];
+    return ['pre', { ...HTMLAttributes, spellcheck: 'false' }, ['code', 0]];
   },
   addKeyboardShortcuts() {
     return {
@@ -236,6 +236,30 @@ export const Figure = Node.create({
       /** Short caption (Pandoc Caption's first field). */
       short: jsonAttr('short', null),
     };
+  },
+  addKeyboardShortcuts() {
+    // Captions are one paragraph: Enter (or Down at the caption's end) leaves the figure, into the
+    // paragraph after it (created when the figure is the last block or is followed by a non-textblock).
+    const leave = (create: boolean) => () => {
+      const { state, view } = this.editor;
+      const { $from, empty } = state.selection;
+      if (!empty || $from.parent.type.name !== this.name) return false;
+      if (create === false && $from.parentOffset < $from.parent.content.size) return false;
+      const after = $from.after();
+      const next = state.doc.resolve(after).nodeAfter;
+      let tr = state.tr;
+      if (next?.isTextblock) {
+        tr = tr.setSelection(TextSelection.create(tr.doc, after + 1));
+      } else {
+        const para = state.schema.nodes.paragraph;
+        if (!para) return false;
+        tr = tr.insert(after, para.create());
+        tr = tr.setSelection(TextSelection.create(tr.doc, after + 1));
+      }
+      view.dispatch(tr.scrollIntoView());
+      return true;
+    };
+    return { Enter: leave(true), ArrowDown: leave(false) };
   },
   parseHTML() {
     return [{ tag: 'figure[data-qw="figure"]', contentElement: 'figcaption' }];

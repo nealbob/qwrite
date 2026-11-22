@@ -3,7 +3,7 @@ import { api } from '../api';
 import type { DocController } from '../editor/controller';
 import { Store, useStore } from '../state/store';
 
-export type FileDialogMode = 'open' | 'new' | 'saveas' | 'folder';
+export type FileDialogMode = 'open' | 'new' | 'saveas' | 'folder' | 'image';
 
 export interface FileUiState {
   dialog: FileDialogMode | null;
@@ -11,6 +11,8 @@ export interface FileUiState {
   startDir?: string;
   /** 'folder' mode: called with the chosen folder. */
   onFolder?: (dir: string) => void;
+  /** 'image' mode: called with the chosen file's absolute path. */
+  onFile?: (path: string) => void;
   /** Shown above the list (e.g. after a clone: "pick or create a document"). */
   note?: string;
 }
@@ -19,8 +21,21 @@ export const fileUi = new Store<FileUiState>({ dialog: null });
 export const useFileUi = <S,>(select: (s: FileUiState) => S): S => useStore(fileUi, select);
 
 export const openFileDialog = (dialog: FileDialogMode, opts: Omit<FileUiState, 'dialog'> = {}) =>
-  fileUi.set({ dialog, startDir: undefined, onFolder: undefined, note: undefined, ...opts });
-export const closeFileDialog = () => fileUi.set({ dialog: null, startDir: undefined, onFolder: undefined, note: undefined });
+  fileUi.set({ dialog, startDir: undefined, onFolder: undefined, onFile: undefined, note: undefined, ...opts });
+export const closeFileDialog = () => fileUi.set({ dialog: null, startDir: undefined, onFolder: undefined, onFile: undefined, note: undefined });
+
+/** Path of `file` relative to the folder `base`, with forward slashes (absolute if on another drive). */
+export function relativeTo(base: string, file: string): string {
+  const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '');
+  const b = norm(base).split('/');
+  const f = norm(file).split('/');
+  const ci = /^[A-Za-z]:$/.test(b[0] ?? '') || navigator.platform.startsWith('Win');
+  const eq = (x: string, y: string) => (ci ? x.toLowerCase() === y.toLowerCase() : x === y);
+  let i = 0;
+  while (i < b.length && i < f.length - 1 && eq(b[i], f[i])) i++;
+  if (i === 0) return f.join('/');
+  return [...b.slice(i).map(() => '..'), ...f.slice(i)].join('/');
+}
 
 /** Save pending edits, then ask the server to switch documents; the `doc-switched` event reloads the UI. */
 export async function openPath(c: DocController, path: string): Promise<void> {

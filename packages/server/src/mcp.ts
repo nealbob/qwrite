@@ -333,16 +333,28 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
   server.registerTool(
     'list_comments',
     {
-      description: 'List open comment threads in the document. Pass `to` (e.g. "ai" or "claude") to list only threads addressed to that name.',
-      inputSchema: { to: z.string().optional().describe('Only threads addressed to this handle, without @.') },
+      description:
+        'List open comment threads in the document. Pass `to` (e.g. "ai" or "claude") to list only threads addressed to that name. ' +
+        'Resolved threads are removed from the file but kept in a history: pass `include_resolved: true` to also get them (marked `resolved: true`, with who/when).',
+      inputSchema: {
+        to: z.string().optional().describe('Only threads addressed to this handle, without @.'),
+        include_resolved: z.boolean().optional().describe('Also list previously resolved threads from the resolved-comment history.'),
+      },
     },
-    ({ to }) =>
+    ({ to, include_resolved }) =>
       guarded(async () => {
         const t = await doc.currentText();
         const want = to?.replace(/^@/, '').toLowerCase();
-        const threads = parseComments(t)
+        const threads: Array<Record<string, unknown>> = parseComments(t)
           .filter((th) => !want || th.entries[0]?.to?.toLowerCase() === want)
           .map((th) => ({ id: th.id, anchor: th.anchor, to: th.entries[0]?.to ?? null, entries: th.entries }));
+        if (include_resolved) {
+          for (const r of await doc.resolvedComments()) {
+            const to = r.entries[0]?.to ?? null;
+            if (want && to?.toLowerCase() !== want) continue;
+            threads.push({ id: r.id, anchor: r.anchor, to, entries: r.entries, resolved: true, resolvedBy: r.resolvedBy, resolvedAt: r.resolvedAt });
+          }
+        }
         return json(threads);
       }),
   );
@@ -425,7 +437,7 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
 
   server.registerTool(
     'resolve_comment',
-    { description: 'Resolve a comment thread: its markup is removed and the anchored text kept.', inputSchema: { id: z.string(), author } },
+    { description: 'Resolve a comment thread: its markup is removed from the file (the anchored text is kept) and the thread is saved to the resolved-comment history (see `list_comments` `include_resolved`). Normally the human resolves threads; only resolve one if the user asked you to.', inputSchema: { id: z.string(), author } },
     ({ id, author: who }) =>
       guarded(async () => {
         await doc.resolveComment(id, actor(who));

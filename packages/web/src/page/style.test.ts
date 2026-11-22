@@ -82,6 +82,37 @@ describe('docx and html', () => {
     expect(s.fontSizePt).toBe(12);
     expect(s.justify).toBe(false);
   });
+  it('docx follows the reference document when one is read', () => {
+    const p = (over: object) => ({ font: 'Times New Roman', sizePt: 12, bold: false, italic: false, color: null, spaceBeforePt: 0, spaceAfterPt: 6, lineMultiple: 1.5, lineExactPt: null, align: 'left' as const, firstLineIndentPt: 0, ...over });
+    const ref = {
+      paper: { widthMm: 210, heightMm: 297, landscape: false },
+      margins: { top: 20, right: 25, bottom: 20, left: 30 },
+      body: p({}),
+      headings: [p({ sizePt: 14, bold: true, spaceBeforePt: 18 }), p({ bold: true }), p({ italic: true }), p({ italic: true }), p({}), p({})],
+      title: p({ sizePt: 16 }),
+      caption: p({ sizePt: 11 }),
+      tableSizePt: 10,
+      tableLineMultiple: 1.5,
+      tableLineExactPt: null,
+      tablePadTopPt: 3,
+      tablePadBottomPt: 3,
+    };
+    const s = derivePageStyle({ format: { docx: { 'reference-doc': 'x.docx' } } }, 'docx', ref);
+    near(s.paper.widthMm, 210);
+    near(s.margins.left, 30);
+    expect(s.bodyFont).toMatch(/^"Times New Roman"/);
+    near(s.lineHeight, 1.8);
+    near(s.paragraphGapEm, 0.5);
+    near(s.headings.scale[0], 14 / 12);
+    expect(s.headings.weight).toBe(700);
+    expect(s.headings.italicFrom).toBe(3);
+    expect(s.title).toMatchObject({ sizePt: 16, weight: 400 });
+    expect(derivePageStyle({}, 'docx').title).toBeUndefined();
+    expect(s.table).toMatchObject({ fontPt: 10, padTopPt: 3, padBottomPt: 3 });
+    near(s.table!.lineHeight!, 1.8);
+    // Other targets ignore it.
+    expect(derivePageStyle({}, 'pdf', ref).paper.widthMm).not.toBe(210);
+  });
   it('html is continuous', () => {
     const s = derivePageStyle({ format: { html: { 'number-sections': true } } }, 'html');
     expect(s.paged).toBe(false);

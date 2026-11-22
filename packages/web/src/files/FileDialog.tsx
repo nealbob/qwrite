@@ -2,9 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import type { FsEntry, FsListResponse } from '@qwrite/core/types';
 import { api } from '../api';
 import { useAppState, useController } from '../ui/context';
-import { closeFileDialog, fileUi, openFileDialog, openPath, useFileUi, type FileDialogMode } from './store';
+import { fileUrl } from '../editor/schema';
+import { closeFileDialog, fileUi, openFileDialog, openPath, relativeTo, useFileUi, type FileDialogMode } from './store';
 
-const TITLES: Record<FileDialogMode, string> = { open: 'Open document', new: 'New document', saveas: 'Save a copy as', folder: 'Choose a folder' };
+const TITLES: Record<FileDialogMode, string> = { open: 'Open document', new: 'New document', saveas: 'Save a copy as', folder: 'Choose a folder', image: 'Choose an image' };
 
 const sepOf = (p: string) => (p.includes('\\') || /^[A-Za-z]:/.test(p) ? '\\' : '/');
 const dirname = (p: string) => p.replace(/[\\/][^\\/]*$/, '') || p;
@@ -34,7 +35,7 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
 
   const go = useCallback(async (dir: string) => {
     try {
-      const r = await api.fsList(dir);
+      const r = await api.fsList(dir, mode === 'image' ? 'images' : undefined);
       setList(r);
       setDirInput(r.dir);
       setSelected(null);
@@ -42,14 +43,14 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
     } catch (e) {
       setError(msg(e));
     }
-  }, []);
+  }, [mode]);
 
   useEffect(() => {
     let alive = true;
     (async () => {
       try {
         const start = startDir ?? (current?.path ? dirname(current.path) : '');
-        const first = await api.fsList(start);
+        const first = await api.fsList(start, mode === 'image' ? 'images' : undefined);
         if (!alive) return;
         if (first.dir === '' && first.places.length) await go(first.places[0].path);
         else {
@@ -63,7 +64,7 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
     return () => {
       alive = false;
     };
-  }, [current?.path, startDir, go]);
+  }, [current?.path, startDir, go, mode]);
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && closeFileDialog();
@@ -72,7 +73,8 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
   }, []);
 
   const dir = list?.dir ?? '';
-  const target = mode === 'folder' ? dir || null : mode === 'open' ? selected : dir && name.trim() ? join(dir, name.trim()) : null;
+  const docDir = current?.path ? dirname(current.path) : '';
+  const target = mode === 'folder' ? dir || null : mode === 'open' || mode === 'image' ? selected : dir && name.trim() ? join(dir, name.trim()) : null;
 
   const submit = async (overwrite = false) => {
     if (!target) return;
@@ -83,6 +85,12 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
         const cb = fileUi.get().onFolder;
         closeFileDialog();
         cb?.(target);
+        return;
+      }
+      if (mode === 'image') {
+        const cb = fileUi.get().onFile;
+        closeFileDialog();
+        cb?.(docDir ? relativeTo(docDir, target) : target.replace(/\\/g, '/'));
         return;
       }
       if (mode === 'open') await openPath(c, target);
@@ -107,6 +115,7 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
     if (e.kind === 'dir') void go(e.path);
     else if (mode !== 'folder') {
       setSelected(e.path);
+      if (mode === 'image') return;
       setName(e.name);
       setConfirmReplace(false);
     }
@@ -152,17 +161,22 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
                   key={e.path}
                   className={`${e.kind === 'dir' ? 'is-dir' : 'is-file'}${selected === e.path ? ' is-selected' : ''}`}
                   onClick={() => pick(e)}
-                  onDoubleClick={() => e.kind === 'file' && mode === 'open' && void submit()}
+                  onDoubleClick={() => e.kind === 'file' && (mode === 'open' || mode === 'image') && void submit()}
                 >
                   <span className="qw-fd-icon">{e.kind === 'dir' ? '📁' : '📄'}</span>
                   {e.name}
                 </li>
               ))}
-              {list && !list.entries.length && <li className="qw-muted qw-fd-empty">No folders or .qmd / .md files here.</li>}
+              {list && !list.entries.length && <li className="qw-muted qw-fd-empty">{mode === 'image' ? 'No folders or images (png, jpg, gif, svg, webp, pdf) here.' : 'No folders or .qmd / .md files here.'}</li>}
             </ul>
           </div>
           {note && <p className="qw-small qw-fd-note">{note}</p>}
-          {mode !== 'open' && mode !== 'folder' && (
+          {mode === 'image' && selected && docDir && !/\.pdf$/i.test(selected) && (
+            <div style={{ marginTop: 8 }}>
+              <img alt="" src={fileUrl(relativeTo(docDir, selected))} style={{ maxHeight: 90, maxWidth: '100%', border: '1px solid var(--qw-line)' }} />
+            </div>
+          )}
+          {mode !== 'open' && mode !== 'folder' && mode !== 'image' && (
             <div className="qw-form" style={{ marginTop: 10 }}>
               <label>
                 File name
@@ -176,7 +190,7 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
               )}
             </div>
           )}
-          <p className="qw-muted qw-small qw-fd-note">qwrite keeps a history of every edit in git (without committing to your branch until you choose File &gt; Commit to branch), and runs <code>git init</code> in the document&apos;s folder if it is not a repository yet.</p>
+          {mode !== 'image' && <p className="qw-muted qw-small qw-fd-note">qwrite keeps a history of every edit in git (without committing to your branch until you choose File &gt; Commit to branch), and runs <code>git init</code> in the document&apos;s folder if it is not a repository yet.</p>}
           {error && <p className="qw-missing-note">{error}</p>}
           {confirmReplace && <p className="qw-missing-note">A file with that name already exists. Replace it?</p>}
           <div className="qw-row" style={{ justifyContent: 'flex-end' }}>
@@ -194,7 +208,7 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
               </button>
             ) : (
               <button className="qw-btn qw-btn-primary" disabled={!target || busy} onClick={() => void submit()}>
-                {mode === 'open' ? 'Open' : mode === 'new' ? 'Create' : mode === 'folder' ? 'Choose this folder' : 'Save'}
+                {mode === 'open' ? 'Open' : mode === 'image' ? 'Choose' : mode === 'new' ? 'Create' : mode === 'folder' ? 'Choose this folder' : 'Save'}
               </button>
             )}
           </div>

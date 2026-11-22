@@ -217,6 +217,10 @@ describe('document service', () => {
     text = await fs.readFile(docPath, 'utf8');
     expect(text).toBe(SAMPLE);
     expect(Object.keys(res.doc.threads)).toHaveLength(0);
+    const hist = await svc.resolvedComments();
+    expect(hist).toHaveLength(1);
+    expect(hist[0]).toMatchObject({ id, anchor: 'Second paragraph', resolvedBy: 'tester' });
+    expect(hist[0].entries.map((e) => e.body)).toEqual(['Tighten this', 'Done']);
     await expect(svc.resolveComment('c99', svc.humanActor())).rejects.toThrow(/not found/);
     await expect(svc.addComment({ anchorText: 'no such text', body: 'x', actor: svc.humanActor() })).rejects.toThrow();
   });

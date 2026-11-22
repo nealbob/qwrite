@@ -429,6 +429,15 @@ export function rejectChange(set: ChangeSet, id: string): string {
   return set.curText.slice(0, c.curStart) + c.deleted + set.curText.slice(c.curEnd);
 }
 
+/** New baseline text: the baseline with just these changes applied (all of them: the current text). */
+export function acceptChanges(set: ChangeSet, ids: string[]): string {
+  const picked = [...new Set(ids)].map((id) => findChange(set, id));
+  if (picked.length === set.changes.length) return set.curText; // absorbs hidden whitespace differences
+  let out = set.baseText;
+  for (const c of picked.sort((a, b) => b.baseStart - a.baseStart || b.baseEnd - a.baseEnd)) out = out.slice(0, c.baseStart) + c.inserted + out.slice(c.baseEnd);
+  return out;
+}
+
 export function acceptAll(set: ChangeSet): string {
   return set.curText;
 }
