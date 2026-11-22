@@ -21,7 +21,7 @@ import { computeDerived, isXrefCite } from './derived';
 import { buildCitations, citeMarkdown, citeNodeData, keyRef, nextStyle, parseCite, type CiteModel } from './citeModel';
 import { insertRefsTr } from './refs';
 import { allSuggestions, type SuggestMatch } from './suggest';
-import { EMPTY_ATTR } from './schema';
+import { EMPTY_ATTR, bumpAsset, fileUrl } from './schema';
 import { ReviewController } from '../review/review';
 import { buildSaveRequest } from '../review/comments';
 import { tableStore } from '../table/store';
@@ -390,6 +390,13 @@ export class DocController {
     this.eventListeners.forEach((l) => l(e));
     if (e.type === 'doc-switched') {
       await this.onDocSwitched(e.path);
+    } else if (e.type === 'asset-changed') {
+      // Point every rendered <img> of that file at a new URL; the document itself is untouched.
+      const base = bumpAsset(e.path, e.mtime);
+      const url = fileUrl(e.path);
+      document.querySelectorAll('img').forEach((img) => {
+        if ((img.getAttribute('src') ?? '').split('?')[0] === base) img.setAttribute('src', url);
+      });
     } else if (e.type === 'bib-changed') {
       await this.loadBib();
       this.refreshCitations(true);

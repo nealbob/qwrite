@@ -591,6 +591,8 @@ export type ServerEvent =
   | { type: 'doc-changed'; version: string; source: 'editor' | 'external' | 'mcp' | 'review' }
   | { type: 'changes-updated' }
   | { type: 'bib-changed' }
+  /** A local image the document references changed on disk; `path` is as written in the document (relative to its folder). */
+  | { type: 'asset-changed'; path: string; mtime: number }
   /** The document's QwriteSettings changed (GET /api/settings for the new values). */
   | { type: 'settings-changed' }
   /**

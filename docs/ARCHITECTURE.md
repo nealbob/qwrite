@@ -336,7 +336,9 @@ read-only preview keeps the whole-node "modified" decoration.
   from the tip because it was edited while qwrite was closed). A file write
   carries no identity. If HEAD already holds exactly that text (someone ran
   `git commit`, or checked out / reset to another version), that commit's
-  author made it: direct mode uses the commit itself; side mode records a
+  author made it (while git holds `index.lock`, as during `git pull`/checkout, the
+  watcher waits up to 2 s for HEAD to catch up, since git writes the file before
+  it moves the ref); direct mode uses the commit itself; side mode records a
   version with that commit's author, date and message and the trailer
   `Qwrite-Branch-Commit: <sha>`. Otherwise it is recorded with message
   `External edit` as the document's
@@ -450,7 +452,10 @@ read-only preview keeps the whole-node "modified" decoration.
   `number-sections`, the copy gets `number-sections: true` (Typst cannot
   reference unnumbered headings); the returned `log` says so. Temp files are
   always removed. The bibliography files are watched; outside edits broadcast
-  `bib-changed`.
+  `bib-changed`. The image files the document references (and only those, so it
+  stays cheap on big repos) are watched by `assets.ts`; an overwrite broadcasts a
+  debounced (300 ms) `asset-changed {path, mtime}` and the web app adds a
+  view-only `?v=mtime` to those `<img>` URLs (the document keeps the plain path).
 
 ## Repository: commit, sync, clone (`server/src/repo.ts`)
 
@@ -582,9 +587,9 @@ All JSON. Types in `@qwrite/core`.
 | `POST /api/fs/save-as` | `{ path, overwrite? }` | `{ path }`; copies the current document there (409 if it exists unless `overwrite`) and switches to the copy |
 | `POST /api/fs/reveal` | | `{ ok }`; shows the document in the OS file manager |
 | `POST /api/fs/close` | | `{ ok }`; no document open afterwards |
-| `GET /files/*` | | Static files from the document's folder (images) |
+| `GET /files/*` | | Static files from the document's folder (images); `Cache-Control: no-cache` so the browser revalidates |
 | `GET /exports/*` | | Rendered export files |
-| `WS /ws` | | `ServerEvent` messages (`doc-changed`, `changes-updated`, `bib-changed`, `settings-changed`, `outside-edit`, `doc-switched`, `repo-changed`) |
+| `WS /ws` | | `ServerEvent` messages (`doc-changed`, `changes-updated`, `bib-changed`, `asset-changed`, `settings-changed`, `outside-edit`, `doc-switched`, `repo-changed`) |
 | `POST/GET/DELETE /mcp` | | MCP Streamable HTTP endpoint (`?author=` / `X-Qwrite-Author` name the author) |
 
 Comment endpoints called from the editor act as the human author; the same

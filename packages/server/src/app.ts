@@ -7,6 +7,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { ExportRequest, SaveBlocksRequest, SaveTextRequest, SelectionInfo, ServerEvent } from '@qwrite/core';
 import { BibService, scanBibtex } from './bib.js';
+import { AssetWatcher } from './assets.js';
 import { DocService } from './doc.js';
 import { ExportService } from './export.js';
 import { referenceDocFor } from './refdoc.js';
@@ -83,6 +84,7 @@ export interface Services {
   bib: BibService;
   exporter: ExportService;
   repo: RepoService;
+  assets: AssetWatcher;
 }
 
 /** Build all per-document services for `docPath` (single place; keep it a pure function of the path). */
@@ -106,12 +108,24 @@ export async function openServices(docPath: string, opts: { watch?: boolean } = 
   }
   const exporter = new ExportService(doc, review);
   const repo = new RepoService(doc, review, { background: opts.watch !== false });
-  return { doc, review, bib, exporter, repo };
+  const assets = new AssetWatcher(
+    doc.dir,
+    () => fs.promises.readFile(doc.docPath, 'utf8'),
+    (p, mtime) => doc.emit({ type: 'asset-changed', path: p, mtime }),
+  );
+  if (opts.watch !== false) {
+    assets.start();
+    doc.onEvent((e) => {
+      if (e.type === 'doc-changed') void assets.refresh();
+    });
+  }
+  return { doc, review, bib, exporter, repo, assets };
 }
 
 async function closeServices(s: Services): Promise<void> {
   await s.repo.close();
   await s.bib.close();
+  await s.assets.close();
   await s.doc.close();
 }
 
@@ -413,7 +427,8 @@ export async function createQwriteApp(
       if (err && !res.headersSent) res.status(404).json({ error: 'not found' });
     });
   };
-  app.get('/files/*', sendInside(() => doc.dir));
+  // no-cache = always revalidate (ETag / Last-Modified), so a regenerated figure is never served stale
+  app.get('/files/*', (_req, res, next) => (res.setHeader('Cache-Control', 'no-cache'), next()), sendInside(() => doc.dir));
   app.get('/exports/*', sendInside(() => doc.dir, /\.(pdf|docx|html)$/i));
 
   // ------------------------------------------------------------------ MCP (stateless Streamable HTTP)

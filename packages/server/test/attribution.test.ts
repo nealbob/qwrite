@@ -95,6 +95,22 @@ describe('outside edits', () => {
     ]);
   });
 
+  it('git pull race: the file is written while git holds the index lock, HEAD moves a moment later', async () => {
+    const { pending, events, dir, docPath, svc } = await setup();
+    const lock = path.join(svc.git.gitDir, 'index.lock');
+    await fs.writeFile(lock, '');
+    await fs.writeFile(docPath, DOC.replace('Alpha one.', 'Alpha one, pulled.'), 'utf8');
+    const seen = svc.checkExternal(); // the watcher fires before git updates the ref
+    await new Promise((r) => setTimeout(r, 300));
+    await fs.rm(lock); // git releases the index, then moves the ref
+    await new Promise((r) => setTimeout(r, 30));
+    git(dir, '-c', 'user.name=Remote Pal', '-c', 'user.email=pal@example.com', 'commit', '-q', '-am', 'From the remote');
+    expect(await seen).toBe(true);
+    expect(await pending()).toEqual([['Remote Pal', 'human', ', pulled']]);
+    expect(events.some((e) => e.type === 'outside-edit')).toBe(false);
+    expect(lastVersion(dir, '%an').trim()).toBe('Remote Pal');
+  });
+
   it("outsideEditAuthor 'me' with tracking off: folded into the baseline like the human's own edits", async () => {
     const { outside, pending, events, dir, review } = await setup({ outsideEditAuthor: 'me' });
     await outside((t) => t.replace('Beta two.', 'Beta two, typed in vim.'));

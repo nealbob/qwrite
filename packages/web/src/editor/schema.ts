@@ -688,10 +688,24 @@ export function citeRawText(data: any): string {
 }
 
 /** URL for a document-relative image path. */
+/** View-only cache-busters for local files whose content changed on disk (never part of the document). */
+const assetVersions = new Map<string, number>();
+
+function fileUrlBase(src: string): string {
+  return 'files/' + src.split('/').map(encodeURIComponent).join('/');
+}
+
+/** Record a changed file (path as written in the document); returns its URL without the version. */
+export function bumpAsset(src: string, mtime: number): string {
+  assetVersions.set(src, mtime);
+  return fileUrlBase(src);
+}
+
 export function fileUrl(src: string): string {
   if (!src) return '';
   if (/^([a-z][a-z0-9+.-]*:|\/\/|\/)/i.test(src)) return src;
-  return 'files/' + src.split('/').map(encodeURIComponent).join('/');
+  const v = assetVersions.get(src);
+  return fileUrlBase(src) + (v !== undefined ? `?v=${v}` : '');
 }
 
 /** All schema extensions, without node views or editor behaviour. */
