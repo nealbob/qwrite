@@ -541,7 +541,7 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
     },
     ({ query, limit }) =>
       guarded(async () => {
-        if (!ctx.zotero.isConnected()) throw new Error('No Zotero library is connected (Details > Bibliography in qwrite). Use search_references instead.');
+        if (!ctx.zotero.isConnected()) throw new Error('No Zotero library is connected (File > Settings > Zotero in qwrite). Use search_references instead.');
         const hits = await ctx.zotero.search(query, limit ?? 10);
         const imported = await ctx.bib.sourcedKeys().catch(() => new Map<string, string>());
         return json(hits.map((h) => (imported.has(h.id) ? { ...h, inBib: imported.get(h.id) } : h)));

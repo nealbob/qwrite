@@ -1,4 +1,4 @@
-/* "Track my changes" switch (Changes tab header). */
+/* "Track changes" switch (Changes tab header). */
 .qw-switch { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; user-select: none; }
 .qw-switch-track { position: relative; width: 32px; height: 18px; padding: 0; border: 1px solid #b9c2cc; border-radius: 9px; background: #dfe3e8; cursor: pointer; transition: background 0.15s, border-color 0.15s; flex: none; }
 .qw-switch-track.is-on { background: var(--qw-accent); border-color: var(--qw-accent); }

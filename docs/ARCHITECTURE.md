@@ -303,7 +303,7 @@ read-only preview keeps the whole-node "modified" decoration.
   it makes for an AI / MCP client / unknown outside edit; else qwrite's AI
   email domain `@qwrite.local` (older commits); else a **human collaborator**:
   `authorKind: 'human', self: false`. `Version`, `Change`, `AuthorRange` and
-  `AuthorInfo` carry `self`; tracking, folding ("Track my changes" off folds
+  `AuthorInfo` carry `self`; tracking, folding ("Track changes" off folds
   only the user's edits), `absorbHuman`, the "Mine" filter and the counts use
   `self` (`isSelf()` in core falls back to `authorKind === 'human'` when
   `self` is absent). Collaborators get palette colours like AI authors and
@@ -344,7 +344,7 @@ read-only preview keeps the whole-node "modified" decoration.
   `Outside edit <outside-edit@qwrite.local>` (`OUTSIDE_EDIT_AUTHOR`, tracked
   like an AI change, own neutral colour) plus a `{type:'outside-edit', sha}`
   event so the web app asks who made it; `me` → the human (then folded like
-  the human's own edits when "Track my changes" is off); any other text → an
+  the human's own edits when "Track changes" is off); any other text → an
   AI author of that name. A user's own `git commit` seen this way is the
   human's and follows the same fold rule.
 - **Rewritten history** (rebase, amend, reset in direct mode; a replaced work
@@ -361,7 +361,7 @@ read-only preview keeps the whole-node "modified" decoration.
   the commits a change came from; `POST /api/changes/:id/attribute` (with the
   `ChangeActionRequest` hint, resolved like accept/reject) overrides all of
   them, `POST /api/attribute {shas}` overrides given commits (the outside-edit
-  prompt). Credited to the human while "Track my changes" is off, each
+  prompt). Credited to the human while "Track changes" is off, each
   commit's edit (parent text → commit text, oldest first) is folded into the
   baseline, so it stops being pending exactly as if the human had typed it;
   `always: true` also sets `outsideEditAuthor`. An overridden commit is pinned:
@@ -401,7 +401,7 @@ read-only preview keeps the whole-node "modified" decoration.
   reject all) so comments survive; a thread wholly inside a rejected range
   becomes a point comment after the restored text, and a thread cut by the range
   keeps the part of its anchor that stays.
-- **Track my changes** (`trackHuman`, per document, default **off**, stored
+- **Track changes** (`trackHuman`, per document, default **off**, stored
   in `.qwrite/settings.json` beside the document as
   `{ "documents": { "<file>": { "trackHuman": … } } }`; `GET/PATCH
   /api/settings`, broadcast `settings-changed`). When off, every human write
@@ -613,10 +613,28 @@ creates `.qmd` / `.md` files; the Host/Origin checks apply as everywhere.
   in source mode, on the markdown through the pure commands in
   `web/src/source/commands.ts` (CodeMirror transactions). The File menu (New,
   Open, Open recent, Save, Save a copy as, Export, Commit to branch, Sync,
-  Repository settings, Clone repository, Show in folder, Close) uses the
+  Clone repository, Show in folder, Settings, Close) uses the
   in-app dialogs in `web/src/files/` and `web/src/git/`. Right of the toolbar:
   the branch + Committed/Uncommitted chip (opens Commit) and the Sync button
-  with its ↑/↓ badge (`git/logic.ts`, pure, tested).
+  with its ↑/↓ badge (`git/logic.ts`, pure, tested). Review controls sit over
+  the right pane: "+ New comment", the review view, and the "Track changes"
+  switch (your own edits only; others' edits are always tracked).
+- **Side panes** (`ui/SidePanel.tsx`, `ui/panes.ts`). The left pane has the
+  Outline and Details (yaml) tabs (the latter ends with a compact Zotero status:
+  connection, Sync now, "Zotero settings…"); the right pane has the review tabs
+  with Source control pinned below. Each pane has a drag handle on its inner
+  edge (col-resize; arrow keys nudge, double-click resets 240px / 340px). Widths
+  (`leftWidth`, `rightWidth`, 180px up to half the window) are stored with the
+  open/closed flags in `qwrite.panes` and applied as the `--qw-left-w` /
+  `--qw-right-w` CSS variables, so collapsing and re-opening restores them and
+  the page's ResizeObserver re-fits the sheet.
+- **Settings dialog** (File > Settings…, `ui/SettingsDialog.tsx`, state in
+  `ui/settingsUi.ts`: `openSettings('editor' | 'repository' | 'zotero')`).
+  Editor tab: source colour scheme, line numbers, soft wrap, Vim (the same
+  `source/prefs` store as the View menu) and the per-document page options
+  (same `page/prefs` store). Repository tab: `RepoSettingsForm` from
+  `git/GitUI.tsx` (also opened by the gear in the Source control header).
+  Zotero tab: `ZoteroSettings` (connect, API key, sync, save-back options).
 - **Source mode** uses `@codemirror/lang-markdown` with `@codemirror/language-data`
   for fenced code (Quarto `{r}`, `{python, echo=FALSE}` info strings are mapped to
   the language), `@codemirror/lang-yaml` for front matter, a regex
@@ -647,7 +665,7 @@ creates `.qmd` / `.md` files; the Host/Origin checks apply as everywhere.
   it on page 1 (the layout pass measures from the editor's top). View > "Show
   authors and date (as printed)" (pref key `titleBlock`) adds the rest of the
   title block (subtitle, authors, date, abstract). Other metadata is edited in
-  the Details tab and in source mode.
+  the Details (yaml) tab and in source mode.
 - **Cross-references to unnumbered headings.** Quarto cannot number a `@sec-x`
   that points at a heading with `.unnumbered` / `{-}` (it prints "Section "). The
   @ list (`suggest.ts`, `xrefDetail`) therefore shows such a heading as "Link:

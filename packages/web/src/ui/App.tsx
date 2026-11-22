@@ -16,6 +16,7 @@ import { StartScreen } from '../files/StartScreen';
 import { ReviewOverlays, StatusBar, reviewTabs } from '../review/ui';
 import { TableOverlays } from '../table/TableUI';
 import { GitDialogs } from '../git/GitUI';
+import { SettingsDialog } from './SettingsDialog';
 import { initGit } from '../git/store';
 
 function Desk({ editor }: { editor: ReturnType<typeof useEditor> }) {
@@ -106,6 +107,7 @@ export function App({ controller, extraTabs }: { controller: DocController; extr
         <SuggestMenu />
         <Dialogs />
         <GitDialogs />
+        <SettingsDialog />
         <FileDialog />
         <Toast />
         <ReviewOverlays editor={editor} />

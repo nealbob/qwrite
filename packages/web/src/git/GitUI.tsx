@@ -6,6 +6,7 @@ import { Modal } from '../ui/Dialogs';
 import { openFileDialog } from '../files/store';
 import { cloneFolderName, cloneUrlOk, docBadge, needsCommit, nextStep, syncBadge } from './logic';
 import { setPanes, usePanes } from '../ui/panes';
+import { openSettings } from '../ui/settingsUi';
 import { closeGitDialog, errText, gitUi, openGitDialog, publish, refreshStatus, runSync, startSync, useGitUi } from './store';
 
 /** Source control, pinned at the bottom of the right pane: branch, Commit changes (with +/- lines), Sync. */
@@ -30,7 +31,7 @@ export function SourceControl() {
           </span>
         )}
       </button>
-      <button className="qw-icon-btn qw-icon-sm" title="Repository settings…" aria-label="Repository settings" onClick={() => openGitDialog('settings')}>
+      <button className="qw-icon-btn qw-icon-sm" title="Repository settings…" aria-label="Repository settings" onClick={() => openSettings('repository')}>
         <GearIcon />
       </button>
     </div>
@@ -128,7 +129,6 @@ export function GitDialogs() {
   const dialog = useGitUi((s) => s.dialog);
   if (dialog === 'commit') return <CommitDialog />;
   if (dialog === 'sync') return <SyncDialog />;
-  if (dialog === 'settings') return <RepoSettingsDialog />;
   if (dialog === 'clone') return <CloneDialog />;
   return null;
 }
@@ -285,7 +285,8 @@ function SyncDialog() {
 
 const KIND_LABEL: Record<string, string> = { '': 'Automatic', ai: 'AI', human: 'Person' };
 
-function RepoSettingsDialog() {
+/** The repository settings (Settings > Repository). */
+export function RepoSettingsForm() {
   const st = useGitUi((s) => s.status);
   const [s, setS] = useState<QwriteSettings | null>(null);
   const [ids, setIds] = useState<GitIdentity[]>([]);
@@ -323,7 +324,7 @@ function RepoSettingsDialog() {
     }
   };
   return (
-    <Modal title="Repository settings" onClose={closeGitDialog} wide>
+    <>
       {!s ? (
         <p className="qw-muted">{err ?? 'Loading…'}</p>
       ) : (
@@ -411,14 +412,9 @@ function RepoSettingsDialog() {
             </table>
           </fieldset>
           {err && <pre className="qw-git-err">{err}</pre>}
-          <div className="qw-row" style={{ justifyContent: 'flex-end' }}>
-            <button className="qw-btn qw-btn-primary" onClick={closeGitDialog}>
-              Done
-            </button>
-          </div>
         </div>
       )}
-    </Modal>
+    </>
   );
 }
 

@@ -55,7 +55,7 @@ export interface ReviewState {
   pendingTick: number;
   /** Bumped to restart the flash animation. */
   flash: { id: string; kind: 'change' | 'thread'; n: number } | null;
-  /** The document's "Track my changes" setting (null until loaded). */
+  /** The document's "Track changes" setting (null until loaded). */
   trackHuman: boolean | null;
   /** The document's authors with their colours (from the last changes response). */
   authors: AuthorInfo[];
@@ -192,7 +192,7 @@ export class ReviewController {
     }
   }
 
-  /** Turn "Track my changes" on or off for this document. */
+  /** Turn "Track changes" on or off for this document. */
   async setTrackHuman(on: boolean): Promise<void> {
     const prev = this.store.get().trackHuman;
     this.store.set({ trackHuman: on });

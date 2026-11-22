@@ -1,0 +1,107 @@
+/**
+ * File > Settings…: one dialog with the editor / view preferences (kept in sync with the View menu,
+ * they share the same stores), the repository settings and the Zotero connection.
+ */
+import { useAppState } from './context';
+import { Modal } from './Dialogs';
+import { closeSettings, openSettings, useSettingsUi, type SettingsTab } from './settingsUi';
+import { ZoteroSettings } from './ZoteroPanel';
+import { RepoSettingsForm } from '../git/GitUI';
+import { setSourcePrefs, useSourcePrefs } from '../source/prefs';
+import { SCHEMES } from '../source/themes';
+import { ZOOMS, setPagePrefs, usePagePrefs, type Zoom } from '../page/prefs';
+
+const TABS: Array<[SettingsTab, string]> = [
+  ['editor', 'Editor'],
+  ['repository', 'Repository'],
+  ['zotero', 'Zotero'],
+];
+
+function EditorSettings() {
+  const scheme = useSourcePrefs((p) => p.scheme);
+  const numbers = useSourcePrefs((p) => p.lineNumbers);
+  const wrap = useSourcePrefs((p) => p.wrap);
+  const vim = useSourcePrefs((p) => p.vim);
+  const path = useAppState((s) => s.payload?.path ?? '');
+  const page = usePagePrefs(path);
+  const hasDoc = !!path;
+  const setPage = (p: Parameters<typeof setPagePrefs>[1]) => setPagePrefs(path, p);
+  return (
+    <>
+      <div className="qw-settings-section">
+        <h4>Source mode</h4>
+        <label className="qw-block">
+          Colour scheme
+          <select className="qw-input" value={scheme} onChange={(e) => setSourcePrefs({ scheme: e.target.value })}>
+            {SCHEMES.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="qw-check">
+          <input type="checkbox" checked={numbers} onChange={(e) => setSourcePrefs({ lineNumbers: e.target.checked })} />
+          <span>Line numbers</span>
+        </label>
+        <label className="qw-check">
+          <input type="checkbox" checked={wrap} onChange={(e) => setSourcePrefs({ wrap: e.target.checked })} />
+          <span>Soft wrap</span>
+        </label>
+        <label className="qw-check">
+          <input type="checkbox" checked={vim} onChange={(e) => setSourcePrefs({ vim: e.target.checked })} />
+          <span>Vim keybindings</span>
+        </label>
+      </div>
+      <div className="qw-settings-section">
+        <h4>Page view{!hasDoc && <span className="qw-muted qw-small"> (open a document to change these; they are kept per document)</span>}</h4>
+        <label className="qw-block">
+          Zoom
+          <select className="qw-input" disabled={!hasDoc} value={String(page.zoom)} onChange={(e) => setPage({ zoom: (e.target.value === 'fit' ? 'fit' : Number(e.target.value)) as Zoom })}>
+            {ZOOMS.map((z) => (
+              <option key={String(z)} value={String(z)}>
+                {z === 'fit' ? 'Fit width' : `${Math.round(z * 100)}%`}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="qw-check">
+          <input type="checkbox" disabled={!hasDoc} checked={page.pageBreaks} onChange={(e) => setPage({ pageBreaks: e.target.checked })} />
+          <span>Show page breaks</span>
+        </label>
+        <label className="qw-check">
+          <input type="checkbox" disabled={!hasDoc} checked={page.titleBlock} onChange={(e) => setPage({ titleBlock: e.target.checked })} />
+          <span>Show authors and date (as printed)</span>
+        </label>
+        <label className="qw-check" title="Split long words across lines with a hyphen">
+          <input type="checkbox" disabled={!hasDoc} checked={page.hyphenate} onChange={(e) => setPage({ hyphenate: e.target.checked })} />
+          <span>Hyphenate words</span>
+        </label>
+        <label className="qw-check">
+          <input type="checkbox" disabled={!hasDoc} checked={page.htmlComments} onChange={(e) => setPage({ htmlComments: e.target.checked })} />
+          <span>Show HTML comments</span>
+        </label>
+      </div>
+    </>
+  );
+}
+
+export function SettingsDialog() {
+  const tab = useSettingsUi((s) => s.open);
+  const hasDoc = useAppState((s) => !!s.payload);
+  if (!tab) return null;
+  return (
+    <Modal title="Settings" onClose={closeSettings} wide>
+      <nav className="qw-tabs qw-settings-tabs" role="tablist">
+        {TABS.map(([id, label]) => (
+          <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'is-active' : ''} onClick={() => openSettings(id)}>
+            {label}
+          </button>
+        ))}
+      </nav>
+      {tab === 'editor' && <EditorSettings />}
+      {tab === 'repository' && (hasDoc ? <RepoSettingsForm /> : <p className="qw-muted">Open a document to see its repository settings.</p>)}
+      {tab === 'zotero' && <ZoteroSettings />}
+    </Modal>
+  );
+}
