@@ -557,7 +557,7 @@ a.qw-btn { text-decoration: none; color: inherit; display: inline-block; }
 .qw-tb-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 10px; }
 .qw-tb-review { flex: none; display: flex; align-items: center; justify-content: flex-end; padding: 6px 10px 6px 8px; }
 .qw-tb-review .qw-tb-group { border-left: 0; padding: 0; gap: 4px; }
-.qw-tb-review.is-over-pane { width: min(var(--qw-right-w), 50vw); border-left: 1px solid var(--qw-line); justify-content: space-between; }
+.qw-tb-review.is-over-pane { width: min(var(--qw-right-w), 50vw); min-width: max-content; border-left: 1px solid var(--qw-line); justify-content: space-between; }
 .qw-tb-review.is-over-pane .qw-tb-group { flex: 1; justify-content: space-between; }
 .qw-tb-review .qw-view-select { min-width: 0; margin-left: 0; }
 .qw-tb-review .qw-view-select + .qw-switch { margin-left: 4px; }

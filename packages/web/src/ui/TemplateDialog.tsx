@@ -19,6 +19,7 @@ import { Modal } from './Dialogs';
 let status: TemplateResponse | null = null;
 const listeners = new Set<() => void>();
 let inflight: Promise<void> | null = null;
+let queued: Promise<void> | null = null;
 
 function emit() {
   for (const l of listeners) l();
@@ -26,7 +27,10 @@ function emit() {
 
 /** Ask the server again (after the format changed, a template was used or regenerated, window focus). */
 export function refreshTemplates(): Promise<void> {
-  inflight ??= api
+  // A request already on its way may predate the change that prompted this call (e.g. the format
+  // PATCH of "Use template"): run once more after it rather than sharing its stale answer.
+  if (inflight) return (queued ??= inflight.then(() => ((queued = null), refreshTemplates())));
+  inflight = api
     .template()
     .then(
       (r) => {
@@ -124,7 +128,7 @@ function TemplateDialog({ onClose }: { onClose: () => void }) {
   const usedNames = new Set(used.map((u) => u.name));
   return (
     <Modal title="Template" onClose={onClose} wide>
-      <div className="qw-form">
+      <div className="qw-form" style={{ overflowWrap: 'anywhere', minWidth: 0 }}>
         <h4>This document</h4>
         {!st && <p className="qw-muted">Loading…</p>}
         {st && !used.length && (

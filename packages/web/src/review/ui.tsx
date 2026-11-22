@@ -868,7 +868,7 @@ export function StatusBar({ editor }: { editor: Editor | null }) {
           onClick={() => go('changes')}
           title={trackHuman ? 'Your edits are tracked for review (switch in the toolbar)' : 'Your edits are saved but not tracked (switch in the toolbar)'}
         >
-          {trackHuman ? 'Tracking my changes' : 'Not tracking my changes'}
+          {trackHuman ? 'Track changes: on' : 'Track changes: off'}
         </button>
       )}
       {per.length > 1 ? (
