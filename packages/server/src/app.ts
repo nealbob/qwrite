@@ -11,7 +11,7 @@ import { AssetWatcher } from './assets.js';
 import { DocService } from './doc.js';
 import { ExportService } from './export.js';
 import { referenceDocFor } from './refdoc.js';
-import { findExtensionDir, formatWithTemplate, generateTemplate, installTemplate, SPEC_FILE, templateStatus } from './template.js';
+import { createTemplate, findExtensionDir, formatWithoutTemplate, formatWithTemplate, generateTemplate, installTemplate, listFonts, readSpecFile, saveSpec, SPEC_FILE, templateStatus } from './template.js';
 import { McpClients, clientDisplayName, createMcpServer, requestAuthor, type AppContext, type McpClientInfo } from './mcp.js';
 import { ReviewService } from './review.js';
 import { RepoService, cloneRepo } from './repo.js';
@@ -366,6 +366,31 @@ export async function createQwriteApp(
       // Installs and generates; the client then sets `format:` through PATCH /api/doc/frontmatter.
       const r = await installTemplate(doc.dir, name);
       return { ...r, format: formatWithTemplate((await doc.getMeta()).format, name) };
+    }),
+  );
+  // Template editor (web/src/ui/TemplateEditor.tsx): read and save a project template's spec, make a new one.
+  app.get('/api/template/spec', wrap((req) => readSpecFile(templateDir(req.query.name))));
+  app.put(
+    '/api/template/spec',
+    wrap((req) => saveSpec(templateDir(req.body?.name), req.body?.spec)),
+  );
+  app.post(
+    '/api/template/new',
+    wrap(async (req) => {
+      const { name, from, title, description } = req.body ?? {};
+      if (typeof name !== 'string' || !name.trim()) throw new HttpError(400, '`name` is required');
+      if (typeof from !== 'string' || !from) throw new HttpError(400, '`from` is required');
+      return createTemplate(doc.dir, name.trim(), from, { title, description });
+    }),
+  );
+  app.get('/api/fonts', wrap((req) => listFonts(req.query.fresh === '1')));
+  // The client saves the returned `format:` with PATCH /api/doc/frontmatter (as for /use).
+  app.post(
+    '/api/template/stop',
+    wrap(async (req) => {
+      const name = req.body?.name;
+      if (typeof name !== 'string' || !name) throw new HttpError(400, '`name` is required');
+      return { format: formatWithoutTemplate((await doc.getMeta()).format, name) };
     }),
   );
   app.post(

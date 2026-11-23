@@ -25,6 +25,13 @@ import {
   typstBeforeBody,
   typstPagePartial,
   templateProvidesFilters,
+  createTemplate,
+  formatWithoutTemplate,
+  parseFontLines,
+  parseWindowsFontNames,
+  readSpecFile,
+  saveSpec,
+  updateSpecText,
 } from '../src/template.js';
 import { readReferenceDoc } from '../src/refdoc.js';
 import { readZip, writeZip, zipEntry } from '../src/tableNote.js';
@@ -366,6 +373,18 @@ describe('bundled templates', () => {
 });
 
 describe('format: when switching templates', () => {
+  it('goes back to plain formats when a template is no longer used', () => {
+    const afl = { 'article-mine-html': { toc: false }, 'article-mine-docx': 'default', 'article-mine-typst': 'default', pdf: 'default' };
+    expect(formatWithoutTemplate(afl, 'article-mine')).toEqual({ html: { toc: false }, docx: 'default', typst: 'default', pdf: 'default' });
+    expect(Object.keys(formatWithoutTemplate(afl, 'article-mine') as object)).toEqual(['html', 'docx', 'typst', 'pdf']);
+    // Another template's formats stay; a plain format already there wins.
+    expect(formatWithoutTemplate({ 'jqas-docx': 'default', docx: { toc: true }, 'other-typst': 'default' }, 'jqas')).toEqual({ docx: { toc: true }, 'other-typst': 'default' });
+    expect(formatWithoutTemplate('jqas-typst', 'jqas')).toBe('typst');
+    expect(formatWithoutTemplate(['jqas-docx', { 'jqas-typst': { toc: true } }], 'jqas')).toEqual(['docx', { typst: { toc: true } }]);
+    // Switching between templates and back round-trips.
+    expect(formatWithTemplate(afl, 'jqas')).toEqual({ 'jqas-html': { toc: false }, 'jqas-docx': 'default', 'jqas-typst': 'default', pdf: 'default' });
+  });
+
   it('renames docx/typst/html keys and keeps options and order', () => {
     expect(formatWithTemplate({ docx: { toc: true }, pdf: 'default', html: 'default' }, 'jqas')).toEqual({ 'jqas-docx': { toc: true }, pdf: 'default', 'jqas-html': 'default' });
     expect(formatWithTemplate({ 'article-typst': { toc: true } }, 'jqas')).toEqual({ 'jqas-typst': { toc: true } });
@@ -442,6 +461,23 @@ describe.skipIf(!hasQuarto)('template HTTP API', () => {
         const gen = await call('POST', '/api/template/generate', {});
         expect(gen.json.results[0].written).toEqual([]);
         expect((await call('POST', '/api/template/generate', { name: 'nope' })).status).toBe(404);
+
+        // The template editor's routes.
+        const spec = await call('GET', '/api/template/spec?name=jqas');
+        expect(spec.json.raw).toMatchObject({ name: 'jqas', fonts: { body: 'Times New Roman' } });
+        const bad = await call('PUT', '/api/template/spec', { name: 'jqas', spec: { ...spec.json.raw, page: { paper: 'b5' } } });
+        expect(bad.status).toBe(400);
+        const saved = await call('PUT', '/api/template/spec', { name: 'jqas', spec: { ...spec.json.raw, justify: true } });
+        expect(saved.status).toBe(200);
+        expect(saved.json.file.raw.justify).toBe(true);
+        expect(saved.json.generated.written).toContain('_extension.yml');
+        const made = await call('POST', '/api/template/new', { name: 'house', from: 'article', title: 'House style' });
+        expect(made.status).toBe(200);
+        expect((await call('POST', '/api/template/new', { name: 'house', from: 'article' })).status).toBe(409);
+        expect((await call('GET', '/api/template')).json.available).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'house', source: 'project', title: 'House style' })]));
+        const fonts = await call('GET', '/api/fonts');
+        expect(['typst', 'system', 'none']).toContain(fonts.json.source);
+        expect(Array.isArray(fonts.json.fonts)).toBe(true);
       } finally {
         await qw.close();
         await rmDir(r.dir);
@@ -449,4 +485,112 @@ describe.skipIf(!hasQuarto)('template HTTP API', () => {
     },
     120_000,
   );
+});
+
+describe('template editor: saving a spec', () => {
+  const text = [
+    '# My template: keep this header comment.',
+    'name: mine',
+    'title: Mine',
+    '',
+    'page:',
+    '  paper: a4',
+    '  margins: 2.54cm   # journal rule',
+    '',
+    'fonts:',
+    '  body: Times New Roman',
+    '',
+    'headings:',
+    '  style: [bold, bold, italic]',
+    '',
+  ].join('\n');
+
+  it('changes only the edited keys and keeps comments', () => {
+    const raw = YAML.parse(text);
+    raw.page.margins = '2cm';
+    raw.fonts.body = 'Georgia';
+    raw.sizes = { body: 12 };
+    raw.headings.style = ['bold', 'italic', 'italic', 'italic', 'italic', 'italic'];
+    const out = updateSpecText(text, raw);
+    expect(out).toContain('# My template: keep this header comment.');
+    expect(out).toMatch(/margins: 2cm\s+# journal rule/);
+    expect(out).toContain('body: Georgia');
+    expect(out).toContain('style: [ bold, italic, italic, italic, italic, italic ]');
+    expect(YAML.parse(out)).toEqual(raw);
+  });
+
+  it('removes keys set back to the default and drops emptied sections', () => {
+    const raw = YAML.parse(text);
+    delete raw.fonts.body;
+    delete raw.page.margins;
+    const out = updateSpecText(text, raw);
+    expect(out).not.toContain('fonts:');
+    expect(out).not.toContain('margins');
+    expect(YAML.parse(out)).toEqual({ name: 'mine', title: 'Mine', page: { paper: 'a4' }, headings: { style: ['bold', 'bold', 'italic'] } });
+  });
+
+  it('quotes what YAML would misread (colours, {page})', () => {
+    const out = updateSpecText(text, { ...YAML.parse(text), colors: { heading: '#1F3A5F' }, footer: { center: '{page} of {pages}' } });
+    expect(YAML.parse(out).colors.heading).toBe('#1F3A5F');
+    expect(YAML.parse(out).footer.center).toBe('{page} of {pages}');
+  });
+
+  describe('on disk', () => {
+    let root: string;
+    beforeAll(async () => {
+      root = await fs.mkdtemp(path.join(os.tmpdir(), 'qwrite-tpledit-'));
+      await fs.mkdir(path.join(root, '.git'));
+    });
+    afterAll(() => rmDir(root));
+
+    it('makes a new template from a bundled one, then saves edits and regenerates', async () => {
+      const r = await createTemplate(root, 'mine', 'jqas', { title: 'My journal', bundledDir: BUNDLED_DIR, base: fakeBase() });
+      expect(r.dir).toBe(path.join(root, '_extensions', 'mine'));
+      expect(r.generated.written).toContain('_extension.yml');
+      const f = await readSpecFile(r.dir);
+      expect(f.raw).toMatchObject({ name: 'mine', title: 'My journal', fonts: { body: 'Times New Roman' } });
+      expect(f.text).toContain('made from "jqas"');
+      expect(f.errors).toEqual([]);
+
+      const saved = await saveSpec(r.dir, { ...f.raw, name: 'renamed', fonts: { ...(f.raw!.fonts as object), body: 'Georgia' } }, { base: fakeBase() });
+      expect(saved.file.raw).toMatchObject({ name: 'mine', fonts: { body: 'Georgia' } }); // the folder name wins
+      expect(saved.generated.written).toContain('_extension.yml');
+      expect(await isStale(r.dir)).toBe(false);
+      expect(saved.file.text).toContain('made from "jqas"');
+
+      await expect(saveSpec(r.dir, { ...f.raw, page: { paper: 'b5' } }, { base: fakeBase() })).rejects.toThrow(/page\.paper/);
+      expect((await readSpecFile(r.dir)).raw).toMatchObject({ page: { paper: 'a4' } }); // nothing written
+    });
+
+    it('refuses a bad or taken name and an unknown source', async () => {
+      await expect(createTemplate(root, 'mine', 'jqas', { bundledDir: BUNDLED_DIR, base: fakeBase() })).rejects.toThrow(/already/);
+      await expect(createTemplate(root, 'a b', 'jqas', { bundledDir: BUNDLED_DIR })).rejects.toThrow(/cannot be a template name/);
+      await expect(createTemplate(root, 'other', 'nope', { bundledDir: BUNDLED_DIR })).rejects.toThrow(/no template "nope"/);
+    });
+
+    it('copies from a project template too', async () => {
+      const r = await createTemplate(root, 'mine2', 'mine', { bundledDir: BUNDLED_DIR, base: fakeBase() });
+      expect((await readSpecFile(r.dir)).raw).toMatchObject({ name: 'mine2', title: 'mine2', fonts: { body: 'Georgia' } });
+    });
+  });
+});
+
+describe('font lists', () => {
+  it('reads typst fonts output', () => {
+    const CR = String.fromCharCode(13), LF = String.fromCharCode(10);
+    expect(parseFontLines(['Arial' + CR, 'Cambria', '', 'Arial', '  Times New Roman ', ''].join(LF))).toEqual(['Arial', 'Cambria', 'Times New Roman']);
+  });
+
+  it('reads Windows registry font names as families', () => {
+    const out = [
+      'HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts',
+      '    Arial (TrueType)    REG_SZ    arial.ttf',
+      '    Arial Bold Italic (TrueType)    REG_SZ    arialbi.ttf',
+      '    Cambria & Cambria Math (TrueType)    REG_SZ    cambria.ttc',
+      '    Segoe UI Semibold (TrueType)    REG_SZ    seguisb.ttf',
+      '    Times New Roman Bold (TrueType)    REG_SZ    timesbd.ttf',
+      '',
+    ].join('\r\n');
+    expect(parseWindowsFontNames(out)).toEqual(['Arial', 'Cambria', 'Cambria Math', 'Segoe UI', 'Times New Roman']);
+  });
 });

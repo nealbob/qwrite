@@ -24,12 +24,14 @@ import {
   splitExtensionFormat,
   splitPlaceholders,
   TYPST_PAPER,
+  type FontsResponse,
   type TemplateGenerateResult,
   type TemplateHeaderFooter,
   type TemplateInfo,
   type TemplateParseResult,
   type TemplateResponse,
   type TemplateSpec,
+  type TemplateSpecFile,
   type TemplateTextPart,
 } from '@qwrite/core';
 import { readZip, writeZip, zipEntry } from './tableNote.js';
@@ -779,6 +781,40 @@ export function formatWithTemplate(format: unknown, name: string): unknown {
 }
 
 /**
+ * The `format:` value after the document stops using template `name`: `<name>-docx` / `-typst` / `-html`
+ * become plain `docx` / `typst` / `html`, keeping their options and order (a plain format already there
+ * wins: the template's entry is dropped). Other formats stay.
+ */
+export function formatWithoutTemplate(format: unknown, name: string): unknown {
+  const plain = (k: string): string => {
+    const x = splitExtensionFormat(k);
+    return x && x.template === name ? x.base : k;
+  };
+  if (typeof format === 'string') return plain(format);
+  if (Array.isArray(format)) {
+    const out: unknown[] = [];
+    const seen = new Set<string>();
+    for (const e of format) {
+      const k = typeof e === 'string' ? plain(e) : isObj(e) ? Object.keys(e).map(plain)[0] : null;
+      if (k && seen.has(k)) continue;
+      if (k) seen.add(k);
+      out.push(typeof e === 'string' ? k : isObj(e) ? Object.fromEntries(Object.entries(e).map(([kk, v]) => [plain(kk), v])) : e);
+    }
+    return out;
+  }
+  if (isObj(format)) {
+    const out: Meta = {};
+    for (const [k, v] of Object.entries(format)) {
+      const p = plain(k);
+      if (p !== k && p in format) continue;
+      out[p] = v;
+    }
+    return out;
+  }
+  return format;
+}
+
+/**
  * Make template `name` available to the document: a project template is used where it is; a bundled one
  * is copied (its spec only) to `<docDir>/_extensions/<name>/`, never over an existing folder. Then the
  * files are generated when stale.
@@ -818,4 +854,200 @@ export async function refreshUsedTemplates(meta: Meta, docDir: string): Promise<
     }
   }
   return notes;
+}
+
+// ---------------------------------------------------------------------------
+// Template editor: read and save a project template's spec, make a new template from another
+
+/** A project template's spec file (`GET /api/template/spec`). */
+export async function readSpecFile(dir: string): Promise<TemplateSpecFile> {
+  const { text, parsed } = await readSpec(dir);
+  let raw: Record<string, unknown> | null = null;
+  try {
+    const v = YAML.parse(text);
+    raw = isObj(v) ? v : v == null ? {} : null;
+  } catch {
+    raw = null;
+  }
+  return { name: path.basename(dir), dir, raw, text, errors: parsed.errors, warnings: parsed.warnings };
+}
+
+const deepEqual = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * The spec text with `next` (the parsed YAML, changed) written over it, changing only the keys that
+ * differ, so comments, key order and formatting of the rest are kept. Lists of scalars are written in
+ * flow style (`[bold, bold, italic]`), as the bundled templates write them.
+ */
+export function updateSpecText(text: string, next: Record<string, unknown>): string {
+  const doc = YAML.parseDocument(text);
+  if (doc.errors.length) throw new HttpError(400, `${SPEC_FILE} is not valid YAML (${doc.errors[0].message.split('\n')[0]}): fix it in a text editor first`);
+  const prev = doc.toJS() as unknown;
+  const node = (v: unknown) => {
+    const n = doc.createNode(v);
+    if (Array.isArray(v) && v.every((x) => x == null || typeof x !== 'object') && YAML.isSeq(n)) n.flow = true;
+    return n;
+  };
+  const apply = (p: unknown, n: Record<string, unknown>, at: string[]) => {
+    const old = isObj(p) ? p : {};
+    for (const [k, v] of Object.entries(n)) {
+      if (v === undefined) continue;
+      if (isObj(v) && isObj(old[k]) && Object.keys(v).length) apply(old[k], v, [...at, k]);
+      else if (!(k in old) || !deepEqual(old[k], v)) {
+        const cur = doc.getIn([...at, k], true);
+        if (YAML.isScalar(cur) && (v === null || typeof v !== 'object')) {
+          // In place, so the value's comment (`margins: 2.54cm   # journal rule`) stays.
+          cur.value = v;
+          if (typeof v === 'string' && cur.type && cur.type !== 'PLAIN') cur.type = undefined;
+          continue;
+        }
+        const n = node(v);
+        if (YAML.isNode(cur) && YAML.isNode(n)) {
+          n.comment = cur.comment;
+          n.commentBefore = cur.commentBefore;
+        }
+        doc.setIn([...at, k], n);
+      }
+    }
+    for (const k of Object.keys(old)) if (!(k in n) || n[k] === undefined) doc.deleteIn([...at, k]);
+  };
+  if (!isObj(prev)) doc.contents = doc.createNode(next) as typeof doc.contents;
+  else apply(prev, next, []);
+  // A section left empty by deletions (`fonts: {}`) is dropped.
+  if (YAML.isMap(doc.contents))
+    for (const pair of [...doc.contents.items]) if (YAML.isMap(pair.value) && !pair.value.items.length) doc.delete(pair.key);
+  return doc.toString({ lineWidth: 0 });
+}
+
+/**
+ * Write the editor's spec (`raw`: the YAML values as `readSpecFile` gave them, changed) to the template
+ * in `dir` and regenerate it. A spec with errors is refused (nothing is written). The folder name is the
+ * template's name: `name:` cannot be changed here.
+ */
+export async function saveSpec(dir: string, raw: unknown, opts: { base?: Buffer } = {}): Promise<{ file: TemplateSpecFile; generated: TemplateGenerateResult }> {
+  if (!isObj(raw)) throw new HttpError(400, '`spec` must be a mapping');
+  const name = path.basename(dir);
+  const next = { ...raw, name };
+  const check = normalizeTemplateSpec(next, name);
+  if (check.errors.length) throw new HttpError(400, `the template has errors:\n- ${check.errors.join('\n- ')}`);
+  const file = path.join(dir, SPEC_FILE);
+  const text = await fs.readFile(file, 'utf8');
+  const out = updateSpecText(text, next);
+  if (out !== text) await fs.writeFile(file, out, 'utf8');
+  const generated = await generateTemplate(dir, opts);
+  return { file: await readSpecFile(dir), generated };
+}
+
+/**
+ * A new project template `name` (in `<docDir>/_extensions/<name>/`) made from template `from` (a project
+ * or bundled one): its spec is copied with `name`, `title` and `description` set, then generated.
+ */
+export async function createTemplate(
+  docDir: string,
+  name: string,
+  from: string,
+  o: { title?: string; description?: string; bundledDir?: string; base?: Buffer } = {},
+): Promise<{ dir: string; generated: TemplateGenerateResult }> {
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name))
+    throw new HttpError(400, `"${name}" cannot be a template name: use letters, digits, - and _ (it becomes the folder name and the formats ${name}-docx etc.)`);
+  if (findExtensionDir(docDir, name)) throw new HttpError(409, `there is already a template or extension called "${name}"`);
+  const project = findExtensionDir(docDir, from);
+  const src = project?.hasSpec ? project.dir : path.join(o.bundledDir ?? BUNDLED_DIR, from);
+  let text: string;
+  try {
+    text = await fs.readFile(path.join(src, SPEC_FILE), 'utf8');
+  } catch {
+    throw new HttpError(404, `no template "${from}" to start from`);
+  }
+  const doc = YAML.parseDocument(text);
+  if (doc.errors.length || !YAML.isMap(doc.contents)) throw new HttpError(400, `${path.join(src, SPEC_FILE)} is not a valid template`);
+  doc.set('name', name);
+  doc.set('title', o.title?.trim() || name);
+  if (o.description != null) doc.set('description', o.description.trim());
+  // The copied header comment describes the original template: say where this one came from instead.
+  doc.commentBefore = ` qwrite template "${name}", made from "${from}".\n Edit it in qwrite (the Template tab) or here; qwrite generates the other files in this folder from it.`;
+  const dir = path.join(docDir, '_extensions', name);
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, SPEC_FILE), doc.toString({ lineWidth: 0 }), 'utf8');
+  return { dir, generated: await generateTemplate(dir, { base: o.base }) };
+}
+
+// ---------------------------------------------------------------------------
+// Installed fonts, for the editor's font fields
+
+const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' });
+
+/** Family names from `typst fonts` output (one per line; duplicates and blank lines dropped). */
+export function parseFontLines(out: string): string[] {
+  const seen = new Set<string>();
+  for (const l of out.split(/\r?\n/)) {
+    const f = l.trim();
+    if (f && !/^(warning|error|help|hint)\b/i.test(f)) seen.add(f);
+  }
+  return [...seen].sort(byName);
+}
+
+const STYLE_WORDS =
+  /\s+(Bold|Italic|Oblique|Light|Semilight|SemiLight|Semibold|SemiBold|Demibold|DemiBold|Black|Heavy|Medium|Thin|ExtraLight|UltraLight|ExtraBold|UltraBold|Condensed|Cond|Narrow|Regular|BoldItalic)(\s.*)?$/;
+
+/** Font families from `reg query ...\Fonts` output: value names such as "Arial Bold Italic (TrueType)", "Cambria & Cambria Math (TrueType)". */
+export function parseWindowsFontNames(out: string): string[] {
+  const seen = new Set<string>();
+  for (const l of out.split(/\r?\n/)) {
+    const m = /^\s+(.+?)\s+REG_(?:EXPAND_)?SZ\s/.exec(l);
+    if (!m) continue;
+    const names = m[1].replace(/\s*\([^)]*\)\s*$/, '');
+    for (const part of names.split(/\s*&\s*/)) {
+      const f = part.replace(STYLE_WORDS, '').trim();
+      if (f) seen.add(f);
+    }
+  }
+  return [...seen].sort(byName);
+}
+
+let fontCache: Promise<FontsResponse> | null = null;
+
+/**
+ * The font families on this computer: Quarto's Typst list first (the fonts a Typst/PDF render can use),
+ * else the operating system's (Windows registry, `fc-list` elsewhere). Cached for the process; `fresh`
+ * asks again (after installing a font).
+ */
+export function listFonts(fresh = false): Promise<FontsResponse> {
+  if (fresh) fontCache = null;
+  fontCache ??= (async (): Promise<FontsResponse> => {
+    try {
+      const r = await run('quarto', ['typst', 'fonts'], { timeoutMs: 60_000 });
+      // Quarto's Typst prints the list to stderr (Quarto 1.8); plain Typst to stdout.
+      const fonts = parseFontLines(`${r.stdout.toString('utf8')}\n${r.stderr}`);
+      if (r.code === 0 && fonts.length > 3) return { fonts, source: 'typst' };
+    } catch {
+      /* no quarto */
+    }
+    try {
+      if (process.platform === 'win32') {
+        let out = '';
+        for (const root of ['HKLM', 'HKCU']) {
+          const r = await run('reg', ['query', `${root}\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts`], { timeoutMs: 20_000 }).catch(() => null);
+          out += r?.stdout.toString('utf8') ?? '';
+        }
+        const fonts = parseWindowsFontNames(out);
+        if (fonts.length) return { fonts, source: 'system' };
+      } else {
+        const r = await run('fc-list', [':', 'family'], { timeoutMs: 20_000 });
+        const fonts = parseFontLines(
+          r.stdout
+            .toString('utf8')
+            .split(/\r?\n/)
+            .map((l) => l.split(',')[0])
+            .join('\n'),
+        );
+        if (r.code === 0 && fonts.length) return { fonts, source: 'system' };
+      }
+    } catch {
+      /* no list */
+    }
+    fontCache = null; // try again next time
+    return { fonts: [], source: 'none' };
+  })();
+  return fontCache;
 }

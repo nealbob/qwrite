@@ -610,6 +610,11 @@ All JSON. Types in `@qwrite/core`.
 | `POST /api/template/generate` | `{ name? }` | `{ results: TemplateGenerateResult[] }`; regenerates that template (default: every one the document uses); 400 with the spec's errors, 404 no spec |
 | `POST /api/template/use` | `{ name }` | `{ dir, copied, generated, format }`; copies a bundled template to `<doc folder>/_extensions/<name>/` (a project one is used in place), generates it, and returns the new `format:` value, which the client saves with `PATCH /api/doc/frontmatter` |
 | `POST /api/template/reveal` | `{ name }` | `{ ok }`; shows the template's `qwrite-template.yml` in the file manager |
+| `GET /api/template/spec?name=` | | `TemplateSpecFile`: a project template's spec as written (`raw`, the parsed YAML; null when it is not valid YAML), its text, errors and warnings |
+| `PUT /api/template/spec` | `{ name, spec }` | `{ file, generated }`; writes the changed keys of `spec` (the raw YAML values) into `qwrite-template.yml`, keeping comments, then regenerates; 400 with the errors (nothing written). `name:` stays the folder name |
+| `POST /api/template/new` | `{ name, from, title?, description? }` | `{ dir, generated }`; copies template `from` (project or bundled) to `<doc folder>/_extensions/<name>/` with the new name and title, and generates it; 409 when the name is taken |
+| `POST /api/template/stop` | `{ name }` | `{ format }`; the `format:` value with `<name>-docx/-typst/-html` back to plain `docx`/`typst`/`html` (options kept; a plain one already there wins), which the client saves with `PATCH /api/doc/frontmatter`. The template's folder stays |
+| `GET /api/fonts` | `?fresh=1` | `FontsResponse`: font families from `quarto typst fonts` (`source: typst`), else the system's (Windows registry, `fc-list`), else none; cached per process |
 | `GET /api/fs/list?dir=` | | `FsListResponse`: sub-folders and `.qmd`/`.md` files of `dir` (absolute) with `parent` and `places`; empty `dir` lists the drives (Windows) or `/` |
 | `GET /api/fs/recent` | | `{ current: string \| null, recent: RecentDoc[] }` (from `~/.qwrite/recent.json`, or `$QWRITE_HOME/.qwrite/`) |
 | `POST /api/fs/open` | `{ path }` | `{ path }`; makes it the active document |
@@ -953,12 +958,36 @@ tables). Re-read on window focus, so edits to the spec in another program show
 up.
 
 **UI**: File > Template… (`openTemplateDialog`, mounted on its own root)
-shows the templates in use (stale state, errors, warnings, Regenerate, Show
-spec in folder) and the available ones; *Use template* installs and
+shows the templates in use (stale state, errors, warnings, Edit, Regenerate,
+Show spec in folder) and the available ones (Edit for project ones, *New
+from this…* for any: `POST /api/template/new`, optionally used for the
+document at once); *Use template* installs and
 generates, then sets `format:` through the front-matter PATCH (other YAML
 stays verbatim): `docx`/`typst`/`html` (or another template's formats) are
 renamed to `<name>-…` keeping their options; with none of those, all three
 are added.
+
+**Editor**: the left pane's Template tab (`web/src/ui/TemplateEditor.tsx`)
+edits a project template's spec as written: the raw YAML values
+(`GET /api/template/spec`), changed through the pure helpers in
+`templateRaw.ts` (a blank field removes the key, i.e. the default; margins
+one length or per side; heading lists written out for all six levels;
+header/footer as the non-empty slots or `false`). Each change is normalised
+with core's `normalizeTemplateSpec`: errors show at their fields and block
+Save, and the result goes to the page preview at once (`setTemplateDraft`,
+merged over the saved spec by `useTemplateSpecs`). Save is
+`PUT /api/template/spec`; the server's `updateSpecText` sets only the keys
+that differ in the YAML document (scalars in place, so their comments stay),
+deletes removed ones and drops emptied sections. Font fields are a combobox
+over `GET /api/fonts`, each name drawn in its own face; a name not in the
+Typst list is flagged (a PDF would fall back), but allowed (Word substitutes).
+Unsaved changes live in a module store, so they survive switching tabs; on
+window focus the file is re-read only when nothing is unsaved. The tab's
+template list picks what to *edit*; *Use it for this document* and *Stop
+using* switch the document (`applyTemplateToDocument` /
+`stopTemplateForDocument` in TemplateDialog.tsx, shared with the dialog), and
+the tab follows the document to its new template unless there are unsaved
+changes.
 
 **Bundled templates** (`templates/<name>/`, spec plus generated files, so each
 folder is also a usable Quarto extension): `jqas` (Journal of Quantitative

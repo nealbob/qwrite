@@ -48,9 +48,15 @@ settings, HTML CSS and `_brand.yml`), so the document uses
 with plain `quarto render`; the page preview follows the same spec. **File >
 Template…** lists the templates in your project and the bundled ones
 (`templates/jqas` for JQAS submissions, `templates/article`); *Use template*
-copies one next to the document and switches its formats. Edit the YAML in a
-text editor; exports regenerate the files when it changed (or run
-`qwrite template _extensions/<name>`). Commit the `_extensions` folder.
+copies one next to the document and switches its formats (*Stop using* goes
+back to Quarto's plain formats), and *New from this…* makes your own copy
+under a new name. Edit a template in the
+**Template** tab of the left pane: a form for every setting, with the
+installed fonts to pick from (Quarto's Typst list) and the page following
+each change before you save; Save writes the YAML (keeping its comments) and
+regenerates the files. The YAML can still be edited in a text editor; exports
+regenerate the files when it changed (or run `qwrite template
+_extensions/<name>`). Commit the `_extensions` folder.
 
 Development mode, with hot reload for the web UI (Vite on port 5173,
 proxying to the server):

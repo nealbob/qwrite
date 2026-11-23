@@ -659,6 +659,26 @@ export interface TemplateResponse {
   available: TemplateInfo[];
 }
 
+/** `GET /api/template/spec?name=`: a project template's spec file, for the template editor. */
+export interface TemplateSpecFile {
+  name: string;
+  /** Folder holding qwrite-template.yml (absolute). */
+  dir: string;
+  /** The parsed YAML (as written: lengths keep their units). Null when the file is not valid YAML. */
+  raw: Record<string, unknown> | null;
+  /** The file's text. */
+  text: string;
+  errors: string[];
+  warnings: string[];
+}
+
+/** `GET /api/fonts`: font family names the renderers can find on this computer. */
+export interface FontsResponse {
+  fonts: string[];
+  /** typst: from Quarto's Typst (`quarto typst fonts`); system: the operating system's list; none: no list. */
+  source: 'typst' | 'system' | 'none';
+}
+
 export interface TemplateGenerateResult {
   name: string;
   dir: string;
