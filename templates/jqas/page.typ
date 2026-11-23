@@ -30,3 +30,4 @@ $endif$
 #show footnote.entry: set text(size: 10pt)
 #show raw: set text(font: ("Consolas",))
 #show link: set text(fill: rgb("#000000"))
+#let horizontalrule = line(length: 100%, stroke: 0.6pt + rgb("#000000"))

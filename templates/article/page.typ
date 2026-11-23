@@ -31,4 +31,5 @@ $endif$
 #show footnote.entry: set text(size: 9pt)
 #show raw: set text(font: ("Courier New",))
 #show link: set text(fill: rgb("#1F4E79"))
+#let horizontalrule = line(length: 100%, stroke: 0.6pt + rgb("#000000"))
 #show figure.caption: it => context [#text(weight: "bold")[#it.supplement #it.counter.display(it.numbering)]#it.separator#it.body]

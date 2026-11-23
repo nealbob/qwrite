@@ -906,7 +906,8 @@ hash of the spec text and the generator version):
   Paragraph, Compact, Title, Subtitle, Heading 1-6, Caption, Table Caption,
   Image Caption, Table Note, Footnote Text, Bibliography, Abstract, the
   "Table" table style with rules above and below the header row only; theme
-  accent colours and heading theme fonts replaced), the `<w:sectPr>` of
+  accent colours and heading theme fonts replaced; Normal, and so every
+  paragraph style, has a right tab stop at the text width for `.right` spans), the `<w:sectPr>` of
   `word/document.xml` (paper, orientation, margins) and header/footer parts
   (one paragraph, left/centre/right on tab stops; `{page}` `{pages}`
   `{title}` `{author}` become PAGE, NUMPAGES, TITLE and AUTHOR fields; Pandoc
@@ -919,7 +920,11 @@ hash of the spec text and the generator version):
   partial (Quarto's own page set-up, so front-matter `papersize`/`margin`/
   `page-numbering` still win, plus header/footer, `par` leading/spacing/indent,
   heading/caption/table/footnote/link/code rules, and `article.with(...)` for
-  the title's font and size) and `qwrite-before.typ` (`include-before-body`:
+  the title's font and size; `horizontalrule` redefined as a full-width line
+  in the heading colour, as in Word and HTML, where Quarto's is the middle
+  half; `footer: none` sets `page-numbering: false` in `_extension.yml`, since
+  Quarto numbers Typst pages by default and the string `none` reaches Typst
+  as a bad pattern) and `qwrite-before.typ` (`include-before-body`:
   `set par(justify: …)`, which must come after Quarto's `article()`). Word
   line spacing maps to Typst leading as `1.2 × multiple × size − 0.66 em`.
 - HTML: `qwrite-template.css` (body and heading fonts, size, line height,
@@ -931,6 +936,21 @@ hash of the spec text and the generator version):
 - `_extension.yml`: `contributes.formats` with `common` (`tbl-cap-location`,
   `fig-cap-location`, `number-sections`, `crossref.title-delim`), `docx`,
   `typst`, `html`.
+- The export's Lua filters, so a plain `quarto render` matches QWrite's
+  export: `qwrite-typst.lua`, `qwrite-tables.lua` and `qwrite-right.lua`
+  (below). The export adds its own copy of a filter only when the template
+  does not provide it (`templateProvidesFilters`).
+
+**Right-aligned text**: `[text]{.right}` puts text at the right margin, for a
+CV's dates (`### Senior Economist [2015 – present]{.right}`) or a letter's
+date line (`server/src/rightAlign.ts`). Markdown has no tab stops, so a Lua
+filter replaces the span: Word, a tab run (to the template's right tab stop;
+with another reference document it reaches only the next default stop: Word's
+positional tab `w:ptab` needs no stop but LibreOffice reads it as a plain
+tab); Typst, `#h(1fr);` (the `;` ends the expression, so "(2004)" after it
+stays text); HTML, the span with `style="float: right;"`; LaTeX, `\hfill`.
+The export adds the filter when the text has a `.right` span
+(`usesRightSpans`). The editor floats the span right too (`styles.css`).
 
 **Regeneration**: a template is *stale* when `_extension.yml` is missing, any
 output is missing, or its hash differs from the spec's. `POST
@@ -993,7 +1013,11 @@ changes.
 folder is also a usable Quarto extension): `jqas` (Journal of Quantitative
 Analysis in Sports submissions; replaces `make_reference_docx.py` and
 `jqas-reference.docx`, now `templates/jqas/reference.docx`) and `article`
-(A4, 2.5 cm, 11 pt). A test fails when a bundled spec changes without
+(A4, 2.5 cm, 11 pt) and `cv` (a CV or cover letter: A4, 2 cm, 10.5 pt
+Calibri, navy headings, no header or footer). `cv` expects no `title:`: the
+name is the level-1 heading, sections are level 2, a job is a level-3
+heading with its dates in a `.right` span, and `---` draws the rule under the
+contact line. A test fails when a bundled spec changes without
 regenerating (`qwrite template templates/<name>`).
 
 Limitations: one header/footer for all pages (no first-page or odd/even

@@ -8,6 +8,7 @@ import { ExportService } from '../src/export.js';
 import { ReviewService } from '../src/review.js';
 import { makeRepo, rmDir } from './helpers.js';
 import YAML from 'yaml';
+import { usesRightSpans } from '../src/rightAlign.js';
 import { appendFilter, crc32, readZip, shrinkDocxTableNoteStyle, shrinkTableNoteStyleXml, usesTableNote, writeZip } from '../src/tableNote.js';
 
 const FIXTURES = path.resolve(import.meta.dirname, '../../../fixtures');
@@ -71,6 +72,31 @@ describe('export', () => {
     expect(exp.adjustForExport('No tables.\n', {}, 'docx', undefined, undefined, 'h.lua').tableHeader).toBe(false);
     expect(YAML.parse(exp.adjustForExport(doc, {}, 'docx', undefined, undefined, 'h.lua').source.split('---\n')[1]).filters).toEqual(['h.lua']);
   });
+
+  it('adds the right-align filter only when the text has a .right span', async () => {
+    const { exp } = await setup('---\ntitle: x\n---\n\nText.\n');
+    const doc = '### Senior Economist [2015 – present]{.right}\n';
+    for (const f of ['docx', 'typst', 'html']) expect(exp.adjustForExport(doc, {}, f, undefined, undefined, undefined, 'r.lua').right).toBe(true);
+    expect(YAML.parse(exp.adjustForExport(doc, {}, 'docx', undefined, undefined, undefined, 'r.lua').source.split('---\n')[1]).filters).toEqual(['r.lua']);
+    expect(exp.adjustForExport('Text [x]{.rightmost} and .right here.\n', {}, 'docx', undefined, undefined, undefined, 'r.lua').right).toBe(false);
+    expect(usesRightSpans('[2015]{#d .right}')).toBe(true);
+    expect(usesRightSpans('[2015]{.x .right .y}')).toBe(true);
+  });
+
+  it('puts [text]{.right} at the right margin in docx, typst (pdf) and html', async () => {
+    // "(2004)" right after the Typst #h(1fr) must stay text, not become call arguments.
+    const doc = '---\ntitle: T\n---\n\n### Senior Economist [2015 – present]{.right}\n\nGraduate [(2004 – 2005)]{.right}\n';
+    const { exp } = await setup(doc);
+    const docx = await exp.export({ format: 'docx' });
+    expect(docx.ok, docx.log).toBe(true);
+    const body = readZip(await fs.readFile(docx.outputPath!)).find((e) => e.name === 'word/document.xml')!.data().toString('utf8');
+    expect(body).toMatch(/Senior Economist[\s\S]*?<w:tab\/>[\s\S]*?2015 – present/);
+    const html = await exp.export({ format: 'html' });
+    expect(html.ok, html.log).toBe(true);
+    expect(await fs.readFile(html.outputPath!, 'utf8')).toContain('<span class="right" style="float: right;">2015 – present</span>');
+    const pdf = await exp.export({ format: 'pdf' });
+    expect(pdf.ok, pdf.log).toBe(true);
+  }, 300_000);
 
   it('makes a pandoc-created Table Note style small, leaving a user-defined one alone', () => {
     const styles = (tn: string) =>

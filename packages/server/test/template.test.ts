@@ -210,6 +210,8 @@ describe('reference.docx generator', () => {
     expect(style(st, 'FirstParagraph')).toContain('<w:ind w:firstLine="0" />');
     expect(style(st, 'Compact')).toContain('<w:jc w:val="left" />');
     expect(style(st, 'Normal')).toContain('w:line="300" w:lineRule="exact"');
+    // A right tab stop at the text width (A4 less the default 2.54 cm margins) for [text]{.right}, before <w:spacing> (schema order).
+    expect(style(st, 'Normal')).toContain('<w:tabs><w:tab w:val="right" w:pos="9026" /></w:tabs><w:spacing');
     expect(style(st, 'Heading1')).toContain('<w:color w:val="1F4E79" />');
     expect(style(st, 'Heading1Char')).toContain('<w:color w:val="1F4E79" />');
     const hdr = f['word/header1.xml'];
@@ -268,10 +270,26 @@ describe('Typst, HTML and _extension.yml generators', () => {
     const ext = YAML.parse(y);
     const f = ext.contributes.formats;
     expect(f.common).toEqual({ 'tbl-cap-location': 'bottom', 'fig-cap-location': 'bottom', 'number-sections': true, crossref: { 'title-delim': '.' } });
-    expect(f.docx).toEqual({ 'reference-doc': 'reference.docx', filters: ['qwrite-tables.lua'] });
-    expect(f.typst).toMatchObject({ papersize: 'us-letter', mainfont: 'Charter', fontsize: '10pt', 'section-numbering': '1.1.1', 'template-partials': ['page.typ'], 'include-before-body': ['qwrite-before.typ'], filters: ['qwrite-typst.lua', 'qwrite-tables.lua'] });
+    expect(f.docx).toEqual({ 'reference-doc': 'reference.docx', filters: ['qwrite-tables.lua', 'qwrite-right.lua'] });
+    expect(f.typst).toMatchObject({
+      papersize: 'us-letter',
+      mainfont: 'Charter',
+      fontsize: '10pt',
+      'section-numbering': '1.1.1',
+      'template-partials': ['page.typ'],
+      'include-before-body': ['qwrite-before.typ'],
+      filters: ['qwrite-typst.lua', 'qwrite-tables.lua', 'qwrite-right.lua'],
+    });
     expect(f.typst.margin).toEqual({ top: '2cm', right: '2cm', bottom: '2cm', left: '2cm' });
-    expect(f.html).toEqual({ css: ['qwrite-template.css'] });
+    // A footer (the default page number): Quarto's own page numbering is left alone.
+    expect(f.typst).not.toHaveProperty('page-numbering');
+    expect(f.html).toEqual({ css: ['qwrite-template.css'], filters: ['qwrite-right.lua'] });
+  });
+
+  it('footer: none turns off the Typst page numbers; `---` is a full-width rule', () => {
+    const { spec: bare } = normalizeTemplateSpec({ name: 'bare', footer: 'none', colors: { heading: '#1F3864' } });
+    expect(YAML.parse(extensionYml(bare, 'x')).contributes.formats.typst['page-numbering']).toBe(false);
+    expect(typstPagePartial(bare)).toContain('#let horizontalrule = line(length: 100%, stroke: 0.6pt + rgb("#1F3864"))');
   });
 
   it('_brand.yml and CSS carry the typography', () => {
@@ -316,12 +334,13 @@ describe('templates on disk', () => {
   it('generates next to the spec and is then up to date', async () => {
     const dir = path.join(root, '_extensions', 'house');
     const r = await generateTemplate(dir, { base: fakeBase() });
-    expect(r.written.sort()).toEqual(['_brand.yml', '_extension.yml', 'page.typ', 'qwrite-before.typ', 'qwrite-tables.lua', 'qwrite-template.css', 'qwrite-typst.lua', 'reference.docx']);
+    expect(r.written.sort()).toEqual(['_brand.yml', '_extension.yml', 'page.typ', 'qwrite-before.typ', 'qwrite-right.lua', 'qwrite-tables.lua', 'qwrite-template.css', 'qwrite-typst.lua', 'reference.docx']);
     expect(await isStale(dir)).toBe(false);
     // The export does not add its own copies of the filters the extension runs.
     const docDir = path.join(root, 'paper', 'sub');
     expect(templateProvidesFilters(docDir, 'house-typst')).toBe(true);
     expect(templateProvidesFilters(docDir, 'house-docx')).toBe(true);
+    expect(templateProvidesFilters(docDir, 'house-html', 'qwrite-right.lua')).toBe(true);
     expect(templateProvidesFilters(docDir, 'plain-typst')).toBe(false);
     expect(templateProvidesFilters(docDir, 'typst')).toBe(false);
     expect((await generateTemplate(dir, { base: fakeBase() })).written).toEqual([]);
@@ -360,7 +379,7 @@ describe('templates on disk', () => {
 
 describe('bundled templates', () => {
   it('have generated files that match their spec (run `qwrite template templates/<name>` after editing)', async () => {
-    for (const name of ['jqas', 'article']) {
+    for (const name of ['jqas', 'article', 'cv']) {
       const dir = path.join(BUNDLED_DIR, name);
       const text = await fs.readFile(path.join(dir, SPEC_FILE), 'utf8');
       expect(await fs.readFile(path.join(dir, '_extension.yml'), 'utf8')).toContain(`# qwrite-template-hash: ${specHash(text)}`);

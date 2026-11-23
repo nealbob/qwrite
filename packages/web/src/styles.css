@@ -95,6 +95,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .qw-doc hr { border: 0; border-top: 1px solid var(--qw-line); margin: 1.6em 0; }
 .qw-doc a { color: var(--qw-accent); }
 .qw-doc .smallcaps { font-variant: small-caps; }
+/* `[text]{.right}`: at the right margin, as the exports put it (server/src/rightAlign.ts). */
+.qw-doc span.right[data-qw="span"] { float: right; }
 .qw-doc .ProseMirror-selectednode, .qw-doc .is-selected { outline: 2px solid #9cbbe0; outline-offset: 1px; border-radius: 2px; }
 .qw-doc .ProseMirror-gapcursor:after { border-top-color: var(--qw-ink); }
 

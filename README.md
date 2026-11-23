@@ -47,7 +47,8 @@ settings, HTML CSS and `_brand.yml`), so the document uses
 `format: { <name>-docx: default, <name>-typst: default }` and still renders
 with plain `quarto render`; the page preview follows the same spec. **File >
 Template…** lists the templates in your project and the bundled ones
-(`templates/jqas` for JQAS submissions, `templates/article`); *Use template*
+(`templates/jqas` for JQAS submissions, `templates/article`, `templates/cv`
+for a CV or cover letter); *Use template*
 copies one next to the document and switches its formats (*Stop using* goes
 back to Quarto's plain formats), and *New from this…* makes your own copy
 under a new name. Edit a template in the

@@ -16,7 +16,8 @@ import { appendFilter, shrinkDocxTableNoteStyle, TABLE_NOTE_FILTER, usesTableNot
 import { isTypstFormat, TYPST_LABEL_FILTER, usesTables, usesUnnumberedIds } from './typstLabels.js';
 import { unwrapDocxFloatTables } from './docxFloats.js';
 import { TABLE_HEADER_FILTER, wantsTableHeaderFilter } from './tableHeader.js';
-import { formatKeys, refreshUsedTemplates, templateProvidesFilters } from './template.js';
+import { formatKeys, OUTPUTS, refreshUsedTemplates, templateProvidesFilters } from './template.js';
+import { RIGHT_ALIGN_FILTER, usesRightSpans } from './rightAlign.js';
 
 const PROSE_KINDS = new Set(['paragraph', 'heading', 'list', 'blockquote', 'div']);
 
@@ -204,7 +205,9 @@ export class ExportService {
     typstLabelFilter?: string,
     /** File name of the table-header Lua filter, appended for Word/PDF exports of documents with tables. */
     tableHeaderFilter?: string,
-  ): { source: string; notes: string[]; tableNote: boolean; typstLabels: boolean; tableHeader: boolean } {
+    /** File name of the right-align Lua filter, appended when the text has `[text]{.right}` spans. */
+    rightFilter?: string,
+  ): { source: string; notes: string[]; tableNote: boolean; typstLabels: boolean; tableHeader: boolean; right: boolean } {
     const notes: string[] = [];
     const tableNote = !!tableNoteFilter && usesTableNote(source);
     if (tableNote) source = appendFilter(source, tableNoteFilter!);
@@ -212,6 +215,8 @@ export class ExportService {
     if (typstLabels) source = appendFilter(source, typstLabelFilter!);
     const tableHeader = !!tableHeaderFilter && wantsTableHeaderFilter(formatKey) && usesTables(source);
     if (tableHeader) source = appendFilter(source, tableHeaderFilter!);
+    const right = !!rightFilter && usesRightSpans(source);
+    if (right) source = appendFilter(source, rightFilter!);
     const fmt = meta.format && typeof meta.format === 'object' ? (meta.format as Record<string, unknown>)[formatKey] : undefined;
     const own = fmt && typeof fmt === 'object' && 'number-sections' in (fmt as object);
     if (/@sec-[A-Za-z0-9_-]+/.test(source) && !('number-sections' in meta) && !own) {
@@ -224,7 +229,7 @@ number-sections: true
 ${source}`;
       notes.push('QWrite: the document has @sec- cross-references but does not set number-sections; added "number-sections: true" to the temporary export copy only (your document is unchanged).');
     }
-    return { source, notes, tableNote, typstLabels, tableHeader };
+    return { source, notes, tableNote, typstLabels, tableHeader, right };
   }
 
   export(req: ExportRequest): Promise<ExportResponse> {
@@ -250,15 +255,18 @@ ${source}`;
     const filterName = `.${this.stem()}.qwrite-export-table-note.lua`;
     const labelFilterName = `.${this.stem()}.qwrite-export-typst-labels.lua`;
     const headerFilterName = `.${this.stem()}.qwrite-export-table-header.lua`;
+    const rightFilterName = `.${this.stem()}.qwrite-export-right.lua`;
     // A qwrite template's extension runs the Typst-label and table-header filters itself.
     const own = templateProvidesFilters(this.doc.dir, formatKey);
-    const { source, notes, tableNote, typstLabels, tableHeader } = this.adjustForExport(
+    const ownRight = templateProvidesFilters(this.doc.dir, formatKey, OUTPUTS.rightFilter);
+    const { source, notes, tableNote, typstLabels, tableHeader, right } = this.adjustForExport(
       raw,
       meta,
       formatKey,
       filterName,
       own ? undefined : labelFilterName,
       own ? undefined : headerFilterName,
+      ownRight ? undefined : rightFilterName,
     );
     notes.unshift(...templateNotes);
     let res: { code: number; log: string };
@@ -266,6 +274,7 @@ ${source}`;
       if (tableNote) await fs.writeFile(path.join(this.doc.dir, filterName), TABLE_NOTE_FILTER, 'utf8');
       if (typstLabels) await fs.writeFile(path.join(this.doc.dir, labelFilterName), TYPST_LABEL_FILTER, 'utf8');
       if (tableHeader) await fs.writeFile(path.join(this.doc.dir, headerFilterName), TABLE_HEADER_FILTER, 'utf8');
+      if (right) await fs.writeFile(path.join(this.doc.dir, rightFilterName), RIGHT_ALIGN_FILTER, 'utf8');
       await fs.writeFile(tmp, source, 'utf8');
       res = await this.quarto(args);
     } finally {
