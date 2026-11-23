@@ -430,7 +430,7 @@ function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: Templ
           <FontInput value={at('fonts', 'mono')} placeholder={DEFAULTS.fonts.mono} onChange={put(['fonts', 'mono'])} fonts={fonts} />
         </Row>
         {err('fonts')}
-        {fonts && fonts.source === 'none' && <p className="qw-small qw-muted">No font list: qwrite could not ask Quarto's Typst or the system. Type font names.</p>}
+        {fonts && fonts.source === 'none' && <p className="qw-small qw-muted">No font list: QWrite could not ask Quarto's Typst or the system. Type font names.</p>}
         <Row label="Body size" hint="Points">
           <ValueInput value={at('sizes', 'body')} placeholder={`${spec.sizes.body}`} onChange={put(['sizes', 'body'])} width={70} />
           <span className="qw-small qw-muted"> pt</span>
@@ -651,7 +651,7 @@ export function TemplateTab() {
   if (!editable.length)
     return (
       <div className="qw-te-empty">
-        <p className="qw-small">This document does not use a qwrite template yet, and there are none in its project to edit.</p>
+        <p className="qw-small">This document does not use a QWrite template yet, and there are none in its project to edit.</p>
         <p className="qw-small qw-muted">Choose one (the bundled templates are copied next to the document), or make a new one from a bundled template, then edit it here.</p>
         <button className="qw-btn qw-btn-primary" onClick={() => openTemplateDialog(c)}>
           Choose or make a template…

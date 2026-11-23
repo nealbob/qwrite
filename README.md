@@ -1,6 +1,6 @@
-# qwrite
+# QWrite
 
-qwrite (working name) is a local-first, Word-like editor for Quarto (`.qmd`)
+QWrite (working name) is a local-first, Word-like editor for Quarto (`.qmd`)
 documents, designed for a human and AI agents to write together. It edits a
 single `.qmd` file in the browser, keeps the file as the only source of truth,
 and shows who changed what as tracked changes derived from git.
@@ -25,13 +25,13 @@ npm start -- path/to/paper.qmd
 ```
 
 This starts the local server on port 4777 and opens the editor in a browser
-tab. If the document is not in a git repository, qwrite runs `git init` in its
+tab. If the document is not in a git repository, QWrite runs `git init` in its
 folder on first open.
 
 You can also start with no file (`npm start`): the editor shows a start screen
 (New, Open, recent documents), and **File** has New, Open, Open recent, Save a
 copy as, Export, Show in folder and Close. A browser page has no native file
-paths, so qwrite has its own file dialog, backed by `/api/fs/*` on the local
+paths, so QWrite has its own file dialog, backed by `/api/fs/*` on the local
 server (it lists folders and only opens or creates `.qmd` / `.md` files).
 Recent documents are kept in `~/.qwrite/recent.json`. The formatting toolbar
 works in both Visual and Source mode (in Source it edits the markdown); the
@@ -39,9 +39,9 @@ works in both Visual and Source mode (in Source it edits the markdown); the
 Document metadata is edited in the Details (yaml) tab; in the text, reference it with
 `{{< meta title >}}` (shown as a chip in the visual editor).
 
-**Templates.** A qwrite template is one small YAML file,
+**Templates.** A QWrite template is one small YAML file,
 `_extensions/<name>/qwrite-template.yml`: paper, margins, fonts, sizes,
-spacing, heading and caption styles, header and footer. From it qwrite
+spacing, heading and caption styles, header and footer. From it QWrite
 generates a Quarto extension beside it (a Word `reference.docx`, Typst
 settings, HTML CSS and `_brand.yml`), so the document uses
 `format: { <name>-docx: default, <name>-typst: default }` and still renders
@@ -90,16 +90,16 @@ that are used to test this.
 
 ## Working with git
 
-qwrite needs the document to be in a git repository (it runs `git init` if
+QWrite needs the document to be in a git repository (it runs `git init` if
 it is not). It works well in a repository that also holds code.
 
-**What qwrite records, and where.** Every version of the document (your
+**What QWrite records, and where.** Every version of the document (your
 autosaves, each AI edit, each outside edit, each reject) is recorded on a
 private ref, `refs/qwrite/work/<document>/<branch>`, holding only the
 document. Your branch, your index and anything you have staged are never
 touched: in `git status` the document is simply a modified file until you
 commit it. The last reviewed state is `refs/qwrite/base/<document>/<branch>`.
-Each branch has its own history and review state; on a branch qwrite has not
+Each branch has its own history and review state; on a branch QWrite has not
 seen before, it starts fresh (nothing pending). Beside the document, the
 `.qwrite/` folder holds the review log, the document's settings and author
 corrections.
@@ -113,17 +113,17 @@ they changed, never other files you have staged or modified. Your hooks run
 and your signing settings apply; if a hook refuses, nothing is committed and
 the hook's output is shown. Committing does not accept anything: pending
 changes stay pending until you review them. You can also commit with git
-yourself; qwrite notices.
+yourself; QWrite notices.
 
 **Syncing.** File > **Sync** (or the Sync button) commits first if needed, then
 fetches, brings in the remote's commits (a fast-forward, or a merge commit;
-never a rebase) and pushes. It uses your existing git sign-in; qwrite never
+never a rebase) and pushes. It uses your existing git sign-in; QWrite never
 asks for or stores passwords, and if git needs you to sign in it says so (run
 `git push` once in a terminal). If the remote's commits conflict with yours, or
-other uncommitted files are in the way, qwrite changes nothing and tells you to
+other uncommitted files are in the way, QWrite changes nothing and tells you to
 merge outside qwrite. A branch that is not on the remote yet can be published
 from the same dialog. The badge on the Sync button shows commits to send (↑)
-and to receive (↓) as of the last fetch; qwrite only fetches when you sync,
+and to receive (↓) as of the last fetch; QWrite only fetches when you sync,
 press "Fetch now", or turn on the background check in Settings > Repository.
 
 **Collaborators.** Edits that arrive by sync appear as tracked changes by the
@@ -139,7 +139,7 @@ appear on another computer after a sync.
 **Clone.** File > **Clone repository…** clones an https or ssh URL (or a local
 repository) into a new folder and then lets you open or create a document in it.
 
-**What qwrite never does.** It never commits to your branch on its own, never
+**What QWrite never does.** It never commits to your branch on its own, never
 pushes or pulls unless you press Sync, never rebases, never rewrites your
 history, never stores credentials, and never lets an AI agent commit or push
 through its tools. The older behaviour, a commit on the branch for every save,
@@ -147,16 +147,16 @@ is still available as "Directly on the branch" in Settings > Repository;
 documents edited that way are moved to qwrite's own history when opened, with
 their pending changes kept.
 
-## Starting qwrite from an icon (Windows)
+## Starting QWrite from an icon (Windows)
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\install-shortcut.ps1
 ```
 
-creates a `qwrite` shortcut on the Desktop and in the Start menu. It starts the
-app without a console window and opens the start screen; if qwrite is already
+creates a QWrite shortcut on the Desktop and in the Start menu. It starts the
+app without a console window and opens the start screen; if QWrite is already
 running it just opens a tab on it. The app keeps running in the background
-until File > Quit qwrite or `qwrite stop`. From a terminal, `qwrite
+until File > Quit QWrite or `qwrite stop`. From a terminal, `qwrite
 --background [file.qmd]` does the same, and a second `qwrite file.qmd` opens
 the file in the running app instead of starting another one.
 
@@ -164,7 +164,7 @@ the file in the running app instead of starting another one.
 
 `qwrite mcp` is a stdio MCP server that forwards to the app and **starts the
 app in the background if it is not running**, so Claude connects whether or
-not qwrite was opened first. It also offers `open_document`, so you can ask
+not QWrite was opened first. It also offers `open_document`, so you can ask
 Claude to open a file in qwrite.
 
 Claude Code (all projects):
@@ -210,10 +210,10 @@ status bar and the authorship view. The Changes tab filters by author.
     `--author`, `qwrite mcp` passes on the name of the client that started it);
   - an agent can also pass `author` on each tool call.
 - **Editing the .qmd in another editor (or by an agent writing the file).** A
-  file write carries no identity, so qwrite cannot tell who made it. If the
+  file write carries no identity, so QWrite cannot tell who made it. If the
   new text is already committed in git (you or an agent ran `git commit`),
   the commit's author is used. Otherwise the edit is credited to the neutral
-  author "Outside edit" and qwrite asks: *"The file was changed outside
+  author "Outside edit" and QWrite asks: *"The file was changed outside
   qwrite. Who made this change?"* — Me, one of the AI authors seen in the
   document, or another name, optionally "Always use this for this document".
   The per-document setting `outsideEditAuthor` (`ask`, `me` or a name, in
@@ -223,7 +223,7 @@ status bar and the authorship view. The Changes tab filters by author.
   correction is stored in `.qwrite/attribution.json`; git history is never
   rewritten.
 
-To teach an agent how to work in a qwrite document, install the skill by
+To teach an agent how to work in a QWrite document, install the skill by
 copying `skill/qwrite` into `~/.claude/skills/` (so that
 `~/.claude/skills/qwrite/SKILL.md` exists).
 
@@ -234,10 +234,10 @@ pipeline, git model, HTTP API and MCP tools.
 
 ## Licence policy
 
-qwrite is released under the MIT licence. Every dependency that is linked
+QWrite is released under the MIT licence. Every dependency that is linked
 or bundled must be permissively licensed (MIT, Apache-2.0, BSD or ISC).
 Pandoc and Quarto are GPL-licensed and are used only as external programs
-that qwrite invokes; they are not linked or bundled.
+that QWrite invokes; they are not linked or bundled.
 
 ## Roadmap
 

@@ -401,7 +401,7 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
         const sha = await doc.git.tipSha();
         return text(
           `Edit applied and recorded as ${actor(who).name}${sha ? ` (${sha.slice(0, 8)})` : ''}; it is now a tracked change for the human to review. ` +
-            `New document version ${res.doc.version}. (qwrite records versions in its own history; committing to the user's branch is left to the human.)`,
+            `New document version ${res.doc.version}. (QWrite records versions in its own history; committing to the user's branch is left to the human.)`,
         );
       }),
   );
@@ -536,12 +536,12 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
     'search_library',
     {
       description:
-        "Search the user's Zotero library (when connected in qwrite) by author, year, title words, citation key or DOI. Prefer it to search_references: these are works the user keeps. Pass a result's `id` as `zotero_id` to add_reference; `inBib` is the key of one already in the bibliography.",
+        "Search the user's Zotero library (when connected in QWrite) by author, year, title words, citation key or DOI. Prefer it to search_references: these are works the user keeps. Pass a result's `id` as `zotero_id` to add_reference; `inBib` is the key of one already in the bibliography.",
       inputSchema: { query: z.string().min(1), limit: z.number().int().min(1).max(50).optional() },
     },
     ({ query, limit }) =>
       guarded(async () => {
-        if (!ctx.zotero.isConnected()) throw new Error('No Zotero library is connected (File > Settings > Zotero in qwrite). Use search_references instead.');
+        if (!ctx.zotero.isConnected()) throw new Error('No Zotero library is connected (File > Settings > Zotero in QWrite). Use search_references instead.');
         const hits = await ctx.zotero.search(query, limit ?? 10);
         const imported = await ctx.bib.sourcedKeys().catch(() => new Map<string, string>());
         return json(hits.map((h) => (imported.has(h.id) ? { ...h, inBib: imported.get(h.id) } : h)));

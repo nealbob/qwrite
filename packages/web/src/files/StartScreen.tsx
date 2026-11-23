@@ -17,7 +17,7 @@ export function StartScreen() {
   }, []);
   return (
     <div className="qw-start">
-      <h1>qwrite</h1>
+      <h1>QWrite</h1>
       <p className="qw-muted">A Word-like editor for Quarto documents.</p>
       <div className="qw-row" style={{ justifyContent: 'center' }}>
         <button className="qw-btn qw-btn-primary" onClick={() => openFileDialog('new')}>

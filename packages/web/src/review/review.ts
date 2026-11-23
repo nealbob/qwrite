@@ -186,7 +186,7 @@ export class ReviewController {
       // rebuild without a restart leaves an old server behind a new window).
       if (e instanceof ApiError && e.status === 404 && !this.warnedStale) {
         this.warnedStale = true;
-        this.doc.toast('qwrite was updated but the running server is the old one. Stop it (Ctrl+C) and start it again.');
+        this.doc.toast('QWrite was updated but the running server is the old one. Stop it (Ctrl+C) and start it again.');
       }
       /* no document open / offline: keep what we have */
     }
@@ -383,7 +383,7 @@ export class ReviewController {
     } catch (e) {
       if (e instanceof ApiError && e.status === 404 && /unknown API route/.test(e.message)) {
         // The server predates this UI build (it serves the UI from disk): the endpoint is missing, not the change.
-        this.doc.toast('qwrite was updated but the running server is the old one. Stop it (Ctrl+C) and start it again.');
+        this.doc.toast('QWrite was updated but the running server is the old one. Stop it (Ctrl+C) and start it again.');
       } else if (e instanceof ApiError && (e.status === 404 || e.status === 409)) {
         this.doc.toast('That change no longer exists: it was edited or resolved since. The list has been refreshed.');
         this.scheduleFetch(0);

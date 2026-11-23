@@ -340,7 +340,7 @@ export function RepoSettingsForm() {
             </p>
           )}
           <fieldset>
-            <legend>Where qwrite records each edit</legend>
+            <legend>Where QWrite records each edit</legend>
             <label className="qw-radio">
               <input type="radio" checked={s.historyMode === 'side'} onChange={() => void patch({ historyMode: 'side' })} />
               <span>

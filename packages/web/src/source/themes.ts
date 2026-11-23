@@ -14,7 +14,7 @@ export interface Scheme {
 }
 
 export const SCHEMES: Scheme[] = [
-  { id: 'qwrite', label: 'qwrite light', dark: false, extension: syntaxHighlighting(defaultHighlightStyle, { fallback: true }) },
+  { id: 'qwrite', label: 'QWrite light', dark: false, extension: syntaxHighlighting(defaultHighlightStyle, { fallback: true }) },
   { id: 'github', label: 'GitHub light', dark: false, extension: githubLight },
   { id: 'solarized', label: 'Solarized light', dark: false, extension: solarizedLight },
   { id: 'solarized-dark', label: 'Solarized dark', dark: true, extension: solarizedDark },

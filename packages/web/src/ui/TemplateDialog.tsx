@@ -1,6 +1,6 @@
 /**
- * File > Template…: which qwrite template the document uses, the templates available (the project's
- * `_extensions/` and the ones bundled with qwrite), "Use template", "Regenerate", and "New from this…"
+ * File > Template…: which QWrite template the document uses, the templates available (the project's
+ * `_extensions/` and the ones bundled with QWrite), "Use template", "Regenerate", and "New from this…"
  * (a copy under a new name). "Edit…" opens the Template tab of the left pane (TemplateEditor.tsx), a
  * form over the spec (`_extensions/<name>/qwrite-template.yml`).
  *
@@ -182,8 +182,8 @@ function TemplateDialog({ onClose }: { onClose: () => void }) {
         {!st && <p className="qw-muted">Loading…</p>}
         {st && !used.length && (
           <p className="qw-muted">
-            No qwrite template: the document's formats ({formatKey(meta) || 'none set'}) use Quarto's defaults
-            {st.missing.length ? ` or a Quarto extension qwrite cannot regenerate (${st.missing.join(', ')})` : ''}.
+            No QWrite template: the document's formats ({formatKey(meta) || 'none set'}) use Quarto's defaults
+            {st.missing.length ? ` or a Quarto extension QWrite cannot regenerate (${st.missing.join(', ')})` : ''}.
           </p>
         )}
         {used.map((u) => (
@@ -231,7 +231,7 @@ function TemplateDialog({ onClose }: { onClose: () => void }) {
           {st?.available.map((t) => (
             <li key={`${t.source}:${t.name}`} className="qw-row" style={{ alignItems: 'flex-start', gap: 12, padding: '6px 4px', flexWrap: 'wrap', cursor: 'default' }}>
               <div style={{ flex: 1 }}>
-                <b>{t.title}</b> <span className="qw-muted">{t.name}-docx / -typst / -html · {t.source === 'bundled' ? 'bundled with qwrite' : 'in this project'}</span>
+                <b>{t.title}</b> <span className="qw-muted">{t.name}-docx / -typst / -html · {t.source === 'bundled' ? 'bundled with QWrite' : 'in this project'}</span>
                 {t.description && <div className="qw-small">{t.description}</div>}
               </div>
               <div className="qw-te-actions">
@@ -260,7 +260,7 @@ function TemplateDialog({ onClose }: { onClose: () => void }) {
         <p className="qw-small qw-muted">
           "Use template" copies a bundled template to <code>_extensions/&lt;name&gt;/</code> next to the document, generates its Word reference document,
           Typst and HTML files, and sets the document's <code>format:</code> to <code>&lt;name&gt;-docx</code> / <code>-typst</code> / <code>-html</code> (other
-          front matter is kept). Commit the <code>_extensions</code> folder so <code>quarto render</code> works without qwrite. "Edit…" opens the template in the Template tab of the left pane; "New from this…" makes a copy under a new name to change.
+          front matter is kept). Commit the <code>_extensions</code> folder so <code>quarto render</code> works without QWrite. "Edit…" opens the template in the Template tab of the left pane; "New from this…" makes a copy under a new name to change.
         </p>
         {msg && <p className={msg.error ? 'qw-git-err' : 'qw-small'}>{msg.text}</p>}
       </div>

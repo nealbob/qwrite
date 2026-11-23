@@ -222,7 +222,7 @@ number-sections: true
 ---
 
 ${source}`;
-      notes.push('qwrite: the document has @sec- cross-references but does not set number-sections; added "number-sections: true" to the temporary export copy only (your document is unchanged).');
+      notes.push('QWrite: the document has @sec- cross-references but does not set number-sections; added "number-sections: true" to the temporary export copy only (your document is unchanged).');
     }
     return { source, notes, tableNote, typstLabels, tableHeader };
   }
@@ -284,7 +284,7 @@ ${source}`;
         const next = shrinkDocxTableNoteStyle(await fs.readFile(outPath));
         if (next) await fs.writeFile(outPath, next);
       } catch (e) {
-        notes.push(`qwrite: could not set the size of the "Table Note" style in the Word file (${(e as Error).message}); table notes use the style as Word defines it.`);
+        notes.push(`QWrite: could not set the size of the "Table Note" style in the Word file (${(e as Error).message}); table notes use the style as Word defines it.`);
       }
     }
     if (ok && ext === 'docx') {
@@ -292,7 +292,7 @@ ${source}`;
         const next = unwrapDocxFloatTables(await fs.readFile(outPath));
         if (next) await fs.writeFile(outPath, next);
       } catch (e) {
-        notes.push(`qwrite: could not take figures and tables out of Quarto's wrapper tables (${(e as Error).message}); the Word file is as Quarto wrote it.`);
+        notes.push(`QWrite: could not take figures and tables out of Quarto's wrapper tables (${(e as Error).message}); the Word file is as Quarto wrote it.`);
       }
     }
     const log = [...notes, res.log].filter(Boolean).join('\n');

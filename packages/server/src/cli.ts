@@ -86,7 +86,7 @@ async function main() {
     if (running && running.build !== buildStamp()) {
       // qwrite was rebuilt or updated since that app started: restart it on the same document.
       console.log('qwrite: the running app is older than the installed code; restarting it');
-      if (!(await stopApp(o.port))) throw new Error(`the old qwrite on port ${o.port} did not stop; use File > Quit qwrite and try again`);
+      if (!(await stopApp(o.port))) throw new Error(`the old QWrite on port ${o.port} did not stop; use File > Quit QWrite and try again`);
       file ??= running.document;
       running = null;
     }

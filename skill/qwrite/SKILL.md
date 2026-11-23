@@ -1,11 +1,11 @@
 ---
 name: qwrite
-description: Co-write a Quarto (.qmd) document with a human in qwrite, a local editor that shows AI edits as tracked changes derived from git. Use when asked to edit, review, comment on or respond to comments in a .qmd paper or report, when the user says "I left you comments", when a document contains {>>...<<} comment markup, or when the qwrite MCP tools are available.
+description: Co-write a Quarto (.qmd) document with a human in QWrite, a local editor that shows AI edits as tracked changes derived from git. Use when asked to edit, review, comment on or respond to comments in a .qmd paper or report, when the user says "I left you comments", when a document contains {>>...<<} comment markup, or when the QWrite MCP tools are available.
 ---
 
-# Co-writing in qwrite
+# Co-writing in QWrite
 
-qwrite is a Word-like editor for a single `.qmd` file. The human edits in the
+QWrite is a Word-like editor for a single `.qmd` file. The human edits in the
 app; you edit through the MCP tools or by editing the file directly.
 
 ## Ground rules
@@ -23,7 +23,7 @@ app; you edit through the MCP tools or by editing the file directly.
 - **One logical change per edit.** Each edit is recorded as a version in
   qwrite's own git history, with your rationale as its message, which the
   human reads next to the redline.
-- **Never commit, push or pull.** qwrite records versions on private refs
+- **Never commit, push or pull.** QWrite records versions on private refs
   (`refs/qwrite/*`) and does not touch the user's branch; committing the
   document to the branch (File > Commit to branch) and syncing with a remote
   are the human's decisions. There is no MCP tool for either, on purpose. Do
@@ -159,7 +159,7 @@ anchor, via direct editing) only when nothing in the text can be anchored.
   outside-edit author (to you, to themselves, or to another name). Prefer
   `propose_edit`, so your edits carry your name and your rationale.
 - If you do commit the document with git (only when asked), the commit is
-  credited to its git identity, which qwrite shows as a person, not as an
+  credited to its git identity, which QWrite shows as a person, not as an
   AI, unless the human marks that identity as AI in Repository settings.
 - Never touch `refs/qwrite/*` (qwrite's version history and review
   baselines) or the `.qwrite/` folder (review log, settings, attribution).

@@ -31,7 +31,7 @@ function Desk({ editor }: { editor: ReturnType<typeof useEditor> }) {
     <main className="qw-desk">
       {loadError && (
         <div className="qw-banner qw-banner-error">
-          Could not load the document: {loadError}. Is the qwrite server running?
+          Could not load the document: {loadError}. Is the QWrite server running?
         </div>
       )}
       {!loaded && !loadError && !noDocument && <div className="qw-banner">Loading…</div>}

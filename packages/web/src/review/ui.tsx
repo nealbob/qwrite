@@ -205,7 +205,7 @@ export function TrackSwitch() {
   const c = useController();
   const on = useReview((s) => s.trackHuman);
   const label = on === null
-    ? 'Unavailable: the running qwrite server is older than this window. Stop qwrite and start it again.'
+    ? 'Unavailable: the running QWrite server is older than this window. Stop QWrite and start it again.'
     : on
     ? 'Track changes is on: your own edits show as tracked changes for review. Edits by others (AI, collaborators) are always tracked.'
     : 'Track changes is off: your own edits are saved to history but not marked up or awaiting approval. Edits by others (AI, collaborators) are always tracked.';
@@ -661,7 +661,7 @@ function SelectionCommentButton({ editor }: { editor: Editor | null }) {
 }
 
 /**
- * Non-blocking question after an edit made outside qwrite (the document's outsideEditAuthor is
+ * Non-blocking question after an edit made outside QWrite (the document's outsideEditAuthor is
  * 'ask'): who made it? Choosing re-attributes those commits; closing leaves them as "Outside edit".
  */
 function OutsideEditPrompt() {
@@ -682,7 +682,7 @@ function OutsideEditPrompt() {
   return (
     <div className="qw-outside-prompt" role="dialog" aria-label="Who made this change?">
       <div className="qw-row">
-        <strong>The file was changed outside qwrite. Who made this change?</strong>
+        <strong>The file was changed outside QWrite. Who made this change?</strong>
         <div className="qw-tb-spacer" />
         <button className="qw-icon-btn qw-icon-sm" aria-label="Not now" title="Not now (keep it as “Outside edit”)" onClick={() => c.review.dismissOutside()}>
           ×

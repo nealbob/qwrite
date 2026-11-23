@@ -48,12 +48,12 @@ export async function closeDocument(c: DocController): Promise<void> {
   await api.fsClose();
 }
 
-/** Stops the local qwrite app (it may be running without a console: started from the shortcut or by an MCP client). */
+/** Stops the local QWrite app (it may be running without a console: started from the shortcut or by an MCP client). */
 export async function quitApp(c: DocController): Promise<void> {
   await c.flush().catch(() => {});
   try {
     await api.quit();
-    c.toast('qwrite has stopped. You can close this tab.');
+    c.toast('QWrite has stopped. You can close this tab.');
   } catch (e) {
     c.toast(e instanceof Error ? e.message : String(e));
   }

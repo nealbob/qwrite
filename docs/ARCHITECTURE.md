@@ -1,6 +1,6 @@
-# qwrite architecture
+# QWrite architecture
 
-qwrite is a local-first, Word-like editor for single Quarto (`.qmd`) documents,
+QWrite is a local-first, Word-like editor for single Quarto (`.qmd`) documents,
 built for co-writing with AI agents. `qwrite paper.qmd` starts a local server
 and opens a browser tab.
 
@@ -194,7 +194,7 @@ dash counts). "Auto widths" clears both.
 
 **Writing** (`server/src/tables.ts`). Pandoc 3.6's writer prefers simple
 tables, drops spans and wraps narrow grid cells mid-word, so tables are
-written by qwrite: a pipe table when possible (one header row or none, no
+written by QWrite: a pipe table when possible (one header row or none, no
 spans, single-Plain cells, no foot), else a grid table (spans, several header
 rows, foot, block content, alignment colons on the header separator). Cell
 contents are rendered by Pandoc in batches (footnotes inside cells get real
@@ -241,7 +241,7 @@ the div stays and a CSS rule (0.85em) is added to the head. Typst: the content
 is wrapped in `#block[#set text(size: 0.85em) …]`. LaTeX: `{\footnotesize …\par}`.
 Word: the div gets `custom-style="Table Note"`, a named paragraph style the
 user can restyle in Word. Pandoc creates that style (based on Body Text, full
-size) when the reference doc lacks it, so after rendering qwrite rewrites
+size) when the reference doc lacks it, so after rendering QWrite rewrites
 `word/styles.xml` in the .docx (a minimal zip reader/writer, no dependency)
 giving a pandoc-created `TableNote` style (one without run properties) 0.85 of
 the Normal size and tight spacing; a "Table Note" defined in the user's
@@ -261,7 +261,7 @@ read-only preview keeps the whole-node "modified" decoration.
   - **`side` (default).** Every version of the document is a commit on the
     private ref `refs/qwrite/work/<slug>/<branch>`, built with plumbing
     (`hash-object`, `mktree`, `commit-tree`, `update-ref` with the old value as
-    a compare-and-swap). qwrite never moves HEAD, never touches the index and
+    a compare-and-swap). QWrite never moves HEAD, never touches the index and
     never commits on the checked-out branch by itself; the working file is
     simply modified, so the document is an ordinary uncommitted change until
     the user commits it. `<slug>` is `slugify(repo-relative path)`; `<branch>`
@@ -299,7 +299,7 @@ read-only preview keeps the whole-node "modified" decoration.
   by `GitService.classifier`: the user's own identity (email, or name for a
   non-qwrite email) → `authorKind: 'human', self: true`; else a per-identity
   override in `QwriteSettings.authorKinds` (key: lower-case email, or name);
-  else the `Qwrite-Author-Kind: ai` trailer that qwrite puts on every commit
+  else the `Qwrite-Author-Kind: ai` trailer that QWrite puts on every commit
   it makes for an AI / MCP client / unknown outside edit; else qwrite's AI
   email domain `@qwrite.local` (older commits); else a **human collaborator**:
   `authorKind: 'human', self: false`. `Version`, `Change`, `AuthorRange` and
@@ -333,7 +333,7 @@ read-only preview keeps the whole-node "modified" decoration.
   squashed together, so each keeps its rationale.
 - **Outside edits** (the file watcher, or any locked operation, sees content
   the server did not write; in side mode also at open, when the file differs
-  from the tip because it was edited while qwrite was closed). A file write
+  from the tip because it was edited while QWrite was closed). A file write
   carries no identity. If HEAD already holds exactly that text (someone ran
   `git commit`, or checked out / reset to another version), that commit's
   author made it (while git holds `index.lock`, as during `git pull`/checkout, the
@@ -535,7 +535,7 @@ read-only preview keeps the whole-node "modified" decoration.
   `GCM_INTERACTIVE=never`, `GIT_SSH_COMMAND='ssh -o BatchMode=yes'` unless the
   user configured ssh themselves, and a timeout (2 min; clone 10 min). Output
   is classified as `auth` ("git needs you to sign in — run `git push` once in
-  a terminal"), `timeout`, `network` or `git`. qwrite never asks for or stores
+  a terminal"), `timeout`, `network` or `git`. QWrite never asks for or stores
   credentials. Network I/O never holds the document lock; repository
   operations are serialised by their own mutex. Background fetch
   (`backgroundFetch`, default off) runs `git fetch` every 5 minutes (timer
@@ -802,7 +802,7 @@ starting, `qwrite [file]` probes the port: a running app is reused (the file
 is opened in it with `/api/fs/open`, the browser brought up) unless `--new` or
 `npm run dev`. `--background` starts the app as a detached, windowless process
 and returns; the Windows shortcut (`scripts/install-shortcut.ps1` →
-`scripts/qwrite-launch.vbs`) uses it. `POST /api/quit` (File > Quit qwrite,
+`scripts/qwrite-launch.vbs`) uses it. `POST /api/quit` (File > Quit QWrite,
 `qwrite stop`) closes the app through `QwriteApp.onQuit`, set by the CLI.
 
 Writing memory (`get_memory`, `propose_memory_update`) is planned for v0.5.
@@ -862,8 +862,8 @@ pagination, one ProseMirror decoration plugin, `page.css`) and
 
 ## Templates
 
-A qwrite template is one small YAML file, `_extensions/<name>/qwrite-template.yml`,
-the source of truth for a Quarto custom-format extension. qwrite generates the
+A QWrite template is one small YAML file, `_extensions/<name>/qwrite-template.yml`,
+the source of truth for a Quarto custom-format extension. QWrite generates the
 rest of the folder from it, and the generated files are committed beside the
 spec, so a document with `format: { <name>-docx: default, <name>-typst: default,
 <name>-html: default }` renders with plain `quarto render` too. Code:

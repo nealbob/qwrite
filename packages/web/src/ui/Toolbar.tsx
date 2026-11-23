@@ -203,7 +203,7 @@ function FileMenu() {
             {item('Close document', () => void closeDocument(c).catch((e) => c.toast(e instanceof Error ? e.message : String(e))), { disabled: !hasDoc })}
             <div className="qw-menu-sep" />
             {item('Settings…', () => openSettings('editor'))}
-            {item('Quit qwrite', () => void quitApp(c))}
+            {item('Quit QWrite', () => void quitApp(c))}
           </>
         );
       }}
@@ -398,7 +398,7 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
         <TableMenu editor={editor} />
       </div>
       <span className="qw-docname" title={name}>
-        {name || 'qwrite'}
+        {name || 'QWrite'}
       </span>
       {ready && <SaveIndicator />}
       <div className="qw-tb-group">

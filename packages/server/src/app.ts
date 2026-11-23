@@ -130,7 +130,7 @@ async function closeServices(s: Services): Promise<void> {
   await s.doc.close();
 }
 
-const NO_DOC = 'No document is open. Open or create one in the qwrite app (File > Open) first.';
+const NO_DOC = 'No document is open. Open or create one in the QWrite app (File > Open) first.';
 
 /** `docPath` may be null: the server then starts with no document (start screen) until one is opened. */
 export async function createQwriteApp(
@@ -414,7 +414,7 @@ export async function createQwriteApp(
   // `qwrite` asks this before starting: a running app is reused instead of starting a second one.
   app.get('/api/health', (_req, res) => void res.json({ app: 'qwrite', pid: process.pid, document: cur?.doc.docPath ?? null, viewers: clients.size, build: BUILD }));
   app.post('/api/quit', (_req, res) => {
-    if (!qw.onQuit) return void res.status(501).json({ error: 'This qwrite cannot be stopped from here' });
+    if (!qw.onQuit) return void res.status(501).json({ error: 'This QWrite cannot be stopped from here' });
     res.json({ ok: true });
     setTimeout(() => qw.onQuit?.(), 50);
   });
@@ -538,7 +538,7 @@ export async function createQwriteApp(
       res
         .type('html')
         .send(
-          '<!doctype html><meta charset="utf-8"><title>qwrite</title><body style="font:16px system-ui;max-width:36em;margin:4em auto">' +
+          '<!doctype html><meta charset="utf-8"><title>QWrite</title><body style="font:16px system-ui;max-width:36em;margin:4em auto">' +
             '<h1>qwrite</h1><p>The web UI is not built yet. Run <code>npm run build -w @qwrite/web</code> and reload.</p>' +
             '<p>The API is running: <a href="/api/doc">/api/doc</a>.</p></body>',
         );

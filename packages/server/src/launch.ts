@@ -106,7 +106,7 @@ export async function startDetached(port: number, file: string | null, timeoutMs
   const child = spawn(process.execPath, args, { detached: true, stdio: 'ignore', windowsHide: true });
   let failed: string | null = null;
   child.once('error', (e) => (failed = e.message));
-  child.once('exit', (code) => (failed = `the qwrite app exited at once (code ${code})`));
+  child.once('exit', (code) => (failed = `the QWrite app exited at once (code ${code})`));
   child.unref();
   const end = Date.now() + timeoutMs;
   while (Date.now() < end) {
@@ -115,7 +115,7 @@ export async function startDetached(port: number, file: string | null, timeoutMs
     if (failed) throw new Error(failed);
     await new Promise((r) => setTimeout(r, 250));
   }
-  throw new Error(`the qwrite app did not start on port ${port} within ${Math.round(timeoutMs / 1000)} s`);
+  throw new Error(`the QWrite app did not start on port ${port} within ${Math.round(timeoutMs / 1000)} s`);
 }
 
 /** The running app, started first if there is none. */

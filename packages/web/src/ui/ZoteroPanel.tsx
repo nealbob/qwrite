@@ -80,7 +80,7 @@ export function ZoteroSettings() {
             />
           </label>
           <p className="qw-small qw-muted">
-            On zotero.org tick <em>Allow library access</em> (and <em>Allow write access</em> if qwrite may save new references to Zotero); for groups, <em>Read Only</em> is enough. The key is kept on this computer only, never in the document or its repository.
+            On zotero.org tick <em>Allow library access</em> (and <em>Allow write access</em> if QWrite may save new references to Zotero); for groups, <em>Read Only</em> is enough. The key is kept on this computer only, never in the document or its repository.
           </p>
           <div className="qw-row">
             <button className="qw-btn qw-btn-primary" disabled={!key.trim() || !!busy} onClick={() => void run('connect', async () => c.setZotero(await api.zoteroConnect({ apiKey: key.trim() })))}>
