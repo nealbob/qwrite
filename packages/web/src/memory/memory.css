@@ -1,0 +1,23 @@
+/* Settings > Writing memory */
+.qw-mem code { font: 12px var(--qw-mono); }
+.qw-mem-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.qw-mem-section-head h4 { margin: 0 0 6px; }
+.qw-mem-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.qw-mem-card { border: 1px solid var(--qw-line); border-radius: 6px; padding: 8px 10px; background: #fff; font-size: 13px; }
+.qw-mem-card.is-inactive { opacity: .6; }
+.qw-mem-proposal { border-color: #b9cde3; background: #f7fafd; }
+.qw-mem-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.qw-mem-scope, .qw-mem-kind { font-size: 11px; padding: 0 6px; border-radius: 9px; background: #eef0f3; color: #4a5059; }
+.qw-mem-by { margin-left: auto; }
+.qw-mem-del { margin-left: auto; }
+.qw-mem-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.qw-mem-tag { font-size: 11px; padding: 0 6px; border-radius: 9px; border: 1px solid var(--qw-line); }
+.qw-mem-tag-genre { border-color: #b7d3be; color: #2e6b3d; }
+.qw-mem-tag-venue { border-color: #c8bde3; color: #4f3f8a; }
+.qw-mem-tag-audience { border-color: #e0c9a8; color: #7a5520; }
+.qw-mem-text { white-space: pre-wrap; margin-top: 6px; line-height: 1.4; }
+.qw-mem-why { margin: 6px 0 0; font-style: italic; color: #3b4048; }
+.qw-mem-current { margin-top: 6px; padding: 4px 8px; border-left: 3px solid var(--qw-line); }
+.qw-mem-current .qw-mem-text { margin-top: 2px; }
+.qw-mem-edit { margin-top: 6px; box-sizing: border-box; font: 13px/1.4 var(--qw-sans); }
+.qw-mem-help { margin: -4px 0 6px; }

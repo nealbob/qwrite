@@ -202,6 +202,7 @@ function FileMenu() {
             {item('Show in folder', () => void revealDocument(c), { disabled: !hasDoc })}
             {item('Close document', () => void closeDocument(c).catch((e) => c.toast(e instanceof Error ? e.message : String(e))), { disabled: !hasDoc })}
             <div className="qw-menu-sep" />
+            {item('Writing memory…', () => openSettings('memory'))}
             {item('Settings…', () => openSettings('editor'))}
             {item('Quit QWrite', () => void quitApp(c))}
           </>

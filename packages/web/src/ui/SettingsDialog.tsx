@@ -7,6 +7,7 @@ import { Modal } from './Dialogs';
 import { closeSettings, openSettings, useSettingsUi, type SettingsTab } from './settingsUi';
 import { ZoteroSettings } from './ZoteroPanel';
 import { RepoSettingsForm } from '../git/GitUI';
+import { MemorySettings } from '../memory/MemoryUI';
 import { setSourcePrefs, useSourcePrefs } from '../source/prefs';
 import { SCHEMES } from '../source/themes';
 import { ZOOMS, setPagePrefs, usePagePrefs, type Zoom } from '../page/prefs';
@@ -15,6 +16,7 @@ const TABS: Array<[SettingsTab, string]> = [
   ['editor', 'Editor'],
   ['repository', 'Repository'],
   ['zotero', 'Zotero'],
+  ['memory', 'Writing memory'],
 ];
 
 function EditorSettings() {
@@ -102,6 +104,7 @@ export function SettingsDialog() {
       {tab === 'editor' && <EditorSettings />}
       {tab === 'repository' && (hasDoc ? <RepoSettingsForm /> : <p className="qw-muted">Open a document to see its repository settings.</p>)}
       {tab === 'zotero' && <ZoteroSettings />}
+      {tab === 'memory' && <MemorySettings />}
     </Modal>
   );
 }

@@ -18,6 +18,7 @@ import { TableOverlays } from '../table/TableUI';
 import { GitDialogs } from '../git/GitUI';
 import { SettingsDialog } from './SettingsDialog';
 import { initGit } from '../git/store';
+import { initMemory } from '../memory/store';
 
 function Desk({ editor }: { editor: ReturnType<typeof useEditor> }) {
   const mode = useAppState((s) => s.mode);
@@ -60,6 +61,7 @@ export function App({ controller, extraTabs }: { controller: DocController; extr
   }, [editor, controller]);
 
   useEffect(() => initGit(controller), [controller]);
+  useEffect(() => initMemory(controller), [controller]);
 
   useEffect(() => {
     // Visual <-> Source from anywhere (capture phase, so ProseMirror, CodeMirror and Vim never see the key).

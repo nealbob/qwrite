@@ -226,7 +226,27 @@ status bar and the authorship view. The Changes tab filters by author.
 
 To teach an agent how to work in a QWrite document, install the skill by
 copying `skill/qwrite` into `~/.claude/skills/` (so that
-`~/.claude/skills/qwrite/SKILL.md` exists).
+`~/.claude/skills/qwrite/SKILL.md` exists). Copy `skill/seed-memory` the same
+way to let an agent seed your writing memory from past work.
+
+## Writing memory
+
+Assistants read what QWrite knows about your writing with `get_memory` before
+drafting, and suggest additions with `propose_memory_update`. Nothing is kept
+until you accept it under File > Writing memory…, where you can edit a
+proposal first, reject it, or delete memories. Memory lives in three places:
+
+- **You:** `~/.qwrite/memory/` — your own voice and preferences.
+- **Template:** `<template>/memory/` — a venue's house style (a journal, an
+  organisation), so it travels with the template.
+- **Project:** `.qwrite/memory/` beside the document — decisions for this work.
+
+Each memory is a Markdown file with front matter (`kind`, `applies_to` genre /
+venue / audience, `evidence`). A document's tags come from its template
+(`memory:` in `qwrite-template.yml`) and its front matter
+(`qwrite: {genre: report, venue: abares}`). To seed memory from past work, give
+an agent with the `seed-memory` skill a few papers and say which were mostly
+yours. See [docs/WRITING_MEMORY.md](docs/WRITING_MEMORY.md).
 
 ## Documentation
 
@@ -246,6 +266,7 @@ that QWrite invokes; they are not linked or bundled.
   git-derived tracked changes, comments, MCP server, bibliography and
   citation support, export.
 - v0.4: tables and a page view.
-- v0.5: writing memory (`get_memory`, `propose_memory_update`).
+- v0.5: writing memory (`get_memory`, `propose_memory_update`, seeding from
+  past work); next, history digests and agent feedback (docs/WRITING_MEMORY.md).
 - Later: richer table editing, more citation styles in the editor, and
   support for multi-file projects.

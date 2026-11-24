@@ -315,5 +315,16 @@ describe('HTTP routes', () => {
     expect((await call('GET', '/api/git/settings')).json.historyMode).toBe('side');
     expect((await call('GET', '/api/git/identities')).json[0]).toMatchObject({ name: 'Tester', self: true });
     expect((await call('POST', '/api/git/clone', { url: 'nope', parent: r.dir })).status).toBe(400);
+
+    // Project writing memory travels with "Commit to branch"; pending proposals do not.
+    const p = await qw.ctx.memory.propose({ scope: 'project', name: 'terms', text: 'Say "allocation", not "quota".' }, 'Claude');
+    await qw.ctx.memory.propose({ scope: 'project', name: 'pending', text: 'Not decided yet.' }, 'Claude');
+    await qw.ctx.memory.accept(p.id);
+    st = await call('GET', '/api/git/status');
+    expect(st.json.changedFiles).toEqual(['.qwrite/memory/memory-log.jsonl', '.qwrite/memory/terms.md']);
+    expect((await call('POST', '/api/git/commit', { message: 'Memory' })).json.files).toEqual(['.qwrite/memory/memory-log.jsonl', '.qwrite/memory/terms.md']);
+    await qw.ctx.memory.remove('project', 'terms');
+    st = await call('GET', '/api/git/status');
+    expect(st.json.changedFiles).toEqual(['.qwrite/memory/memory-log.jsonl', '.qwrite/memory/terms.md']);
   });
 });

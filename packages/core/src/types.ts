@@ -729,7 +729,9 @@ export type ServerEvent =
   /** The server's active document changed (File > Open/New/Save a copy/Close); reload everything. `path` is null when no document is open. */
   | { type: 'doc-switched'; path: string | null }
   /** Repository state changed (branch switched, commit, fetch, sync): GET /api/git/status. */
-  | { type: 'repo-changed' };
+  | { type: 'repo-changed' }
+  /** Writing memory or its proposals changed: GET /api/memory. */
+  | { type: 'memory-changed' };
 
 // ---------------------------------------------------------------------------
 // File dialog (/api/fs/*)
@@ -761,4 +763,73 @@ export interface RecentDoc {
   path: string;
   name: string;
   openedAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// Writing memory (/api/memory, MCP get_memory / propose_memory_update; docs/WRITING_MEMORY.md)
+
+/**
+ * Where a memory lives. Precedence where rules conflict: project, then template (venue), then user.
+ *  - user: `~/.qwrite/memory/` (the author's own voice and preferences; never shared)
+ *  - template: `<template dir>/memory/` (a venue's house style; travels with the template)
+ *  - project: `<document folder>/.qwrite/memory/` (shared with collaborators through the repo)
+ */
+export type MemoryScope = 'user' | 'template' | 'project';
+export const MEMORY_SCOPES: readonly MemoryScope[] = ['project', 'template', 'user'];
+
+export type MemoryKind = 'mechanics' | 'voice' | 'structure' | 'terminology' | 'dislike' | 'other';
+export const MEMORY_KINDS: readonly MemoryKind[] = ['mechanics', 'voice', 'structure', 'terminology', 'dislike', 'other'];
+
+/** Tags on a memory (where it applies) or on a document (what it is). Lower-case slugs, e.g. genre ["journal-article"]. */
+export interface MemoryTags {
+  genre: string[];
+  venue: string[];
+  audience: string[];
+}
+export const MEMORY_TAG_KEYS: ReadonlyArray<keyof MemoryTags> = ['genre', 'venue', 'audience'];
+
+/** One fact, stored as `<name>.md` with YAML front matter. */
+export interface MemoryEntry {
+  scope: MemoryScope;
+  /** For scope 'template': the template's name. */
+  template?: string;
+  /** File name without `.md`: a lower-case slug, unique within its store. */
+  name: string;
+  kind: MemoryKind;
+  appliesTo: MemoryTags;
+  /** Where the fact came from: `sample:<id>`, `review:<date>#<change>`, `comment:<id>`, free text. */
+  evidence: string[];
+  /** Markdown body: the rule, with quoted examples for voice. */
+  text: string;
+  updated?: string;
+}
+
+/** A change to memory an agent proposed, waiting for the author (stored under `<store>/proposed/`). */
+export interface MemoryProposal {
+  id: string;
+  action: 'set' | 'delete';
+  entry: MemoryEntry;
+  /** The current entry this replaces or deletes (null: a new memory). */
+  current: MemoryEntry | null;
+  rationale: string;
+  proposedBy: string;
+  proposedAt: string;
+}
+
+/** A memory store the open document (or the user, with none open) can read and write. */
+export interface MemoryStoreInfo {
+  scope: MemoryScope;
+  template?: string;
+  dir: string;
+}
+
+/** `GET /api/memory`. */
+export interface MemoryResponse {
+  /** The open document's tags (template `memory:` plus front matter `qwrite:`), or null with no document. */
+  docTags: MemoryTags | null;
+  stores: MemoryStoreInfo[];
+  entries: MemoryEntry[];
+  /** By `<store>/<name>` (`user/x`, `template:jqas/x`, `project/x`): whether the entry applies to the open document. */
+  applies: Record<string, boolean>;
+  proposals: MemoryProposal[];
 }

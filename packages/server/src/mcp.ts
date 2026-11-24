@@ -16,6 +16,7 @@ import { scanBibtex, type BibService } from './bib.js';
 import type { ExportService } from './export.js';
 import { importZoteroItems, saveAddedToZotero, type ZoteroService } from './zotero.js';
 import { HttpError, lazy } from './util.js';
+import { memoryKey, type MemoryService } from './memory.js';
 import { appUrl, ensureApp, openBrowser, openInApp, probe } from './launch.js';
 
 export interface AppContext {
@@ -25,6 +26,7 @@ export interface AppContext {
   exporter: ExportService;
   selection: { current: SelectionInfo | null };
   zotero: ZoteroService;
+  memory: MemoryService;
 }
 
 type ToolResult = { content: Array<{ type: 'text'; text: string }>; isError?: boolean };
@@ -133,6 +135,18 @@ function contexts(text: string, find: string): Array<{ index: number; context: s
     from = i + Math.max(1, find.length);
   }
   return res;
+}
+
+async function memorySummary(ctx: AppContext): Promise<string> {
+  try {
+    const m = await ctx.memory.list();
+    const n = m.entries.filter((e) => m.applies[memoryKey(e)]).length;
+    if (!n && !m.proposals.length) return '';
+    const pending = m.proposals.length ? `; ${m.proposals.length} proposed update(s) await the author` : '';
+    return `\nWriting memory: ${n} ${n === 1 ? 'memory applies' : 'memories apply'} to this document${pending}. Read them with get_memory before drafting or rewording.\n`;
+  } catch {
+    return '';
+  }
 }
 
 async function pendingSummary(ctx: AppContext): Promise<string> {
@@ -320,7 +334,7 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
         return {
           content: [
             { type: 'text', text: body },
-            { type: 'text', text: `---\n${await pendingSummary(ctx)}\n${commentsSummary(t)}` },
+            { type: 'text', text: `---\n${await pendingSummary(ctx)}\n${commentsSummary(t)}${await memorySummary(ctx)}` },
           ],
         };
       }),
@@ -557,6 +571,106 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
         if (r.error) throw new Error(r.error);
         return json(r.results);
       }),
+  );
+
+  // ---------------------------------------------------------------- writing memory
+
+  const tagsSchema = z
+    .object({ genre: z.array(z.string()).optional(), venue: z.array(z.string()).optional(), audience: z.array(z.string()).optional() })
+    .optional();
+
+  server.registerTool(
+    'get_memory',
+    {
+      description:
+        "Read the author's writing memory: what QWrite knows about their style and preferences (user), the house style of the venue the document's template is for (template), and decisions for this project (project). " +
+        'Returns the memories that apply to the open document in full, most specific first (project over template over user where they conflict), and the others by name. ' +
+        'Works with no document open (user memory only). Pass `all: true` for every memory in full (before proposing updates, to avoid duplicates), `samples: true` for the recorded writing samples.',
+      inputSchema: { all: z.boolean().optional(), samples: z.boolean().optional() },
+    },
+    ({ all, samples }) =>
+      guarded(async () => {
+        const m = await ctx.memory.list();
+        const full = (e: (typeof m.entries)[number]) => ({
+          scope: e.scope,
+          ...(e.template ? { template: e.template } : {}),
+          name: e.name,
+          kind: e.kind,
+          appliesTo: e.appliesTo,
+          evidence: e.evidence,
+          text: e.text,
+        });
+        const applying = m.entries.filter((e) => all || m.applies[memoryKey(e)]);
+        const others = all ? [] : m.entries.filter((e) => !m.applies[memoryKey(e)]);
+        return json({
+          documentTags: m.docTags,
+          stores: m.stores.map((s) => ({ scope: s.scope, ...(s.template ? { template: s.template } : {}) })),
+          memories: applying.map(full),
+          ...(others.length ? { notApplying: others.map((e) => ({ scope: e.scope, name: e.name, appliesTo: e.appliesTo })) } : {}),
+          pendingProposals: m.proposals.map((p) => ({ id: p.id, action: p.action, name: p.entry.name, scope: p.entry.scope, proposedBy: p.proposedBy })),
+          ...(samples ? { samples: await ctx.memory.samples() } : {}),
+        });
+      }),
+  );
+
+  server.registerTool(
+    'propose_memory_update',
+    {
+      description:
+        'Propose adding, changing or deleting one writing memory. Nothing changes until the author accepts it in QWrite; a newer proposal for the same memory replaces a pending one. ' +
+        'One fact per memory. Write specific, checkable rules with a short quoted example ("Leads paragraphs with the claim, then the evidence. > ..."), not adjectives ("clear, concise"). ' +
+        "Scopes: `user` for the author's own voice and preferences; `template` for a venue's house style (the document's template, e.g. a journal or organisation); `project` for decisions about this document or project. " +
+        '`applies_to` limits a user memory to documents with those tags (genre e.g. journal-article, report, op-ed; venue e.g. jqas, abares; audience e.g. economists); leave it out for rules that hold everywhere. ' +
+        'Cite `evidence` (sample:<id>, review:<date>, comment:<id>) and give a one-sentence `rationale`.',
+      inputSchema: {
+        scope: z.enum(['user', 'template', 'project']),
+        name: z.string().describe('Lower-case slug naming the memory, e.g. "claim-first-paragraphs". Reuse an existing name to change that memory.'),
+        text: z.string().optional().describe('The memory, in Markdown. Required unless action is "delete".'),
+        kind: z.enum(['mechanics', 'voice', 'structure', 'terminology', 'dislike', 'other']).optional(),
+        applies_to: tagsSchema,
+        evidence: z.array(z.string()).optional(),
+        rationale: z.string().optional(),
+        template: z.string().optional().describe('For scope "template", when the document uses more than one template.'),
+        action: z.enum(['set', 'delete']).optional(),
+        author,
+      },
+    },
+    (a) =>
+      guarded(async () => {
+        const p = await ctx.memory.propose(
+          { scope: a.scope, name: a.name, text: a.text, kind: a.kind, appliesTo: a.applies_to, evidence: a.evidence, rationale: a.rationale, template: a.template, action: a.action },
+          cleanAuthorName(a.author) ?? fallback ?? 'AI',
+        );
+        return json({ proposed: p.id, action: p.action, replaces: p.current ? p.current.text : null, note: 'Waiting for the author to accept or reject it in QWrite (File > Writing memory…).' });
+      }),
+  );
+
+  server.registerTool(
+    'record_writing_samples',
+    {
+      description:
+        'Record past writing samples the author shared for seeding memory (kept in ~/.qwrite/samples.yaml), so memories can cite them as evidence (sample:<id>) and later sessions can find a sample again. Replaces samples with the same id. ' +
+        'Record what the author tells you; do not guess authorship. authorship: sole | lead-mostly-mine | co-written | mostly-others. stage: draft | cleared | published. `pair` links a draft and its cleared version.',
+      inputSchema: {
+        samples: z
+          .array(
+            z.object({
+              id: z.string().describe('Lower-case slug, e.g. "afl-2024".'),
+              title: z.string().optional(),
+              path: z.string().optional().describe('Where the file is, if known.'),
+              genre: z.array(z.string()).optional(),
+              venue: z.array(z.string()).optional(),
+              audience: z.array(z.string()).optional(),
+              authorship: z.enum(['sole', 'lead-mostly-mine', 'co-written', 'mostly-others']).optional(),
+              stage: z.enum(['draft', 'cleared', 'published']).optional(),
+              pair: z.string().optional(),
+              notes: z.string().optional(),
+            }),
+          )
+          .min(1),
+      },
+    },
+    ({ samples }) => guarded(async () => json({ samples: (await ctx.memory.recordSamples(samples)).length })),
   );
 
   return server;

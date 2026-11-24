@@ -18,6 +18,7 @@ import { RepoService, cloneRepo } from './repo.js';
 import { checkCreatable, checkOpenable, listDir, newDocText, RecentStore, revealInFolder } from './fs.js';
 import { HttpError, lazy } from './util.js';
 import { buildStamp } from './launch.js';
+import { MemoryService } from './memory.js';
 import { ZoteroService, importZoteroItems, refreshZoteroEntries, saveAddedToZotero } from './zotero.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -148,6 +149,13 @@ export async function createQwriteApp(
   const recent = new RecentStore(opts.home);
   // Machine-level (not per document): the Zotero connection and its search index.
   const zotero = new ZoteroService(path.dirname(recent.file), opts.zotero);
+  // Writing memory: the user's store is machine-level; template and project stores follow the open document.
+  const memory = new MemoryService(
+    path.dirname(recent.file),
+    async () => (cur ? { dir: cur.doc.dir, meta: await cur.doc.getMeta() } : null),
+    () => broadcast({ type: 'memory-changed' }),
+  );
+  const reviewer = () => (cur ? cur.doc.humanActor().name : undefined);
   const need = (): Services => {
     if (!cur) throw new HttpError(409, NO_DOC);
     return cur;
@@ -169,6 +177,7 @@ export async function createQwriteApp(
     },
     selection: { current: null },
     zotero,
+    memory,
   };
   const doc = lazy(() => need().doc);
   const review = lazy(() => need().review);
@@ -290,6 +299,14 @@ export async function createQwriteApp(
   );
   app.delete('/api/bib/:key', wrap(async (req) => ({ entries: await bib.remove(req.params.key) })));
   // ------------------------------------------------------------------ Zotero (a library to find references in)
+  app.get('/api/memory', wrap(() => memory.list()));
+  app.post('/api/memory/accept', wrap((req) => memory.accept(String(req.body?.id ?? ''), { text: req.body?.text, reviewer: reviewer() })));
+  app.post('/api/memory/reject', wrap((req) => memory.reject(String(req.body?.id ?? ''), { reason: req.body?.reason, reviewer: reviewer() }).then(() => ({ ok: true }))));
+  app.post(
+    '/api/memory/delete',
+    wrap((req) => memory.remove(req.body?.scope, String(req.body?.name ?? ''), req.body?.template, reviewer()).then(() => ({ ok: true }))),
+  );
+
   app.get('/api/zotero', wrap(() => zotero.status()));
   app.post(
     '/api/zotero/connect',

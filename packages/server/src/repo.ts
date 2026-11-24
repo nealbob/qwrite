@@ -241,6 +241,13 @@ export class RepoService {
         const abs = path.join(this.doc.dir, '.qwrite', n);
         if (await exists(abs)) out.push(rel(abs));
       }
+      // Project writing memory (accepted memories and their log; not pending proposals), including
+      // memories deleted since the last commit.
+      const memDir = path.join(this.doc.dir, '.qwrite', 'memory');
+      const isMem = (f: string) => /^[a-z0-9][a-z0-9-]*\.md$/.test(f) || f === 'memory-log.jsonl';
+      for (const f of await fs.readdir(memDir).catch(() => [] as string[])) if (isMem(f)) out.push(rel(path.join(memDir, f)));
+      const tracked = await g.gitRaw(['ls-files', '--', rel(memDir)]);
+      for (const l of tracked.stdout.toString().split('\n')) if (l.trim() && isMem(path.posix.basename(l.trim())) && path.posix.dirname(l.trim()) === rel(memDir)) out.push(l.trim());
     }
     let meta: Record<string, unknown> = {};
     try {

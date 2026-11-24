@@ -47,7 +47,7 @@ export function lengthPt(v: unknown, bare: 'pt' | null = 'pt'): number | null {
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 const KNOWN: Record<string, string[] | null> = {
-  '': ['name', 'title', 'description', 'page', 'fonts', 'sizes', 'spacing', 'justify', 'headings', 'captions', 'colors', 'header', 'footer'],
+  '': ['name', 'title', 'description', 'page', 'fonts', 'sizes', 'spacing', 'justify', 'headings', 'captions', 'colors', 'header', 'footer', 'memory'],
   page: ['paper', 'orientation', 'margins'],
   'page.margins': ['top', 'right', 'bottom', 'left', 'x', 'y'],
   fonts: ['body', 'heading', 'mono'],
@@ -58,6 +58,8 @@ const KNOWN: Record<string, string[] | null> = {
   colors: ['heading', 'link'],
   header: ['left', 'center', 'right'],
   footer: ['left', 'center', 'right'],
+  // Writing-memory tags for documents using the template (read by the server's MemoryService).
+  memory: ['genre', 'venue', 'audience'],
 };
 
 /** Placeholders allowed in header/footer text. */

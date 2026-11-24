@@ -176,8 +176,8 @@ describe('MCP', () => {
     const names = list.result.tools.map((t: any) => t.name).sort();
     expect(names).toEqual(
       [
-        'add_comment', 'add_reference', 'check_render', 'get_document', 'get_pending_changes', 'get_selection',
-        'list_comments', 'list_references', 'propose_edit', 'remove_reference', 'reply_comment', 'resolve_comment',
+        'add_comment', 'add_reference', 'check_render', 'get_document', 'get_memory', 'get_pending_changes', 'get_selection',
+        'list_comments', 'list_references', 'propose_edit', 'propose_memory_update', 'record_writing_samples', 'remove_reference', 'reply_comment', 'resolve_comment',
         'search_library', 'search_references', 'update_reference',
       ].sort(),
     );

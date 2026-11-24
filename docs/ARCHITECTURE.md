@@ -805,7 +805,16 @@ and returns; the Windows shortcut (`scripts/install-shortcut.ps1` →
 `scripts/qwrite-launch.vbs`) uses it. `POST /api/quit` (File > Quit QWrite,
 `qwrite stop`) closes the app through `QwriteApp.onQuit`, set by the CLI.
 
-Writing memory (`get_memory`, `propose_memory_update`) is planned for v0.5.
+Writing memory (`server/src/memory.ts`, `core/src/memory.ts`; plan in
+docs/WRITING_MEMORY.md): `get_memory`, `propose_memory_update` and
+`record_writing_samples`. Stores: `~/.qwrite/memory/` (user),
+`<template dir>/memory/` (template), `<doc dir>/.qwrite/memory/` (project);
+one `<name>.md` per memory, proposals in `<store>/proposed/`, decisions in
+`<store>/memory-log.jsonl`, samples in `~/.qwrite/samples.yaml`. HTTP:
+`GET /api/memory`, `POST /api/memory/accept {id, text?}`,
+`POST /api/memory/reject {id, reason?}`, `POST /api/memory/delete
+{scope, name, template?}`; event `memory-changed`. UI: Settings > Writing
+memory (`web/src/memory/`).
 
 ## Page view
 

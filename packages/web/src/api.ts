@@ -36,6 +36,9 @@ import type {
   CloneRequest,
   ZoteroHit,
   ZoteroStatus,
+  MemoryEntry,
+  MemoryResponse,
+  MemoryScope,
 } from '@qwrite/core/types';
 
 export class ApiError extends Error {
@@ -157,6 +160,11 @@ export const api = {
   gitSync: () => call<SyncResult>('POST', '/api/git/sync'),
   gitPublish: (remote?: string) => call<SyncResult>('POST', '/api/git/publish', { remote }),
   gitClone: (req: CloneRequest) => call<{ path: string }>('POST', '/api/git/clone', req),
+  // Writing memory
+  memory: () => call<MemoryResponse>('GET', '/api/memory'),
+  memoryAccept: (id: string, text?: string) => call<MemoryEntry | null>('POST', '/api/memory/accept', { id, text }),
+  memoryReject: (id: string, reason?: string) => call<{ ok: true }>('POST', '/api/memory/reject', { id, reason }),
+  memoryDelete: (scope: MemoryScope, name: string, template?: string) => call<{ ok: true }>('POST', '/api/memory/delete', { scope, name, template }),
 };
 
 /** Connect to /ws with automatic reconnect. Returns a disposer. */

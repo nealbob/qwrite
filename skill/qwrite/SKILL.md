@@ -51,6 +51,24 @@ app; you edit through the MCP tools or by editing the file directly.
 | `remove_reference` | Delete an entry by key. |
 | `search_library` | Search the user's Zotero library (when connected); returns ids for `add_reference`. |
 | `search_references` | Search Crossref for works; returns BibTeX you can add. |
+| `get_memory` | Read the author's writing memory that applies to this document (their style, the venue's house style, project decisions). |
+| `propose_memory_update` | Propose adding, changing or deleting one memory; the author accepts or rejects it. |
+| `record_writing_samples` | Record past work the author shared for seeding memory (see the `seed-memory` skill). |
+
+## Writing memory
+
+- **Read it before you draft or reword.** `get_document` says how many
+  memories apply; call `get_memory` and follow them. Where they conflict,
+  project memory wins over template (venue) memory, which wins over the
+  author's own (user) memory.
+- **Propose, don't assume.** When the author's reviews or comments show a
+  lasting preference (they reject the same kind of edit twice, or say "never
+  use X"), propose a memory with `propose_memory_update`: one specific fact,
+  with the evidence (`review:<date>`, `comment:<id>`) and a one-sentence
+  rationale. Do not propose memories about one-off choices for this
+  document's text.
+- Never edit memory files (`~/.qwrite/memory/`, `.qwrite/memory/`,
+  `_extensions/*/memory/`) directly.
 
 ## Who you are
 

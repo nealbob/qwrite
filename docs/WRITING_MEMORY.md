@@ -1,8 +1,11 @@
 # Writing memory and document history — plan (v0.5)
 
-Status: planning. Nothing here is built yet. ARCHITECTURE.md and README.md list
-"writing memory (`get_memory`, `propose_memory_update`)" for v0.5; this note
-widens that into six pieces that share one memory format and one store.
+Status: pieces 1 (memory format, stores, `get_memory` /
+`propose_memory_update`, review in Settings > Writing memory) and 2 (the
+`seed-memory` skill and `record_writing_samples`) are built; the rest is
+planned. Not yet built from piece 1: a per-scope index file (the server lists
+the store instead). This note covers six pieces that share one memory format
+and one store.
 
 ## What we already record
 
