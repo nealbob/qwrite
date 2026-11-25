@@ -3,6 +3,7 @@
  * Table menu (top bar) and right-click menu, and the Insert → Table dialog.
  */
 import { useEffect, useRef, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import type { Editor } from '@tiptap/core';
 import { NodeViewContent, NodeViewWrapper, useEditorState, type NodeViewProps } from '@tiptap/react';
 import { CellSelection } from '@tiptap/pm/tables';
@@ -181,7 +182,8 @@ export function TableMenu({ editor }: { editor: Editor | null }) {
   return (
     <div className="qw-menu" ref={ref}>
       <button ref={btn} className="qw-tb-btn" title="Table (cursor in a table)" disabled={!on} onMouseDown={(e) => e.preventDefault()} onClick={() => setOpen(!open)}>
-        Table <span className="qw-caret">▾</span>
+        Table
+        <ChevronDown className="qw-caret" aria-hidden />
       </button>
       {open && on && editor && (
         <MenuPanel anchor={btn} className="qw-table-menu">

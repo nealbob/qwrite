@@ -23,6 +23,7 @@ import { setPanes, usePanes } from './panes';
 import { openGitDialog, startSync } from '../git/store';
 import { openSettings } from './settingsUi';
 import { openTemplateDialog } from './TemplateDialog';
+import { Bold, ChevronDown, ChevronRight, Code, Italic, Link, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Redo2, Strikethrough, Subscript, Superscript, TextQuote, Underline, Undo2 } from 'lucide-react';
 
 function Menu({ label, title, children, disabled }: { label: React.ReactNode; title?: string; disabled?: boolean; children: (close: () => void) => React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -44,7 +45,8 @@ function Menu({ label, title, children, disabled }: { label: React.ReactNode; ti
   return (
     <div className="qw-menu" ref={ref}>
       <button ref={btn} className="qw-tb-btn" title={title} disabled={disabled} onMouseDown={(e) => e.preventDefault()} onClick={() => setOpen(!open)}>
-        {label} <span className="qw-caret">▾</span>
+        {label}
+        <ChevronDown className="qw-caret" aria-hidden />
       </button>
       {open && <MenuPanel anchor={btn}>{children(() => setOpen(false))}</MenuPanel>}
     </div>
@@ -66,18 +68,21 @@ function Sub({ label, children, onOpen, disabled }: { label: string; children: R
           setOpen(!open);
         }}
       >
-        {label} <span className="qw-caret">{open ? '▾' : '▸'}</span>
+        {label} {open ? <ChevronDown className="qw-caret" aria-hidden /> : <ChevronRight className="qw-caret" aria-hidden />}
       </button>
       {open && <div className="qw-menu-subitems">{children}</div>}
     </>
   );
 }
 
+/** A toolbar button. An icon-only button gets its title as its accessible name. */
 function Btn(props: { title: string; active?: boolean; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
-      className={`qw-tb-btn${props.active ? ' is-active' : ''}`}
+      className={`qw-tb-btn qw-tb-icon${props.active ? ' is-active' : ''}`}
       title={props.title}
+      aria-label={props.title.replace(/ \(.*\)$/, '')}
+      aria-pressed={props.active === undefined ? undefined : props.active}
       disabled={props.disabled}
       onMouseDown={(e) => e.preventDefault()}
       onClick={props.onClick}
@@ -317,92 +322,96 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
 
   return (
     <div className="qw-toolbar">
-      <div className="qw-tb-main">
-      <div className="qw-tb-menus">
-        <FileMenu />
-        <ViewMenu />
-        <Menu label="Insert" disabled={!on}>
-          {(close) => {
-            const item = (label: string, fn: () => void, disabled = false) => (
-              <button
-                key={label}
-                disabled={disabled}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  close();
-                  fn();
-                }}
-              >
-                {label}
-              </button>
-            );
-            return (
-              <>
-                {item('Title', () => insertTitle())}
-                <div className="qw-menu-sep" />
-                {item('Citation…', () => c.store.set({ dialog: 'cite' }))}
-                {item('Cross-reference…', () => c.store.set({ dialog: 'xref' }))}
-                {item('Footnote', () => c.insertFootnote())}
-                {item('Inline math', () => c.insertMath(false))}
-                {item('Display equation', () => c.insertMath(true))}
-                {item('Image / figure…', () => c.store.set({ dialog: 'figure' }))}
-                {item('Table…', openInsertTable)}
-                <Sub label="Document field…" disabled={!fields.length}>
-                  {fields.map((k) => (
+      <div className="qw-titlebar">
+        <img className="qw-app-mark" src="./favicon.png" alt="" aria-hidden />
+        <div className="qw-title-stack">
+          <div className="qw-title-line">
+            <span className="qw-docname" title={name}>
+              {name || 'QWrite'}
+            </span>
+            {ready && <SaveIndicator />}
+          </div>
+          <div className="qw-tb-menus">
+            <FileMenu />
+            <ViewMenu />
+            <Menu label="Insert" disabled={!on}>
+              {(close) => {
+                const item = (label: string, fn: () => void, disabled = false) => (
+                  <button
+                    key={label}
+                    disabled={disabled}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      close();
+                      fn();
+                    }}
+                  >
+                    {label}
+                  </button>
+                );
+                return (
+                  <>
+                    {item('Title', () => insertTitle())}
+                    <div className="qw-menu-sep" />
+                    {item('Citation…', () => c.store.set({ dialog: 'cite' }))}
+                    {item('Cross-reference…', () => c.store.set({ dialog: 'xref' }))}
+                    {item('Footnote', () => c.insertFootnote())}
+                    {item('Inline math', () => c.insertMath(false))}
+                    {item('Display equation', () => c.insertMath(true))}
+                    {item('Image / figure…', () => c.store.set({ dialog: 'figure' }))}
+                    {item('Table…', openInsertTable)}
+                    <Sub label="Document field…" disabled={!fields.length}>
+                      {fields.map((k) => (
+                        <button
+                          key={k}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            close();
+                            c.insertMetaField(k);
+                          }}
+                        >
+                          {k}
+                          <span className="qw-menu-hint">{(lookupMeta(meta, k) ?? '').slice(0, 28)}</span>
+                        </button>
+                      ))}
+                    </Sub>
+                    <div className="qw-menu-sep" />
+                    {CALLOUT_TYPES.map((t) => item(`Callout: ${t}`, () => c.insertCallout(t)))}
+                    <div className="qw-menu-sep" />
+                    {item('Code block', () => c.insertCodeBlock())}
+                    {item('Horizontal rule', () => c.insertRule())}
                     <button
-                      key={k}
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => {
                         close();
-                        c.insertMetaField(k);
+                        c.insertPageBreak();
                       }}
                     >
-                      {k}
-                      <span className="qw-menu-hint">{(lookupMeta(meta, k) ?? '').slice(0, 28)}</span>
+                      Page break
+                      {!source && <span className="qw-menu-hint">{isMac ? '⌘↵' : 'Ctrl+Enter'}</span>}
                     </button>
-                  ))}
-                </Sub>
-                <div className="qw-menu-sep" />
-                {CALLOUT_TYPES.map((t) => item(`Callout: ${t}`, () => c.insertCallout(t)))}
-                <div className="qw-menu-sep" />
-                {item('Code block', () => c.insertCodeBlock())}
-                {item('Horizontal rule', () => c.insertRule())}
-                <button
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    close();
-                    c.insertPageBreak();
-                  }}
-                >
-                  Page break
-                  {!source && <span className="qw-menu-hint">{isMac ? '⌘↵' : 'Ctrl+Enter'}</span>}
-                </button>
-                <div className="qw-menu-sep" />
-                {item('Line block (verse, addresses)', () => c.insertLineBlock())}
-                {item('Definition list', () => c.insertDefinitionList())}
-                <div className="qw-menu-sep" />
-                <button
-                  title={hasRefs ? 'The document already has a reference list div (::: {#refs}): go to it' : 'Place the reference list here (::: {#refs}) instead of at the end of the document'}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    close();
-                    c.insertRefs();
-                  }}
-                >
-                  Reference list here
-                  {hasRefs && <span className="qw-menu-hint">— go to existing</span>}
-                </button>
-              </>
-            );
-          }}
-        </Menu>
-        <TableMenu editor={editor} />
-      </div>
-      <span className="qw-docname" title={name}>
-        {name || 'QWrite'}
-      </span>
-      {ready && <SaveIndicator />}
-      <div className="qw-tb-group">
+                    <div className="qw-menu-sep" />
+                    {item('Line block (verse, addresses)', () => c.insertLineBlock())}
+                    {item('Definition list', () => c.insertDefinitionList())}
+                    <div className="qw-menu-sep" />
+                    <button
+                      title={hasRefs ? 'The document already has a reference list div (::: {#refs}): go to it' : 'Place the reference list here (::: {#refs}) instead of at the end of the document'}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        close();
+                        c.insertRefs();
+                      }}
+                    >
+                      Reference list here
+                      {hasRefs && <span className="qw-menu-hint">— go to existing</span>}
+                    </button>
+                  </>
+                );
+              }}
+            </Menu>
+            <TableMenu editor={editor} />
+          </div>
+        </div>
         <div className="qw-mode-toggle" role="group" aria-label="Editing mode">
           <button className={mode === 'visual' ? 'is-active' : ''} disabled={!ready} title={mode === 'source' ? `Switch to Visual (${modeKeyHint})` : undefined} onClick={() => void c.setMode('visual')}>
             Visual
@@ -412,94 +421,97 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
           </button>
         </div>
       </div>
-      <div className="qw-tb-group">
-        <Btn title="Undo (Ctrl+Z)" disabled={!on || !(source ? sf.canUndo : f?.canUndo)} onClick={() => (source ? c.sourceView?.undo() : chain().undo().run())}>
-          ↶
-        </Btn>
-        <Btn title="Redo (Ctrl+Y)" disabled={!on || !(source ? sf.canRedo : f?.canRedo)} onClick={() => (source ? c.sourceView?.redo() : chain().redo().run())}>
-          ↷
-        </Btn>
-      </div>
-      <div className="qw-tb-group">
-        <select
-          className="qw-style-select"
-          value={style}
-          disabled={!on && !inTitle}
-          title={inTitle ? 'Paragraph style (the title is the front matter title: field)' : 'Paragraph style'}
-          onBlur={() => titleUi.set({ focused: false })}
-          onChange={(e) => {
-            const id = e.target.value;
-            if (inTitle || id === 'title') {
-              // Styles do not apply to the title: back to it.
-              titleUi.set({ focused: false });
-              return;
-            }
-            applyParaStyle(id);
-          }}
-        >
-          {STYLES.map((id) => (
-            <option key={id} value={id}>
-              {styleLabel(id)}
-            </option>
-          ))}
-          <optgroup label="Unnumbered">
-            {UNNUMBERED_STYLES.map((id) => (
+      <div className="qw-formatbar">
+        <div className="qw-tb-main">
+        <div className="qw-tb-group">
+          <Btn title="Undo (Ctrl+Z)" disabled={!on || !(source ? sf.canUndo : f?.canUndo)} onClick={() => (source ? c.sourceView?.undo() : chain().undo().run())}>
+            <Undo2 aria-hidden />
+          </Btn>
+          <Btn title="Redo (Ctrl+Y)" disabled={!on || !(source ? sf.canRedo : f?.canRedo)} onClick={() => (source ? c.sourceView?.redo() : chain().redo().run())}>
+            <Redo2 aria-hidden />
+          </Btn>
+        </div>
+        <div className="qw-tb-group">
+          <select
+            className="qw-style-select"
+            value={style}
+            disabled={!on && !inTitle}
+            title={inTitle ? 'Paragraph style (the title is the front matter title: field)' : 'Paragraph style'}
+            onBlur={() => titleUi.set({ focused: false })}
+            onChange={(e) => {
+              const id = e.target.value;
+              if (inTitle || id === 'title') {
+                // Styles do not apply to the title: back to it.
+                titleUi.set({ focused: false });
+                return;
+              }
+              applyParaStyle(id);
+            }}
+          >
+            {STYLES.map((id) => (
               <option key={id} value={id}>
                 {styleLabel(id)}
               </option>
             ))}
-          </optgroup>
-          <option value="note">{styleLabel('note')}</option>
-          {![...STYLES, ...UNNUMBERED_STYLES, 'note'].includes(style) && <option value={style}>{styleLabel(style)}</option>}
-        </select>
-      </div>
-      <div className="qw-tb-group">
-        <Btn title="Bold (Ctrl+B)" disabled={!on} active={v('bold')} onClick={inline('bold', () => chain().toggleBold().run())}>
-          <b>B</b>
-        </Btn>
-        <Btn title="Italic (Ctrl+I)" disabled={!on} active={v('italic')} onClick={inline('italic', () => chain().toggleItalic().run())}>
-          <i>I</i>
-        </Btn>
-        <Btn title="Underline (Ctrl+U)" disabled={!on} active={v('underline')} onClick={inline('underline', () => chain().toggleUnderline().run())}>
-          <u>U</u>
-        </Btn>
-        <Btn title="Strikethrough (Ctrl+Shift+S)" disabled={!on} active={v('strike')} onClick={inline('strike', () => chain().toggleStrike().run())}>
-          <s>S</s>
-        </Btn>
-        <Btn title="Code (Ctrl+E)" disabled={!on} active={v('code')} onClick={inline('code', () => chain().toggleCode().run())}>
-          <code>{'</>'}</code>
-        </Btn>
-        <Btn title="Superscript (Ctrl+.)" disabled={!on} active={v('sup')} onClick={inline('sup', () => chain().toggleMark('superscript').run())}>
-          x<sup>2</sup>
-        </Btn>
-        <Btn title="Subscript (Ctrl+,)" disabled={!on} active={v('sub')} onClick={inline('sub', () => chain().toggleMark('subscript').run())}>
-          x<sub>2</sub>
-        </Btn>
-        <Btn title="Link (Ctrl+K)" disabled={!on} active={v('link')} onClick={linkAction}>
-          Link
-        </Btn>
-      </div>
-      <div className="qw-tb-group">
-        <Btn title="Bulleted list" disabled={!on} active={v('bullet')} onClick={() => act(() => chain().toggleBulletList().run(), toggleList('bullet'))}>
-          • List
-        </Btn>
-        <Btn title="Numbered list" disabled={!on} active={v('ordered')} onClick={() => act(() => chain().toggleOrderedList().run(), toggleList('ordered'))}>
-          1. List
-        </Btn>
-        <Btn title="Decrease indent (Shift+Tab)" disabled={!on} onClick={() => act(() => chain().liftListItem('listItem').run(), outdent())}>
-          ⇤
-        </Btn>
-        <Btn title="Increase indent (Tab)" disabled={!on} onClick={() => act(() => chain().sinkListItem('listItem').run(), indent())}>
-          ⇥
-        </Btn>
-        <Btn title="Block quote" disabled={!on} active={v('quote')} onClick={() => act(() => chain().toggleBlockquote().run(), toggleQuote())}>
-          ❝
-        </Btn>
-      </div>
-      </div>
-      {/* Review controls sit over the right pane, which shows the changes and comments they act on. */}
-      <div className={`qw-tb-review${rightOpen ? ' is-over-pane' : ''}`}>
-        <ReviewToolbar />
+            <optgroup label="Unnumbered">
+              {UNNUMBERED_STYLES.map((id) => (
+                <option key={id} value={id}>
+                  {styleLabel(id)}
+                </option>
+              ))}
+            </optgroup>
+            <option value="note">{styleLabel('note')}</option>
+            {![...STYLES, ...UNNUMBERED_STYLES, 'note'].includes(style) && <option value={style}>{styleLabel(style)}</option>}
+          </select>
+        </div>
+        <div className="qw-tb-group">
+          <Btn title="Bold (Ctrl+B)" disabled={!on} active={v('bold')} onClick={inline('bold', () => chain().toggleBold().run())}>
+            <Bold aria-hidden />
+          </Btn>
+          <Btn title="Italic (Ctrl+I)" disabled={!on} active={v('italic')} onClick={inline('italic', () => chain().toggleItalic().run())}>
+            <Italic aria-hidden />
+          </Btn>
+          <Btn title="Underline (Ctrl+U)" disabled={!on} active={v('underline')} onClick={inline('underline', () => chain().toggleUnderline().run())}>
+            <Underline aria-hidden />
+          </Btn>
+          <Btn title="Strikethrough (Ctrl+Shift+S)" disabled={!on} active={v('strike')} onClick={inline('strike', () => chain().toggleStrike().run())}>
+            <Strikethrough aria-hidden />
+          </Btn>
+          <Btn title="Code (Ctrl+E)" disabled={!on} active={v('code')} onClick={inline('code', () => chain().toggleCode().run())}>
+            <Code aria-hidden />
+          </Btn>
+          <Btn title="Superscript (Ctrl+.)" disabled={!on} active={v('sup')} onClick={inline('sup', () => chain().toggleMark('superscript').run())}>
+            <Superscript aria-hidden />
+          </Btn>
+          <Btn title="Subscript (Ctrl+,)" disabled={!on} active={v('sub')} onClick={inline('sub', () => chain().toggleMark('subscript').run())}>
+            <Subscript aria-hidden />
+          </Btn>
+          <Btn title="Link (Ctrl+K)" disabled={!on} active={v('link')} onClick={linkAction}>
+            <Link aria-hidden />
+          </Btn>
+        </div>
+        <div className="qw-tb-group">
+          <Btn title="Bulleted list" disabled={!on} active={v('bullet')} onClick={() => act(() => chain().toggleBulletList().run(), toggleList('bullet'))}>
+            <List aria-hidden />
+          </Btn>
+          <Btn title="Numbered list" disabled={!on} active={v('ordered')} onClick={() => act(() => chain().toggleOrderedList().run(), toggleList('ordered'))}>
+            <ListOrdered aria-hidden />
+          </Btn>
+          <Btn title="Decrease indent (Shift+Tab)" disabled={!on} onClick={() => act(() => chain().liftListItem('listItem').run(), outdent())}>
+            <ListIndentDecrease aria-hidden />
+          </Btn>
+          <Btn title="Increase indent (Tab)" disabled={!on} onClick={() => act(() => chain().sinkListItem('listItem').run(), indent())}>
+            <ListIndentIncrease aria-hidden />
+          </Btn>
+          <Btn title="Block quote" disabled={!on} active={v('quote')} onClick={() => act(() => chain().toggleBlockquote().run(), toggleQuote())}>
+            <TextQuote aria-hidden />
+          </Btn>
+        </div>
+        </div>
+        {/* Review controls sit over the right pane, which shows the changes and comments they act on. */}
+        <div className={`qw-tb-review${rightOpen ? ' is-over-pane' : ''}`}>
+          <ReviewToolbar />
+        </div>
       </div>
     </div>
   );

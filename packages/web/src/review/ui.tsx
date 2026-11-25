@@ -3,6 +3,7 @@
  * comment composer and floating Comment button, the view switch, the status
  * bar, and keyboard shortcuts.
  */
+import { MessageSquarePlus } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/core';
 import { isSelf, type Change, type CommentThread } from '@qwrite/core/types';
@@ -784,13 +785,14 @@ export function ReviewToolbar() {
   return (
     <div className="qw-tb-group">
       <button
-        className="qw-tb-btn"
+        className="qw-tb-btn qw-tb-labelled"
         title="New comment (Ctrl+Alt+M)"
         disabled={mode !== 'visual'}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => c.review.openComposer()}
       >
-        + New comment
+        <MessageSquarePlus aria-hidden />
+        Comment
       </button>
       <select className="qw-style-select qw-view-select" value={view} title="Review view" onChange={(e) => c.review.setView(e.target.value as ReviewView)}>
         {views.map(([v, l, t]) => (

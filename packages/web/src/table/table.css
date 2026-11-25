@@ -66,7 +66,7 @@ body.qw-col-resizing, body.qw-col-resizing * { cursor: col-resize !important; us
   background: var(--qw-line); opacity: 0.7;
 }
 .qw-tbl-handle-corner:hover { background: var(--qw-accent); opacity: 1; }
-.qw-doc .qw-tbl.ProseMirror-selectednode { outline: 2px solid #9cbbe0; outline-offset: 4px; }
+.qw-doc .qw-tbl.ProseMirror-selectednode { outline: 2px solid var(--qw-accent-line); outline-offset: 4px; }
 
 /* A Note:/Source: paragraph right after a table. */
 .qw-doc .qw-table-note { font-size: 0.86em; color: #3b4048; margin-top: -0.6em; }
