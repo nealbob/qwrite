@@ -1,8 +1,11 @@
 /**
- * The Template tab of the left pane: a form over a project template's `qwrite-template.yml`. The form
- * edits the spec as written ("raw", see templateRaw.ts); every change is checked with core's
- * `normalizeTemplateSpec` and shown on the page at once (setTemplateDraft), and Save writes the changed
- * keys back (comments kept) and regenerates the template's Word, Typst and HTML files.
+ * The Template tab of the left pane. The drop-down at the top picks the document's template (the project's
+ * own, or a bundled one, copied in first); below it a form over that template's `qwrite-template.yml`. The
+ * form edits the spec as written ("raw", see templateRaw.ts); every change is checked with core's
+ * `normalizeTemplateSpec` and shown on the page at once (setTemplateDraft). At the bottom: "Modify current
+ * template" writes the changed keys back (comments kept) and regenerates the template's Word, Typst and
+ * HTML files; "Create new template…" saves them as a new template, which the document then uses;
+ * "Discard changes".
  *
  * The state lives in a module store, so switching tabs keeps unsaved changes.
  */
@@ -14,7 +17,8 @@ import type { DocController } from '../editor/controller';
 import { Store, useStore } from '../state/store';
 import { useController } from './context';
 import { dragPaneWidth, endPaneResize, panes, setPanes } from './panes';
-import { applyTemplateToDocument, openTemplateDialog, refreshTemplates, setTemplateDraft, stopTemplateForDocument, useTemplateStatus } from './TemplateDialog';
+import { applyTemplateToDocument, refreshTemplates, setTemplateDraft, useTemplateStatus } from './templateStatus';
+import { Modal } from './Dialogs';
 import {
   errorsAt,
   fieldText,
@@ -566,11 +570,67 @@ function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: Templ
 
 // --- the tab -------------------------------------------------------------------------------------
 
+const NAME_OK = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+
+/** "Create new template": a name and title for a new template holding the form's changes. */
+function NewTemplateDialog({ from, fromTitle, onCreate, onClose }: { from: string; fromTitle: string; onCreate: (name: string, title: string) => Promise<void>; onClose: () => void }) {
+  const [name, setName] = useState(`${from}-mine`);
+  const [title, setTitle] = useState(`${fromTitle} (my version)`);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const ok = NAME_OK.test(name.trim());
+  const create = async () => {
+    setBusy(true);
+    setErr('');
+    try {
+      await onCreate(name.trim(), title.trim() || name.trim());
+      onClose();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title="Create new template" onClose={onClose}>
+      <form
+        className="qw-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (ok && !busy) void create();
+        }}
+      >
+        <p className="qw-small qw-muted">
+          A new template with your changes, starting from “{fromTitle}”, which stays as it was. This document will use the new one.
+        </p>
+        <label>
+          Title
+          <input className="qw-input" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
+        </label>
+        <label>
+          Name <span className="qw-muted">(its folder in _extensions/, and formats {ok ? name.trim() : 'name'}-docx …)</span>
+          <input className="qw-input" value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+        {!ok && name && <div className="qw-error-text">Use letters, digits, - and _ only.</div>}
+        {err && <div className="qw-error-text">{err}</div>}
+        <div className="qw-row" style={{ justifyContent: 'flex-end' }}>
+          <button type="button" className="qw-btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="qw-btn qw-btn-primary" disabled={busy || !ok}>
+            {busy ? 'Creating…' : 'Create template'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 export function TemplateTab() {
   const c = useController();
   const s = useStore(editor, (x) => x);
   const st = useTemplateStatus();
   const fonts = useFonts();
+  const [creating, setCreating] = useState(false);
   // The form needs room: widen a narrow left pane when the tab opens (the user can drag it back).
   useEffect(() => {
     if (panes.get().leftWidth < 340) {
@@ -579,32 +639,16 @@ export function TemplateTab() {
     }
   }, []);
 
-  // Templates that can be edited: the ones in the document's project (_extensions/).
-  const editable = useMemo(() => {
-    const out: Array<{ name: string; title: string; used: boolean }> = [];
-    for (const u of st?.used ?? []) out.push({ name: u.name, title: u.spec.title, used: true });
-    for (const t of st?.available ?? []) if (t.source === 'project' && !out.some((o) => o.name === t.name)) out.push({ name: t.name, title: t.title, used: false });
-    return out;
-  }, [st]);
-
   useEffect(() => {
     if (!st) void refreshTemplates();
   }, [st]);
-  // Start with the template the document uses, and follow it when the document switches templates
+  // The template the document uses is the one the form edits; follow it when the document switches
   // (unless there are unsaved changes to the one being edited).
-  const usedKey = (st?.used ?? []).map((u) => u.name).join(',');
+  const usedName = st?.used[0]?.name ?? null;
   useEffect(() => {
     const x = editor.get();
-    if (!x.name) {
-      if (editable.length) editTemplate(editable[0].name);
-      return;
-    }
-    const used = usedKey ? usedKey.split(',') : [];
-    if (used.length && !used.includes(x.name) && !x.draft) editTemplate(used[0]);
-  }, [usedKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!s.name && editable.length) editTemplate(editable[0].name);
-  }, [s.name, editable]);
+    if (usedName && x.name !== usedName && !x.draft) editTemplate(usedName);
+  }, [usedName]);
   // The spec may have been edited in another program: read it again on focus when nothing is unsaved.
   useEffect(() => {
     const onFocus = () => void refresh();
@@ -618,126 +662,123 @@ export function TemplateTab() {
     setTemplateDraft(s.draft && parsed && s.name ? { name: s.name, spec: parsed.spec } : null);
   }, [s.draft, parsed, s.name]);
 
-  const docSwitch = async (fn: () => Promise<string>) => {
+  // The choices: the project's templates, then the bundled ones not copied into the project yet.
+  const project = (st?.available ?? []).filter((t) => t.source === 'project');
+  const bundled = (st?.available ?? []).filter((t) => t.source === 'bundled' && !project.some((p) => p.name === t.name));
+  const usedTitle = st?.used[0]?.spec.title ?? usedName ?? '';
+
+  const choose = async (name: string) => {
+    if (!name || name === usedName) return;
     if (s.draft && !window.confirm('Discard the unsaved changes to this template?')) return;
     setTemplateDraft(null);
     editor.set({ draft: null, busy: true, msg: { text: 'Switching the document…' } });
     try {
-      editor.set({ busy: false, msg: { text: await fn() } });
+      const note = await applyTemplateToDocument(c, name);
+      editTemplate(name);
+      editor.set({ busy: false, msg: { text: note } });
     } catch (e) {
       editor.set({ busy: false, msg: { text: (e as Error).message, error: true } });
     }
   };
-  const switchTo = (name: string) => docSwitch(() => applyTemplateToDocument(c, name));
-  const stopUsing = (name: string) => docSwitch(() => stopTemplateForDocument(c, name));
 
   const set = (r: Raw) => editor.set({ draft: r, msg: null });
   const discard = () => {
     editor.set({ draft: null, msg: null });
     setTemplateDraft(null);
   };
+  /** "Modify current template": write the changes into the template the document uses. */
   const save = async () => {
     if (!s.name || !s.draft) return;
     editor.set({ busy: true, msg: null });
     try {
       const r = await api.templateSave(s.name, s.draft);
       const w = r.generated.warnings.length ? ` Warnings: ${r.generated.warnings.join('; ')}` : '';
-      editor.set({ file: r.file, draft: null, busy: false, msg: { text: `Saved.${r.generated.written.length ? ` Regenerated ${r.generated.written.join(', ')}.` : ''}${w}` } });
+      editor.set({ file: r.file, draft: null, busy: false, msg: { text: `Saved to “${usedTitle}”.${r.generated.written.length ? ` Regenerated ${r.generated.written.join(', ')}.` : ''}${w}` } });
       await refreshTemplates();
       setTemplateDraft(null);
     } catch (e) {
       editor.set({ busy: false, msg: { text: (e as Error).message, error: true } });
     }
   };
+  /** "Create new template": a copy of the current one under a new name, with the changes, used by the document. */
+  const createNew = async (name: string, title: string) => {
+    if (!s.name || !s.draft) return;
+    const changes: Raw = { ...s.draft, title };
+    if ('name' in changes) changes.name = name;
+    await api.templateNew({ name, from: s.name, title });
+    await api.templateSave(name, changes);
+    setTemplateDraft(null);
+    editor.set({ draft: null, busy: true, msg: null });
+    try {
+      const note = await applyTemplateToDocument(c, name);
+      editTemplate(name);
+      editor.set({ busy: false, msg: { text: `Created “${title}” with your changes. ${note}` } });
+    } catch (e) {
+      editor.set({ busy: false, msg: { text: (e as Error).message, error: true } });
+    }
+  };
 
   if (!st) return <p className="qw-muted">Loading…</p>;
-  if (!editable.length)
-    return (
-      <div className="qw-te-empty">
-        <p className="qw-small">This document does not use a QWrite template yet, and there are none in its project to edit.</p>
-        <p className="qw-small qw-muted">Choose one (the bundled templates are copied next to the document), or make a new one from a bundled template, then edit it here.</p>
-        <button className="qw-btn qw-btn-primary" onClick={() => openTemplateDialog(c)}>
-          Choose or make a template…
-        </button>
-      </div>
-    );
-
-  const usedHere = editable.find((e) => e.name === s.name)?.used;
+  const errors = parsed?.errors.length ?? 0;
+  const canApply = !!s.draft && !s.busy && errors === 0;
   return (
     <div className="qw-te">
       <div className="qw-te-head">
-        <select
-          className="qw-input"
-          value={s.name ?? ''}
-          aria-label="Template to edit"
-          onChange={(e) => {
-            if (s.draft && !window.confirm('Discard the unsaved changes to this template?')) return;
-            setTemplateDraft(null);
-            editor.set({ draft: null });
-            void load(e.target.value);
-          }}
-        >
-          {editable.map((t) => (
-            <option key={t.name} value={t.name}>
-              {t.title} ({t.name}){t.used ? ' · this document' : ''}
-            </option>
-          ))}
-        </select>
-        <div className="qw-row" style={{ marginTop: 6, gap: 6, flexWrap: 'wrap' }}>
-          <button className="qw-btn qw-btn-sm" onClick={() => openTemplateDialog(c)}>
-            Templates…
-          </button>
-          {s.name && (
-            <button className="qw-btn qw-btn-sm" onClick={() => void api.templateReveal(s.name!).catch((e) => editor.set({ msg: { text: String(e), error: true } }))}>
-              Show YAML file
-            </button>
+        <select className="qw-input" value={usedName ?? ''} aria-label="Template this document uses" disabled={s.busy} onChange={(e) => void choose(e.target.value)}>
+          {!usedName && <option value="">Choose a template…</option>}
+          {usedName && !project.some((t) => t.name === usedName) && <option value={usedName}>{usedTitle}</option>}
+          {project.length > 0 && (
+            <optgroup label="In this project">
+              {project.map((t) => (
+                <option key={t.name} value={t.name}>
+                  {t.title}
+                </option>
+              ))}
+            </optgroup>
           )}
-        </div>
-        {s.name && !usedHere && (
-          <div className="qw-te-notice">
-            <span className="qw-small">This document does not use this template, so the page does not show it.</span>
-            <button className="qw-btn qw-btn-sm qw-btn-primary" disabled={s.busy} onClick={() => void switchTo(s.name!)}>
-              Use it for this document
-            </button>
-          </div>
-        )}
-        {s.name && usedHere && (
-          <div className="qw-row" style={{ marginTop: 6 }}>
-            <span className="qw-small qw-muted" style={{ flex: 1 }}>
-              This document uses this template.
-            </span>
-            <button className="qw-btn qw-btn-sm" disabled={s.busy} onClick={() => void stopUsing(s.name!)} title="Go back to Quarto's plain docx / typst / html formats">
-              Stop using
-            </button>
-          </div>
+          {bundled.length > 0 && (
+            <optgroup label="Bundled with QWrite">
+              {bundled.map((t) => (
+                <option key={t.name} value={t.name}>
+                  {t.title}
+                </option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+        {!usedName && (
+          <p className="qw-small qw-muted" style={{ margin: '6px 0 0' }}>
+            This document uses Quarto's default formats. Choose a template to give it page, font and heading settings you can change here (a bundled one is copied
+            next to the document first).
+          </p>
         )}
       </div>
 
-      {s.loading && <p className="qw-muted">Loading…</p>}
-      {!s.loading && s.file && !raw && (
-        <p className="qw-error-text">
-          {s.file.errors[0] ?? 'The template file is not valid YAML.'} Fix it in a text editor (Show YAML file), then come back.
-        </p>
-      )}
-      {!s.loading && raw && parsed && <TemplateForm raw={raw} spec={parsed.spec} errors={parsed.errors} set={set} fonts={fonts} />}
+      {usedName && s.loading && <p className="qw-muted">Loading…</p>}
+      {usedName && !s.loading && s.file && !raw && <p className="qw-error-text">{s.file.errors[0] ?? 'The template file is not valid YAML.'} Fix qwrite-template.yml in a text editor, then come back.</p>}
+      {usedName && !s.loading && raw && parsed && <TemplateForm raw={raw} spec={parsed.spec} errors={parsed.errors} set={set} fonts={fonts} />}
 
-      {raw && parsed && (
+      {usedName && raw && parsed && (
         <div className="qw-te-bar">
-          {parsed.errors.length > 0 && <div className="qw-error-text">{parsed.errors.length === 1 ? 'Fix the error above to save.' : `Fix the ${parsed.errors.length} errors above to save.`}</div>}
+          {errors > 0 && <div className="qw-error-text">{errors === 1 ? 'Fix the error above first.' : `Fix the ${errors} errors above first.`}</div>}
           {parsed.warnings.length > 0 && !s.draft && <div className="qw-small qw-muted">{parsed.warnings.join('; ')}</div>}
-          <div className="qw-row" style={{ marginTop: 4 }}>
-            <button className="qw-btn qw-btn-primary" disabled={!s.draft || s.busy || parsed.errors.length > 0} onClick={() => void save()}>
-              {s.busy && s.draft ? 'Saving…' : 'Save template'}
+          <span className="qw-small qw-muted">{s.draft ? 'Unsaved changes' : 'No changes'}</span>
+          <div className="qw-te-actions">
+            <button className="qw-btn qw-btn-primary" disabled={!canApply} onClick={() => void save()} title={`Save the changes to “${usedTitle}” (_extensions/${s.name}/)`}>
+              {s.busy && s.draft ? 'Saving…' : 'Modify current template'}
+            </button>
+            <button className="qw-btn" disabled={!canApply} onClick={() => setCreating(true)} title="Save the changes as a new template, leaving the current one as it was">
+              Create new template…
             </button>
             <button className="qw-btn" disabled={!s.draft || s.busy} onClick={discard}>
-              Discard
+              Discard changes
             </button>
-            <span className="qw-small qw-muted">{s.draft ? 'Unsaved changes' : ''}</span>
           </div>
           {s.msg && <div className={s.msg.error ? 'qw-error-text' : 'qw-small'} style={{ whiteSpace: 'pre-wrap' }}>{s.msg.text}</div>}
         </div>
       )}
-      {!raw && s.msg && <div className="qw-error-text">{s.msg.text}</div>}
+      {(!usedName || !raw) && s.msg && <div className={s.msg.error ? 'qw-error-text' : 'qw-small'}>{s.msg.text}</div>}
+      {creating && s.name && <NewTemplateDialog from={s.name} fromTitle={usedTitle} onCreate={createNew} onClose={() => setCreating(false)} />}
     </div>
   );
 }

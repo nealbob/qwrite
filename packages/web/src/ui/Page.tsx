@@ -11,7 +11,7 @@ import { pageAt, pageConfig, pageLayout } from '../page/plugin';
 import { installLinkClicks } from './links';
 import { api } from '../api';
 import type { ReferenceDocStyle } from '@qwrite/core/types';
-import { useTemplateSpecs } from './TemplateDialog';
+import { useTemplateSpecs } from './templateStatus';
 import '../page/page.css';
 
 export function metaString(v: unknown): string {

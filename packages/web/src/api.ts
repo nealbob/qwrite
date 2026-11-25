@@ -118,8 +118,6 @@ export const api = {
   template: () => call<TemplateResponse>('GET', '/api/template'),
   templateGenerate: (name?: string) => call<{ results: TemplateGenerateResult[] }>('POST', '/api/template/generate', { name }),
   templateUse: (name: string) => call<{ dir: string; copied: boolean; generated: TemplateGenerateResult | null; format: unknown }>('POST', '/api/template/use', { name }),
-  templateReveal: (name: string) => call<{ ok: true }>('POST', '/api/template/reveal', { name }),
-  templateStop: (name: string) => call<{ format: unknown }>('POST', '/api/template/stop', { name }),
   templateSpec: (name: string) => call<TemplateSpecFile>('GET', `/api/template/spec?name=${encodeURIComponent(name)}`),
   templateSave: (name: string, spec: Record<string, unknown>) =>
     call<{ file: TemplateSpecFile; generated: TemplateGenerateResult }>('PUT', '/api/template/spec', { name, spec }),
