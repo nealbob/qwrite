@@ -15,10 +15,26 @@ export interface GitUiState {
   /** The commit dialog was opened by Sync: sync after committing. */
   syncAfterCommit: boolean;
   syncing: boolean;
+  /** A commit is running in the background (its dialog has closed). */
+  committing: boolean;
+  /** Why the last background commit failed (shown when its dialog reopens). */
+  commitError: string | null;
+  /** The message of a commit that failed, so the reopened dialog keeps it. */
+  commitMessage: string | null;
   result: SyncResult | null;
 }
 
-export const gitUi = new Store<GitUiState>({ status: null, statusError: null, dialog: null, syncAfterCommit: false, syncing: false, result: null });
+export const gitUi = new Store<GitUiState>({
+  status: null,
+  statusError: null,
+  dialog: null,
+  syncAfterCommit: false,
+  syncing: false,
+  committing: false,
+  commitError: null,
+  commitMessage: null,
+  result: null,
+});
 export const useGitUi = <S,>(select: (s: GitUiState) => S): S => useStore(gitUi, select);
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^[A-Z]+ \/\S+: /, '');
@@ -56,49 +72,90 @@ export function initGit(c: DocController): () => void {
   };
 }
 
-export const openGitDialog = (dialog: GitDialog, opts: Partial<GitUiState> = {}) => gitUi.set({ dialog, syncAfterCommit: false, ...opts });
+export const openGitDialog = (dialog: GitDialog, opts: Partial<GitUiState> = {}) => gitUi.set({ dialog, syncAfterCommit: false, commitError: null, commitMessage: null, ...opts });
 export const closeGitDialog = () => gitUi.set({ dialog: null, syncAfterCommit: false });
 
 /** Sync: commit first when needed (cancelling the commit dialog cancels the sync), then fetch, integrate, push. */
 export async function startSync(c: DocController): Promise<void> {
+  if (gitUi.get().syncing || gitUi.get().committing) return;
   await c.flush().catch(() => {});
   let st: RepoStatus;
   try {
     st = await api.gitStatus();
     gitUi.set({ status: st });
   } catch (e) {
-    gitUi.set({ dialog: 'sync', result: null, statusError: errText(e) });
+    gitUi.set({ result: null, statusError: errText(e) });
+    c.toast(`Sync: ${errText(e)}`, { label: 'Details…', run: () => gitUi.set({ dialog: 'sync' }) }, 12000);
     return;
   }
   if (st.remotes.length && !st.detached && !st.operation && needsCommit(st)) {
     openGitDialog('commit', { syncAfterCommit: true });
     return;
   }
-  await runSync();
+  await runSync(c);
 }
 
-export async function runSync(): Promise<void> {
-  gitUi.set({ dialog: 'sync', syncing: true, result: null, syncAfterCommit: false });
+/**
+ * Commit in the background: the dialog has already closed, so the user keeps writing while git runs
+ * (the server's document lock orders any save after the commit). On failure the dialog reopens with
+ * the message kept and the error shown.
+ */
+export async function runCommit(c: DocController, message: string, thenSync: boolean): Promise<void> {
+  gitUi.set({ dialog: null, committing: true, commitError: null, commitMessage: message, syncAfterCommit: false });
   try {
-    const result = await api.gitSync();
-    gitUi.set({ result, status: result.status });
+    await c.flush().catch(() => {});
+    const r = await api.gitCommit(message);
+    gitUi.set({ status: r.status, commitMessage: null });
+    if (thenSync) {
+      gitUi.set({ committing: false });
+      await runSync(c);
+    } else c.toast(`Committed to ${r.status.branch ?? 'HEAD'} (${r.sha.slice(0, 7)}). Pending changes stay pending until you review them.`);
   } catch (e) {
-    gitUi.set({ result: { ok: false, code: 'git', message: errText(e), integrated: 'none', pushed: false, incoming: 0, warnings: [], status: gitUi.get().status! } });
+    gitUi.set({ dialog: 'commit', commitError: errText(e), syncAfterCommit: thenSync });
   } finally {
-    gitUi.set({ syncing: false });
+    gitUi.set({ committing: false });
   }
 }
 
-export async function publish(remote?: string): Promise<void> {
-  gitUi.set({ syncing: true, result: null });
+const failed = (e: unknown): SyncResult => ({ ok: false, code: 'git', message: errText(e), integrated: 'none', pushed: false, incoming: 0, warnings: [], status: gitUi.get().status! });
+
+/** Report a finished sync/publish without blocking: a toast, with Details… when something needs a look. */
+function report(c: DocController, result: SyncResult): void {
+  const showDetails = { label: 'Details…', run: () => gitUi.set({ dialog: 'sync' }) };
+  if (!result.ok || result.warnings.length) c.toast(result.message, showDetails, 12000);
+  else c.toast(result.incoming > 0 ? `${result.message} The incoming edits are shown as tracked changes.` : result.message);
+}
+
+/** Fetch, integrate and push in the background; the Source control panel shows a spinner meanwhile. */
+export async function runSync(c: DocController): Promise<void> {
+  gitUi.set({ syncing: true, result: null, syncAfterCommit: false });
+  let result: SyncResult;
   try {
-    const result = await api.gitPublish(remote);
+    result = await api.gitSync();
     gitUi.set({ result, status: result.status });
   } catch (e) {
-    gitUi.set({ result: { ok: false, code: 'git', message: errText(e), integrated: 'none', pushed: false, incoming: 0, warnings: [], status: gitUi.get().status! } });
+    result = failed(e);
+    gitUi.set({ result });
   } finally {
     gitUi.set({ syncing: false });
   }
+  // The dialog is open only if the user opened Details on an earlier result or chose Retry there.
+  if (gitUi.get().dialog !== 'sync') report(c, result);
+}
+
+export async function publish(c: DocController, remote?: string): Promise<void> {
+  gitUi.set({ syncing: true, result: null, dialog: null });
+  let result: SyncResult;
+  try {
+    result = await api.gitPublish(remote);
+    gitUi.set({ result, status: result.status });
+  } catch (e) {
+    result = failed(e);
+    gitUi.set({ result });
+  } finally {
+    gitUi.set({ syncing: false });
+  }
+  report(c, result);
 }
 
 export { errText };

@@ -7,7 +7,7 @@ import { openFileDialog } from '../files/store';
 import { cloneFolderName, cloneUrlOk, docBadge, needsCommit, nextStep, syncBadge } from './logic';
 import { setPanes, usePanes } from '../ui/panes';
 import { openSettings } from '../ui/settingsUi';
-import { closeGitDialog, errText, gitUi, openGitDialog, publish, refreshStatus, runSync, startSync, useGitUi } from './store';
+import { closeGitDialog, errText, gitUi, openGitDialog, publish, refreshStatus, runCommit, startSync, useGitUi } from './store';
 
 /** Source control, pinned at the bottom of the right pane: branch, Commit changes (with +/- lines), Sync. */
 export function SourceControl() {
@@ -15,7 +15,10 @@ export function SourceControl() {
   const st = useGitUi((s) => s.status);
   const err = useGitUi((s) => s.statusError);
   const syncing = useGitUi((s) => s.syncing);
+  const committing = useGitUi((s) => s.committing);
+  const lastSync = useGitUi((s) => s.result);
   const hasDoc = useAppState((s) => !!s.payload);
+  const busy = syncing || committing;
   const open = usePanes((p) => p.sourceControl);
   if (!hasDoc) return null;
   const d = docBadge(st);
@@ -27,10 +30,9 @@ export function SourceControl() {
         {!open && st && (
           <span className="qw-sc-summary">
             {st.branch ?? 'detached'}
-            {needsCommit(st) && <span className="qw-sc-dot" title="Uncommitted changes" />}
+            {busy ? <Spinner label={committing ? 'Committing…' : 'Syncing…'} /> : needsCommit(st) && <span className="qw-sc-dot" title="Uncommitted changes" />}
           </span>
-        )}
-      </button>
+        )}      </button>
       <button className="qw-icon-btn qw-icon-sm" title="Repository settings…" aria-label="Repository settings" onClick={() => openSettings('repository')}>
         <GearIcon />
       </button>
@@ -74,19 +76,25 @@ export function SourceControl() {
               <span className="qw-sc-clean">✓ Committed</span>
             )}
           </span>
-          <button className={`qw-btn qw-sc-btn${dirty ? ' qw-btn-primary' : ''}`} title={commitTip} disabled={!dirty} onClick={() => openGitDialog('commit')}>
-            Commit changes
+          <button className={`qw-btn qw-sc-btn${dirty ? ' qw-btn-primary' : ''}`} title={commitTip} disabled={!dirty || busy} onClick={() => openGitDialog('commit')}>
+            {committing ? <Spinner /> : null}
+            {committing ? 'Committing…' : 'Commit changes'}
           </button>
         </div>
         <div className="qw-sc-row">
           <span className={`qw-sc-delta qw-sc-sync is-${s?.tone ?? 'muted'}`} title={s?.title}>
             {s?.label}
           </span>
-          <button className="qw-btn qw-sc-btn" title={syncTip} disabled={syncing} onClick={() => void startSync(c)}>
-            <SyncIcon />
+          <button className="qw-btn qw-sc-btn" title={syncTip} disabled={busy} onClick={() => void startSync(c)}>
+            {syncing ? <Spinner /> : <SyncIcon />}
             {syncing ? 'Syncing…' : 'Sync'}
           </button>
         </div>
+        {!busy && lastSync && !lastSync.ok && (
+          <button className="qw-link-btn qw-small qw-sc-lastsync" onClick={() => gitUi.set({ dialog: 'sync' })}>
+            Last sync failed: details…
+          </button>
+        )}
       </div>
     </section>
   );
@@ -116,6 +124,11 @@ function GearIcon() {
   );
 }
 
+/** A small spinning ring: a git operation is running in the background. */
+function Spinner({ label }: { label?: string }) {
+  return <span className="qw-spinner" role="status" title={label} aria-label={label ?? 'Working'} />;
+}
+
 /** Two-way arrows (sync) glyph. */
 function SyncIcon() {
   return (
@@ -137,19 +150,21 @@ function CommitDialog() {
   const c = useController();
   const thenSync = useGitUi((s) => s.syncAfterCommit);
   const st = useGitUi((s) => s.status);
+  const busy = useGitUi((s) => s.committing || s.syncing);
   const [draft, setDraft] = useState<CommitDraft | null>(null);
-  const [msg, setMsg] = useState('');
-  const [err, setErr] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  // A failed background commit reopens this dialog with its message and error.
+  const [msg, setMsg] = useState(() => gitUi.get().commitMessage ?? '');
+  const [err, setErr] = useState<string | null>(() => gitUi.get().commitError);
   useEffect(() => {
     let alive = true;
+    const kept = gitUi.get().commitMessage;
     void (async () => {
       await c.flush().catch(() => {});
       try {
         const d = await api.gitCommitDraft();
         if (!alive) return;
         setDraft(d);
-        setMsg(d.message);
+        if (kept == null) setMsg(d.message);
       } catch (e) {
         if (alive) setErr(errText(e));
       }
@@ -158,24 +173,7 @@ function CommitDialog() {
       alive = false;
     };
   }, [c]);
-  const commit = async () => {
-    setBusy(true);
-    setErr(null);
-    try {
-      await c.flush().catch(() => {});
-      const r = await api.gitCommit(msg);
-      gitUi.set({ status: r.status });
-      if (thenSync) await runSync();
-      else {
-        closeGitDialog();
-        c.toast(`Committed to ${r.status.branch ?? 'HEAD'} (${r.sha.slice(0, 7)}). Pending changes stay pending until you review them.`);
-      }
-    } catch (e) {
-      setErr(errText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const commit = () => void runCommit(c, msg, thenSync);
   const files = draft?.files ?? [];
   return (
     <Modal title={thenSync ? 'Commit before syncing' : `Commit to branch${st?.branch ? ` “${st.branch}”` : ''}`} onClose={closeGitDialog} wide>
@@ -204,8 +202,13 @@ function CommitDialog() {
           <button className="qw-btn" onClick={closeGitDialog}>
             Cancel
           </button>
-          <button className="qw-btn qw-btn-primary" disabled={busy || !msg.trim() || !draft || !files.length} onClick={() => void commit()}>
-            {busy ? 'Committing…' : thenSync ? 'Commit and sync' : 'Commit'}
+          <button
+            className="qw-btn qw-btn-primary"
+            disabled={busy || !msg.trim() || !draft || !files.length}
+            title="Runs in the background: you can keep writing"
+            onClick={commit}
+          >
+            {thenSync ? 'Commit and sync' : 'Commit'}
           </button>
         </div>
       </div>
@@ -259,7 +262,7 @@ function SyncDialog() {
           </label>
         )}
         <div className="qw-row" style={{ justifyContent: 'flex-end' }}>
-          <button className="qw-btn" onClick={closeGitDialog} disabled={syncing}>
+          <button className="qw-btn" onClick={closeGitDialog}>
             Close
           </button>
           {step === 'commit' && (
@@ -268,12 +271,19 @@ function SyncDialog() {
             </button>
           )}
           {step === 'publish' && (
-            <button className="qw-btn qw-btn-primary" disabled={syncing || (remotes.length > 1 && !remote)} onClick={() => void publish(remote || undefined)}>
+            <button className="qw-btn qw-btn-primary" disabled={syncing || (remotes.length > 1 && !remote)} onClick={() => void publish(c, remote || undefined)}>
               Publish branch
             </button>
           )}
           {(step === 'retry' || (!r && statusErr)) && (
-            <button className="qw-btn qw-btn-primary" disabled={syncing} onClick={() => void startSync(c)}>
+            <button
+              className="qw-btn qw-btn-primary"
+              disabled={syncing}
+              onClick={() => {
+                closeGitDialog();
+                void startSync(c);
+              }}
+            >
               Retry
             </button>
           )}
