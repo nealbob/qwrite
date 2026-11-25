@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { useAppState, useController } from './context';
 import { openSettings } from './settingsUi';
+import { Settings } from 'lucide-react';
 
 const KEYS_URL = 'https://www.zotero.org/settings/keys/new';
 
@@ -206,7 +207,12 @@ export function ZoteroPanel() {
   };
   return (
     <section className="qw-zotero">
-      <h4>Zotero</h4>
+      <div className="qw-zotero-head">
+        <h4>Zotero</h4>
+        <button className="qw-icon-btn qw-icon-sm" title="Zotero settings…" aria-label="Zotero settings" onClick={() => openSettings('zotero')}>
+          <Settings size={14} strokeWidth={1.9} aria-hidden />
+        </button>
+      </div>
       <p className="qw-small qw-zotero-status">
         {z.connected ? (
           <>
@@ -218,16 +224,13 @@ export function ZoteroPanel() {
           <span className="qw-muted">Not connected.</span>
         )}
       </p>
-      <div className="qw-row">
-        {z.connected && (
+      {z.connected && (
+        <div className="qw-row">
           <button className="qw-btn qw-btn-sm" disabled={busy || z.syncing} onClick={() => void sync()}>
             {busy ? 'Syncing…' : 'Sync now'}
           </button>
-        )}
-        <button className="qw-link-btn" onClick={() => openSettings('zotero')}>
-          Zotero settings…
-        </button>
-      </div>
+        </div>
+      )}
       {err && <p className="qw-error-text">{err}</p>}
     </section>
   );

@@ -5,6 +5,8 @@ import { ZoteroPanel } from './ZoteroPanel';
 import { TemplateTab } from './TemplateEditor';
 import { DEFAULT_PANE_W, dragPaneWidth, endPaneResize, setPanes, usePanes } from './panes';
 import { SourceControl } from '../git/GitUI';
+import { useStore } from '../state/store';
+import { pageConfig } from '../page/plugin';
 
 export interface SidePanelTab {
   id: string;
@@ -15,13 +17,15 @@ export interface SidePanelTab {
 function Outline() {
   const c = useController();
   const outline = useAppState((s) => s.derived.outline);
+  // Numbers only where the page shows them: number-sections (or the template) on, down to its depth.
+  const secDepth = useStore(pageConfig, (p) => p.secDepth);
   if (!outline.length) return <p className="qw-muted">No headings yet.</p>;
   return (
     <ul className="qw-outline">
       {outline.map((h, i) => (
         <li key={i} style={{ paddingLeft: (h.level - 1) * 14 }}>
           <button onClick={() => c.goTo(h.pos)}>
-            {h.number && <span className="qw-outline-num">{h.number}</span>}
+            {h.number && h.level <= secDepth && <span className="qw-outline-num">{h.number}</span>}
             {h.text || <em>(empty heading)</em>}
           </button>
         </li>

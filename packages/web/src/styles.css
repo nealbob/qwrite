@@ -6,8 +6,8 @@
   --qw-desk: #f1f3f5;          /* the canvas behind the page */
   --qw-page: #ffffff;
   --qw-chrome: #ffffff;        /* title bar, side panes, status bar */
-  --qw-tool-bg: #eef2f7;       /* the formatting strip */
-  --qw-pane: #f4f5f7;          /* the left pane (outline, details, template): white fields stand out */
+  --qw-tool-bg: #e7ebf1;       /* the formatting strip */
+  --qw-pane: #f4f5f7;          /* the top bar and the left pane: off-white, so white fields stand out */
   --qw-hover: #eef0f3;
   --qw-press: #e3e7ed;
   /* text + lines */
@@ -83,7 +83,7 @@ select.qw-style-select, select.qw-input, .qw-te select, .qw-git-settings select 
    Title bar: app mark, document name + save state over the File/View/Insert/Table menus, the
    Visual/Source switch at the right. Format bar beneath: a rounded tool strip, with the review
    controls in their own strip over the right pane. */
-.qw-toolbar { position: relative; z-index: 20; display: flex; flex-direction: column; background: var(--qw-chrome); border-bottom: 1px solid var(--qw-line); flex: none; }
+.qw-toolbar { position: relative; z-index: 20; display: flex; flex-direction: column; background: var(--qw-pane); border-bottom: 1px solid var(--qw-line); flex: none; }
 .qw-titlebar { display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; align-items: center; gap: var(--qw-s4); padding: var(--qw-s2) var(--qw-s4) var(--qw-s1) var(--qw-s3); min-width: 0; }
 .qw-title-left { display: flex; align-items: center; gap: var(--qw-s2); min-width: 0; }
 .qw-app-mark { width: 26px; height: 26px; flex: none; border-radius: var(--qw-r); }
@@ -146,7 +146,7 @@ select.qw-style-select, select.qw-input, .qw-te select, .qw-git-settings select 
 .qw-menu-sep { height: 1px; background: var(--qw-line-soft); margin: var(--qw-s1) 6px; }
 
 /* segmented controls: Visual/Source and the review filters */
-.qw-mode-toggle, .qw-seg { display: inline-flex; gap: 2px; padding: 2px; border: 0; border-radius: 8px; background: #e9ecf0; flex: none; }
+.qw-mode-toggle, .qw-seg { display: inline-flex; gap: 2px; padding: 2px; border: 0; border-radius: 8px; background: #e4e7ec; flex: none; }
 .qw-mode-toggle button, .qw-seg button { border: 0; background: transparent; border-radius: var(--qw-r); padding: 4px 12px; cursor: pointer; color: var(--qw-muted); font-weight: 500; }
 .qw-mode-toggle button:hover:not(.is-active):not(:disabled), .qw-seg button:hover:not(.is-active) { color: var(--qw-ink); }
 .qw-mode-toggle button.is-active, .qw-seg button.is-active { background: #fff; color: var(--qw-ink); box-shadow: 0 1px 2px rgba(16, 24, 40, .12), 0 0 0 .5px rgba(16, 24, 40, .06); }
@@ -704,7 +704,11 @@ a.qw-btn { text-decoration: none; color: inherit; display: inline-block; }
 .qw-library-dialog { margin-top: 8px; border: 1px solid var(--qw-line-soft); border-radius: 4px; max-height: 24vh; overflow: auto; }
 .qw-suggest-library { color: #8a4b08; }
 .qw-zotero { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--qw-line); }
-.qw-zotero h4 { margin: 0 0 6px; font-size: 13px; }
+.qw-zotero h4 { margin: 0; font-size: 13px; }
+/* heading with the settings gear at the right, as in source control */
+.qw-zotero-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.qw-zotero-head .qw-icon-btn { display: inline-flex; padding: 4px; border-radius: 4px; }
+.qw-zotero-head .qw-icon-btn:hover { background: #e6e9ed; color: var(--qw-ink); }
 .qw-zotero label { display: block; margin: 8px 0; }
 .qw-zotero label > .qw-input { margin-top: 3px; width: 100%; box-sizing: border-box; }
 .qw-zotero .qw-check { display: flex; gap: 6px; align-items: baseline; }
