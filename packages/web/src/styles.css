@@ -7,6 +7,7 @@
   --qw-page: #ffffff;
   --qw-chrome: #ffffff;        /* title bar, side panes, status bar */
   --qw-tool-bg: #eef2f7;       /* the formatting strip */
+  --qw-pane: #f4f5f7;          /* the left pane (outline, details, template): white fields stand out */
   --qw-hover: #eef0f3;
   --qw-press: #e3e7ed;
   /* text + lines */
@@ -59,7 +60,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .qw-mode-toggle button, .qw-seg button, .qw-status-btn, .qw-rail-tab, .qw-card, .qw-picklist li, .qw-input, .qw-style-select) {
   transition: background-color var(--qw-ease), color var(--qw-ease), border-color var(--qw-ease), box-shadow var(--qw-ease), opacity var(--qw-ease);
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation-duration: 1ms !important; } }
+/* reduced motion: no transitions or entrance effects (leave the editors' caret blink alone) */
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+  .qw-menu-list, .qw-popover, .qw-modal, .qw-modal-backdrop, .qw-toast { animation: none !important; }
+}
 
 /* drop-downs drawn alike everywhere, with our own chevron */
 select.qw-style-select, select.qw-input, .qw-te select, .qw-git-settings select {
@@ -79,21 +84,23 @@ select.qw-style-select, select.qw-input, .qw-te select, .qw-git-settings select 
    Visual/Source switch at the right. Format bar beneath: a rounded tool strip, with the review
    controls in their own strip over the right pane. */
 .qw-toolbar { position: relative; z-index: 20; display: flex; flex-direction: column; background: var(--qw-chrome); border-bottom: 1px solid var(--qw-line); flex: none; }
-.qw-titlebar { display: flex; align-items: center; gap: var(--qw-s3); padding: var(--qw-s2) var(--qw-s4) var(--qw-s1) var(--qw-s3); min-width: 0; }
-.qw-app-mark { width: 28px; height: 28px; flex: none; border-radius: var(--qw-r); }
-.qw-title-stack { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.qw-title-line { display: flex; align-items: baseline; gap: var(--qw-s2); min-width: 0; padding-left: 7px; }
+.qw-titlebar { display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; align-items: center; gap: var(--qw-s4); padding: var(--qw-s2) var(--qw-s4) var(--qw-s1) var(--qw-s3); min-width: 0; }
+.qw-title-left { display: flex; align-items: center; gap: var(--qw-s2); min-width: 0; }
+.qw-app-mark { width: 26px; height: 26px; flex: none; border-radius: var(--qw-r); }
+/* the document name, centred in the window */
+.qw-title-line { display: flex; align-items: baseline; justify-content: center; gap: var(--qw-s2); min-width: 0; }
+.qw-titlebar > .qw-mode-toggle { justify-self: end; }
 .qw-docname { font-size: var(--qw-fs-lg); font-weight: 600; letter-spacing: -0.005em; color: var(--qw-ink); max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qw-save { flex: none; white-space: nowrap; font-size: var(--qw-fs-sm); color: var(--qw-muted); }
 .qw-save-unsaved { color: #8a6d1d; }
 .qw-save-error { color: var(--qw-red); }
 .qw-offline { color: var(--qw-red); }
 .qw-tb-menus { display: flex; align-items: center; gap: 0; }
-.qw-tb-menus .qw-tb-btn { height: 24px; padding: 0 7px; font-size: var(--qw-fs-md); color: var(--qw-ink-2); }
+.qw-tb-menus .qw-tb-btn { height: 28px; padding: 0 9px; font-size: var(--qw-fs-md); color: var(--qw-ink-2); }
 .qw-tb-menus > .qw-menu > .qw-tb-btn > .qw-caret { display: none; }
 
 .qw-formatbar { display: flex; align-items: stretch; gap: var(--qw-s2); padding: var(--qw-s1) var(--qw-s2) var(--qw-s2); }
-.qw-tb-main, .qw-tb-review { display: flex; align-items: center; gap: var(--qw-s1); min-height: 40px; padding: 0 var(--qw-s2); background: var(--qw-tool-bg); border-radius: 20px; }
+.qw-tb-main, .qw-tb-review { display: flex; align-items: center; gap: var(--qw-s1); min-height: 40px; padding: 0 var(--qw-s2); background: var(--qw-tool-bg); border-radius: var(--qw-r-lg); }
 .qw-tb-main { flex: 1; min-width: 0; flex-wrap: wrap; }
 .qw-tb-review { flex: none; justify-content: flex-end; }
 .qw-tb-review.is-over-pane { width: calc(min(var(--qw-right-w), 50vw) - var(--qw-s2)); min-width: max-content; justify-content: space-between; }
@@ -245,6 +252,10 @@ select.qw-style-select, select.qw-input, .qw-te select, .qw-git-settings select 
 .qw-callout-caution { border-left-color: #d0752d; } .qw-callout-caution .qw-callout-head { background: #fcf3ec; }
 .qw-div { border: 1px dashed var(--qw-line); border-radius: 4px; padding: 4px 12px 2px; margin: 1em 0; }
 .qw-div-label { font: 11px var(--qw-mono); color: var(--qw-muted); margin-bottom: 4px; }
+/* `::: {.center}` / `::: {.right}`: aligned paragraphs, no frame, no first-line indent */
+.qw-doc .qw-align-center { text-align: center; }
+.qw-doc .qw-align-right { text-align: right; }
+.qw-doc .qw-align p, .qw-pv .qw-doc .qw-align p { text-indent: 0; }
 
 /* tables (read-only) */
 .qw-table { margin: 1.2em 0; overflow-x: auto; }
@@ -270,8 +281,8 @@ select.qw-style-select, select.qw-input, .qw-te select, .qw-git-settings select 
 
 /* ---------------------------------------------------------------- side panel */
 .qw-side { width: 300px; flex: none; display: flex; flex-direction: column; background: var(--qw-chrome); border-left: 1px solid var(--qw-line); }
-.qw-tabs { display: flex; gap: var(--qw-s1); border-bottom: 1px solid var(--qw-line-soft); padding: 0 var(--qw-s2); }
-.qw-tabs button { border: 0; background: none; padding: 10px 6px 8px; margin-bottom: -1px; cursor: pointer; color: var(--qw-muted); border-bottom: 2px solid transparent; font-weight: 500; }
+.qw-tabs { display: flex; gap: 0; border-bottom: 1px solid var(--qw-line-soft); padding: 0 2px; }
+.qw-tabs button { border: 0; background: none; padding: 10px 6px 8px; margin-bottom: -1px; cursor: pointer; color: var(--qw-muted); border-bottom: 2px solid transparent; }
 .qw-tabs button:hover { color: var(--qw-ink); }
 .qw-tabs button.is-active { color: var(--qw-ink); border-bottom-color: var(--qw-accent); }
 .qw-tabs-inline { padding: 0; margin-bottom: 10px; }
@@ -279,6 +290,7 @@ select.qw-style-select, select.qw-input, .qw-te select, .qw-git-settings select 
 .qw-outline { list-style: none; margin: 0; padding: 0; }
 .qw-outline button { border: 0; background: none; text-align: left; width: 100%; padding: 5px var(--qw-s2); border-radius: var(--qw-r); cursor: pointer; color: var(--qw-ink-2); line-height: 1.35; }
 .qw-outline button:hover { background: var(--qw-hover); }
+.qw-side-left .qw-outline button:hover, .qw-side-left .qw-pane-collapse:hover { background: #e6e9ed; }
 .qw-outline-num { color: var(--qw-muted); margin-right: 6px; }
 .qw-reflist { list-style: none; margin: 8px 0 0; padding: 0; }
 .qw-reflist li { position: relative; padding: 8px 6px; border-bottom: 1px solid var(--qw-line-soft); }
@@ -413,7 +425,7 @@ textarea.qw-input { resize: vertical; }
 .qw-count { display: inline-block; min-width: 17px; margin-left: 5px; padding: 0 5px; border-radius: 9px; background: #dfe3e8; color: #3b4048; font-size: 11px; line-height: 17px; text-align: center; }
 .qw-count-ai { background: var(--qw-ai); color: #fff; }
 .qw-tabs { flex-wrap: wrap; }
-.qw-tabs button { white-space: nowrap; padding-left: 7px; padding-right: 7px; }
+.qw-tabs button { white-space: nowrap; padding-left: 5px; padding-right: 5px; }
 .qw-side { width: 330px; }
 .qw-review-bar { display: flex; gap: 6px; align-items: center; justify-content: space-between; margin-bottom: 8px; flex-wrap: wrap; }
 .qw-seg button { padding: 3px 10px; font-size: var(--qw-fs-sm); }
@@ -624,7 +636,7 @@ a.qw-btn { text-decoration: none; color: inherit; display: inline-block; }
 
 /* ---------------------------------------------------------------- side panes (left: outline/details; right: review + source control) */
 :root { --qw-left-w: 240px; --qw-right-w: 340px; }
-.qw-side-left { width: min(var(--qw-left-w), 50vw); position: relative; border-left: 0; border-right: 1px solid var(--qw-line); }
+.qw-side-left { width: min(var(--qw-left-w), 50vw); position: relative; border-left: 0; border-right: 1px solid var(--qw-line); background: var(--qw-pane); }
 .qw-side-right { width: min(var(--qw-right-w), 50vw); position: relative; }
 .qw-side { min-height: 0; }
 .qw-pane-head { display: flex; align-items: flex-end; border-bottom: 1px solid var(--qw-line-soft); }
@@ -632,7 +644,7 @@ a.qw-btn { text-decoration: none; color: inherit; display: inline-block; }
 .qw-pane-collapse { padding: 6px 8px; margin-bottom: 2px; display: inline-flex; border-radius: 4px; }
 .qw-pane-collapse:hover, .qw-rail .qw-icon-btn:hover { background: var(--qw-hover); color: var(--qw-ink); }
 .qw-rail { width: 28px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 6px; background: var(--qw-chrome); }
-.qw-rail-left { border-right: 1px solid var(--qw-line); }
+.qw-rail-left { border-right: 1px solid var(--qw-line); background: var(--qw-pane); }
 .qw-rail-right { border-left: 1px solid var(--qw-line); }
 .qw-rail .qw-icon-btn { padding: 4px; border-radius: 4px; display: inline-flex; }
 .qw-rail-tab { writing-mode: vertical-rl; border: 0; background: none; color: var(--qw-muted); cursor: pointer; padding: 8px 2px; font-size: var(--qw-fs-sm); border-radius: 4px; white-space: nowrap; }
@@ -756,9 +768,9 @@ body.is-pane-resizing { cursor: col-resize; user-select: none; }
 .qw-te-levels th:nth-child(3) { width: 38%; }
 .qw-te-levels .qw-input { padding: 3px 5px; width: 100%; }
 .qw-te-insert { flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-.qw-te-bar { position: sticky; bottom: -12px; background: var(--qw-chrome); padding: 8px 0 12px; border-top: 1px solid var(--qw-line); display: flex; flex-direction: column; gap: 4px; }
+.qw-te-bar { position: sticky; bottom: -12px; background: var(--qw-pane); padding: 8px 0 12px; border-top: 1px solid var(--qw-line); display: flex; flex-direction: column; gap: 4px; }
 .qw-te-empty .qw-btn { margin-top: 6px; }
 .qw-te-actions { display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
-.qw-te-new { flex-basis: 100%; margin: 6px 0 2px; padding: 10px; border: 1px solid var(--qw-line-soft); border-radius: 6px; background: #f8f9fb; }
+.qw-te-new { flex-basis: 100%; margin: 6px 0 2px; padding: 10px; border: 1px solid var(--qw-line); border-radius: var(--qw-r); background: #fff; }
 .qw-te-new label { display: block; margin-bottom: 8px; font-size: var(--qw-fs-sm); }
 .qw-te-new label.qw-te-check { display: flex; }

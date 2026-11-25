@@ -11,6 +11,7 @@
  * image get "keep with next" so a figure stays on the page of its caption, as the wrapper did.
  */
 import { readZip, writeZip } from './tableNote.js';
+import { alignParagraphsXml } from './rightAlign.js';
 
 const WRAPPER =
   /^<w:tbl>\s*<w:tblPr>[\s\S]*?<\/w:tblPr>\s*<w:tblGrid>\s*<w:gridCol\b[^>]*\/>\s*<\/w:tblGrid>\s*<w:tr>\s*<w:tc>\s*(?:<w:tcPr\s*\/>|<w:tcPr>[\s\S]*?<\/w:tcPr>)\s*(<w:bookmarkStart\b[^>]*\bw:name="(?:fig|tbl)-[\s\S]*)<\/w:tc>\s*<\/w:tr>\s*<\/w:tbl>$/;
@@ -117,7 +118,7 @@ export function pageBreaksBeforeXml(xml: string): string | null {
   return changed ? out + xml.slice(last) : null;
 }
 
-/** Rewrite word/document.xml in a .docx; null when nothing changed. */
+/** Rewrite word/document.xml in a .docx (float wrappers, page breaks, paragraph alignment); null when nothing changed. */
 export function unwrapDocxFloatTables(docx: Buffer): Buffer | null {
   const entries = readZip(docx);
   const doc = entries.find((e) => e.name === 'word/document.xml');
@@ -125,7 +126,8 @@ export function unwrapDocxFloatTables(docx: Buffer): Buffer | null {
   const xml = doc.data().toString('utf8');
   const unwrapped = unwrapFloatTablesXml(xml);
   const broken = pageBreaksBeforeXml(unwrapped ?? xml);
-  const next = broken ?? unwrapped;
+  const aligned = alignParagraphsXml(broken ?? unwrapped ?? xml);
+  const next = aligned ?? broken ?? unwrapped;
   if (next === null) return null;
   doc.replace(Buffer.from(next, 'utf8'));
   return writeZip(entries);

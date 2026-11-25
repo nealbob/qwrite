@@ -5,11 +5,13 @@ export interface SourceFmt {
   level: number;
   /** Paragraph-style id at the cursor ('0', '2', '2u', 'note'; see editor/paraStyle.ts). */
   style: string;
+  /** Paragraph alignment at the cursor (an aligned `:::` div around it, else left). */
+  align: 'left' | 'center' | 'right';
   canUndo: boolean;
   canRedo: boolean;
 }
 
-export const NO_SOURCE_FMT: SourceFmt = { level: 0, style: '0', canUndo: false, canRedo: false };
+export const NO_SOURCE_FMT: SourceFmt = { level: 0, style: '0', align: 'left', canUndo: false, canRedo: false };
 
 export const sourceFmt = new Store<SourceFmt>(NO_SOURCE_FMT);
 

@@ -17,7 +17,7 @@ import { isTypstFormat, TYPST_LABEL_FILTER, usesTables, usesUnnumberedIds } from
 import { unwrapDocxFloatTables } from './docxFloats.js';
 import { TABLE_HEADER_FILTER, wantsTableHeaderFilter } from './tableHeader.js';
 import { formatKeys, OUTPUTS, refreshUsedTemplates, templateProvidesFilters } from './template.js';
-import { RIGHT_ALIGN_FILTER, usesRightSpans } from './rightAlign.js';
+import { RIGHT_ALIGN_FILTER, usesAlignment } from './rightAlign.js';
 
 const PROSE_KINDS = new Set(['paragraph', 'heading', 'list', 'blockquote', 'div']);
 
@@ -205,7 +205,7 @@ export class ExportService {
     typstLabelFilter?: string,
     /** File name of the table-header Lua filter, appended for Word/PDF exports of documents with tables. */
     tableHeaderFilter?: string,
-    /** File name of the right-align Lua filter, appended when the text has `[text]{.right}` spans. */
+    /** File name of the alignment Lua filter, appended when the text has `[text]{.right}` spans or `::: {.center}`/`{.right}` divs. */
     rightFilter?: string,
   ): { source: string; notes: string[]; tableNote: boolean; typstLabels: boolean; tableHeader: boolean; right: boolean } {
     const notes: string[] = [];
@@ -215,7 +215,7 @@ export class ExportService {
     if (typstLabels) source = appendFilter(source, typstLabelFilter!);
     const tableHeader = !!tableHeaderFilter && wantsTableHeaderFilter(formatKey) && usesTables(source);
     if (tableHeader) source = appendFilter(source, tableHeaderFilter!);
-    const right = !!rightFilter && usesRightSpans(source);
+    const right = !!rightFilter && usesAlignment(source);
     if (right) source = appendFilter(source, rightFilter!);
     const fmt = meta.format && typeof meta.format === 'object' ? (meta.format as Record<string, unknown>)[formatKey] : undefined;
     const own = fmt && typeof fmt === 'object' && 'number-sections' in (fmt as object);

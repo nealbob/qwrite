@@ -26,6 +26,7 @@ import { reviewPlugin } from '../review/plugin';
 import { provisionalPlugin } from '../review/provisional';
 import { commentClipboardPlugin } from '../review/clipboard';
 import { pagePlugin, isPageBreakBlock } from '../page/plugin';
+import { rightNavPlugin } from './rightNav';
 import { TableCaptionView } from '../table/TableUI';
 import { TableBehaviour } from '../table/plugin';
 
@@ -213,6 +214,7 @@ export function editorExtensions(c: DocController): AnyExtension[] {
           },
         }),
         pagePlugin(c),
+        rightNavPlugin(),
       ];
     },
   });

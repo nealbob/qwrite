@@ -12,6 +12,7 @@ import { closeRefsDivTr } from '../refs';
 import { setKv } from './FigureView';
 import { LabelChip } from '../../ui/LabelChip';
 import { isTableNoteAttr } from '../paraStyle';
+import { alignOfAttr } from '../align';
 
 export const CALLOUT_TYPES = ['note', 'tip', 'warning', 'important', 'caution'];
 const htmlOpts = { math: renderTex, image: fileUrl };
@@ -66,8 +67,19 @@ export function DivView(props: NodeViewProps) {
       </NodeViewWrapper>
     );
   }
+  const align = alignOfAttr(props.node.attrs.pattr);
+  const pattr = props.node.attrs.pattr as PandocAttr;
+  if (align && pattr[1].length === 1 && !pattr[2].length) {
+    // `::: {.center}` / `::: {.right}` (the Align buttons): just the aligned text, no frame.
+    return (
+      <NodeViewWrapper className={`qw-align qw-align-${align}`}>
+        {pattr[0] && <LabelChip label={pattr[0]} props={props} />}
+        <NodeViewContent />
+      </NodeViewWrapper>
+    );
+  }
   return (
-    <NodeViewWrapper className={isRefs ? 'qw-div qw-div-refs' : 'qw-div'}>
+    <NodeViewWrapper className={isRefs ? 'qw-div qw-div-refs' : 'qw-div'} style={align ? { textAlign: align } : undefined}>
       {props.node.attrs.pattr[0] && <LabelChip label={props.node.attrs.pattr[0]} props={props} />}
       <div className="qw-div-label" contentEditable={false}>
         {attrLabel(props.node.attrs.pattr) || 'div'}

@@ -483,62 +483,173 @@ export function sourceStyle(state: EditorState): string {
   return tableNoteLine(state) ? 'note' : '0';
 }
 
-/** Wrap the paragraph(s) around the selection in `::: {.table-note}` / `:::` (null inside a note already). */
-export function wrapTableNote(): SourceCommand {
+/** First and last line of the paragraph(s) around the selection; null on a blank line alone. */
+function paragraphLines(state: EditorState): [number, number] | null {
+  const doc = state.doc;
+  const nums = selectedLines(state).numbers;
+  let a = nums[0];
+  let b = nums[nums.length - 1];
+  const blank = (n: number) => doc.line(n).text.trim() === '';
+  if (blank(a) && a === b) return null;
+  while (a > 1 && !blank(a - 1)) a--;
+  while (b < doc.lines && !blank(b + 1)) b++;
+  while (a < b && blank(a)) a++;
+  while (b > a && blank(b)) b--;
+  return [a, b];
+}
+
+/** Wrap the paragraph(s) around the selection in a fenced div opened by `fence` (an empty one on a blank line). */
+function wrapInFence(fence: string): SourceCommand {
   return (state) => {
-    if (tableNoteLine(state)) return null;
+    const lines = paragraphLines(state);
+    if (!lines) return block(fence + '\n', '\n:::', { content: '' })(state);
     const doc = state.doc;
-    const nums = selectedLines(state).numbers;
-    let a = nums[0];
-    let b = nums[nums.length - 1];
-    const blank = (n: number) => doc.line(n).text.trim() === '';
-    if (blank(a) && a === b) return block('::: {.table-note}\n', '\n:::', { content: '' })(state);
-    while (a > 1 && !blank(a - 1)) a--;
-    while (b < doc.lines && !blank(b + 1)) b++;
-    while (a < b && blank(a)) a++;
-    while (b > a && blank(b)) b--;
     return {
       changes: [
-        { from: doc.line(a).from, insert: '::: {.table-note}\n' },
-        { from: doc.line(b).to, insert: '\n:::' },
+        { from: doc.line(lines[0]).from, insert: fence + '\n' },
+        { from: doc.line(lines[1]).to, insert: '\n:::' },
       ],
       userEvent: 'input.format',
     };
   };
 }
 
+/** Wrap the paragraph(s) around the selection in `::: {.table-note}` / `:::` (null inside a note already). */
+export function wrapTableNote(): SourceCommand {
+  return (state) => (tableNoteLine(state) ? null : wrapInFence('::: {.table-note}')(state));
+}
+
 /** Remove the fences of the `.table-note` div around the cursor, keeping its content. */
 export function unwrapTableNote(): SourceCommand {
   return (state) => {
     const open = tableNoteLine(state);
-    if (!open) return null;
+    return open ? unwrapFence(state, open) : null;
+  };
+}
+
+/** The line closing the fenced div opened at line `open`, or 0 when it runs to the end. */
+function closeFenceLine(state: EditorState, open: number): number {
+  const doc = state.doc;
+  let depth = 0;
+  let code: { ch: string; len: number } | null = null;
+  let close = 0;
+  for (let i = open; i <= doc.lines && !close; i++) {
+    const t = doc.line(i).text;
+    if (code) {
+      const m = /^[ \t]{0,3}(`+|~+)[ \t]*$/.exec(t);
+      if (m && m[1][0] === code.ch && m[1].length >= code.len) code = null;
+      continue;
+    }
+    const c = CODE_OPEN.exec(t);
+    if (c) {
+      code = { ch: c[1][0], len: c[1].length };
+      continue;
+    }
+    const d = DIV_FENCE.exec(t);
+    if (!d) continue;
+    if (d[2].replace(/:+[ \t]*$/, '').trim()) depth++;
+    else if (--depth === 0) close = i;
+  }
+  return close;
+}
+
+/** The change removing line `n` whole (its line break too; for the last line, the one before it). */
+function dropLine(state: EditorState, n: number): ChangeSpec {
+  const doc = state.doc;
+  const l = doc.line(n);
+  return n < doc.lines ? { from: l.from, to: l.to + 1 } : { from: Math.max(0, l.from - 1), to: l.to };
+}
+
+/** Remove the fences of the div opened at line `open`, keeping its content. */
+function unwrapFence(state: EditorState, open: number): TransactionSpec {
+  const close = closeFenceLine(state, open);
+  const doc = state.doc;
+  const o = doc.line(open);
+  const changes: ChangeSpec[] = [dropLine(state, open)];
+  if (close) {
+    const c = doc.line(close);
+    // the last line takes the break before it, but not one the opening fence's removal already took
+    changes.push(close < doc.lines ? dropLine(state, close) : { from: Math.max(o.to + 1, c.from - 1), to: c.to });
+  }
+  return { changes, userEvent: 'input.format' };
+}
+
+// ---------------------------------------------------------------------------
+// Paragraph alignment: `::: {.center}` / `::: {.right}` around paragraphs (see editor/align.ts)
+
+export type SourceAlign = 'left' | 'center' | 'right';
+
+/** The alignment a fence's info string gives: `{.center}`, `{#id .right .x}`, `center`. */
+function infoAlign(info: string): SourceAlign | null {
+  if (info === 'center' || info === 'right') return info;
+  const m = /^\{([^}]*)\}$/.exec(info);
+  if (!m) return null;
+  const w = attrWords(m[1]);
+  return w.includes('.center') ? 'center' : w.includes('.right') ? 'right' : null;
+}
+
+/** The fence info with the alignment class set (removed for left); '' when nothing is left. */
+function infoWithAlign(info: string, align: SourceAlign): string {
+  const words = info === 'center' || info === 'right' ? [] : attrWords(/^\{([^}]*)\}$/.exec(info)?.[1] ?? '');
+  const rest = words.filter((w) => w !== '.center' && w !== '.right');
+  const ids = rest.filter((w) => w.startsWith('#'));
+  const others = rest.filter((w) => !w.startsWith('#'));
+  const all = align === 'left' ? rest : [...ids, `.${align}`, ...others];
+  return all.length ? `{${all.join(' ')}}` : '';
+}
+
+/** The innermost aligned div open at the cursor line. */
+function alignFence(state: EditorState): { line: number; info: string; align: SourceAlign } | null {
+  const open = openDivs(state, state.doc.lineAt(state.selection.main.head).number);
+  for (let i = open.length - 1; i >= 0; i--) {
+    const a = infoAlign(open[i].info);
+    if (a) return { line: open[i].line, info: open[i].info, align: a };
+  }
+  return null;
+}
+
+/** The alignment at the cursor (left when no aligned div is open there). */
+export function sourceAlign(state: EditorState): SourceAlign {
+  return alignFence(state)?.align ?? 'left';
+}
+
+/**
+ * Align the paragraph(s) around the selection. Centre/Right wrap them in `::: {.center}` /
+ * `::: {.right}`, or change the class of the aligned div they are in; Left removes it. When only
+ * some of that div's paragraphs are selected, the div is closed before them and opened again after.
+ */
+export function setAlign(align: SourceAlign): SourceCommand {
+  return (state) => {
+    const f = alignFence(state);
+    if (!f) return align === 'left' ? null : wrapInFence(`::: {.${align}}`)(state);
+    if (f.align === align) return null;
     const doc = state.doc;
-    let depth = 0;
-    let code: { ch: string; len: number } | null = null;
-    let close = 0;
-    for (let i = open; i <= doc.lines && !close; i++) {
-      const t = doc.line(i).text;
-      if (code) {
-        const m = /^[ \t]{0,3}(`+|~+)[ \t]*$/.exec(t);
-        if (m && m[1][0] === code.ch && m[1].length >= code.len) code = null;
-        continue;
-      }
-      const c = CODE_OPEN.exec(t);
-      if (c) {
-        code = { ch: c[1][0], len: c[1].length };
-        continue;
-      }
-      const d = DIV_FENCE.exec(t);
-      if (!d) continue;
-      if (d[2].replace(/:+[ \t]*$/, '').trim()) depth++;
-      else if (--depth === 0) close = i;
+    const close = closeFenceLine(state, f.line);
+    const last = close ? close - 1 : doc.lines;
+    const here = doc.lineAt(state.selection.main.head).number;
+    const lines = paragraphLines(state) ?? [here, here];
+    const a = Math.max(lines[0], f.line + 1);
+    const b = Math.min(lines[1], last);
+    const textBetween = (x: number, y: number) => {
+      for (let i = x; i <= y; i++) if (doc.line(i).text.trim()) return true;
+      return false;
+    };
+    const before = textBetween(f.line + 1, a - 1);
+    const after = textBetween(b + 1, last);
+    const openLine = doc.line(f.line);
+    const colons = /^[ \t]{0,3}(:{3,})/.exec(openLine.text)![1];
+    if (!before && !after) {
+      const info = infoWithAlign(f.info, align);
+      if (!info) return unwrapFence(state, f.line);
+      return { changes: { from: openLine.from, to: openLine.to, insert: `${colons} ${info}` }, userEvent: 'input.format' };
     }
-    const o = doc.line(open);
-    const changes: ChangeSpec[] = [{ from: o.from, to: Math.min(o.to + 1, doc.length) }];
-    if (close) {
-      const c = doc.line(close);
-      changes.push(close < doc.lines ? { from: c.from, to: c.to + 1 } : { from: Math.max(o.to + 1, c.from - 1), to: c.to });
-    }
+    const fresh = align === 'left' ? null : `::: {.${align}}`;
+    const reopen = openLine.text.trim();
+    const changes: ChangeSpec[] = [];
+    if (before) changes.push({ from: doc.line(a).from, insert: `${colons}\n\n${fresh ? fresh + '\n' : ''}` });
+    else changes.push(fresh ? { from: openLine.from, to: openLine.to, insert: fresh } : dropLine(state, f.line));
+    if (after) changes.push({ from: doc.line(b).to, insert: `${fresh ? '\n:::' : ''}\n\n${reopen}` });
+    else if (!fresh && close) changes.push(dropLine(state, close));
     return { changes, userEvent: 'input.format' };
   };
 }

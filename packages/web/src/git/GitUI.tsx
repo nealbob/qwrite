@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { RefreshCw, Settings } from 'lucide-react';
 import type { AuthorKind, CommitDraft, GitIdentity, QwriteSettings } from '@qwrite/core/types';
 import { api } from '../api';
 import { useAppState, useController } from '../ui/context';
@@ -100,28 +101,26 @@ export function SourceControl() {
   );
 }
 
-const iconProps = { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, className: 'qw-git-icon' } as const;
+const iconProps = { size: 14, strokeWidth: 1.9, 'aria-hidden': true, className: 'qw-git-icon' } as const;
 
-/** Source-control (branch) glyph. */
+/**
+ * Source-control (branch) glyph: the classic one, a line between two dots with a branch curving off
+ * to a third (Lucide's current git-branch drops the top dot, which reads as a broken mark at 14px).
+ */
 function BranchIcon() {
   return (
-    <svg {...iconProps}>
-      <circle cx="4" cy="3.5" r="1.6" />
-      <circle cx="4" cy="12.5" r="1.6" />
-      <circle cx="12" cy="5.5" r="1.6" />
-      <path d="M4 5.1v5.8M12 7.1c0 2.6-3 2.4-7 4" />
+    <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden className="qw-git-icon">
+      <circle cx="6" cy="5" r="2.5" />
+      <circle cx="6" cy="19" r="2.5" />
+      <circle cx="18" cy="7" r="2.5" />
+      <path d="M6 7.5v9M18 9.5c0 4-5 4.5-10.5 7.5" />
     </svg>
   );
 }
 
 /** Settings (gear) glyph. */
 function GearIcon() {
-  return (
-    <svg {...iconProps}>
-      <circle cx="8" cy="8" r="2.2" />
-      <path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1" />
-    </svg>
-  );
+  return <Settings {...iconProps} />;
 }
 
 /** A small spinning ring: a git operation is running in the background. */
@@ -131,11 +130,7 @@ function Spinner({ label }: { label?: string }) {
 
 /** Two-way arrows (sync) glyph. */
 function SyncIcon() {
-  return (
-    <svg {...iconProps}>
-      <path d="M2.5 6h10M10 3.2 12.8 6 10 8.8M13.5 10h-10M6 7.2 3.2 10 6 12.8" />
-    </svg>
-  );
+  return <RefreshCw {...iconProps} />;
 }
 
 export function GitDialogs() {

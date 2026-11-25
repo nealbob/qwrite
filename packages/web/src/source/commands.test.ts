@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EditorSelection, EditorState } from '@codemirror/state';
-import { headingInfo, headingLevel, indent, inserts, insertLink, outdent, setHeading, setHeadingStyle, sourceStyle, toggleList, toggleQuote, unwrapTableNote, wrapInline, wrapTableNote, type SourceCommand } from './commands';
+import { headingInfo, headingLevel, indent, inserts, insertLink, outdent, setAlign, setHeading, setHeadingStyle, sourceAlign, sourceStyle, toggleList, toggleQuote, unwrapTableNote, wrapInline, wrapTableNote, type SourceCommand } from './commands';
 
 /**
  * Run a command on `input`, where `|` marks the cursor or `<` `>` mark the
@@ -182,5 +182,37 @@ describe('paragraph styles: unnumbered headings and table notes', () => {
     expect(run(unwrapTableNote(), 'A.\n\n::: {.table-note}\nNote: x|.\n\nSource: y.\n:::\n\nB.\n')).toBe('A.\n\nNote: x|.\n\nSource: y.\n\nB.\n');
     expect(run(unwrapTableNote(), '::: {.table-note}\n::: {.inner}\nx\n:::\ny|\n:::')).toBe('::: {.inner}\nx\n:::\ny|');
     expect(run(unwrapTableNote(), 'plain|')).toBe('plain|');
+  });
+});
+
+describe('paragraph alignment (source)', () => {
+  const at = (input: string) => {
+    const c = input.indexOf('|');
+    return EditorState.create({ doc: input.replace('|', ''), selection: EditorSelection.single(c) });
+  };
+  it('wraps the paragraph(s) in ::: {.center} / {.right} and reports the alignment', () => {
+    expect(run(setAlign('center'), 'A.\n\nB| b.\nb2.\n\nC.')).toBe('A.\n\n::: {.center}\nB| b.\nb2.\n:::\n\nC.');
+    expect(run(setAlign('right'), '<A.\n\nB.>\n\nC.')).toBe('::: {.right}\n<A.\n\nB.>\n:::\n\nC.');
+    expect(run(setAlign('left'), 'A|.')).toBe('A|.');
+    expect(sourceAlign(at('::: {.center}\nx|\n:::\n'))).toBe('center');
+    expect(sourceAlign(at('::: right\nx|\n:::\n'))).toBe('right');
+    expect(sourceAlign(at('::: {.center}\nx\n:::\n\ny|\n'))).toBe('left');
+    expect(sourceAlign(at('::: {.center}\n::: {.note}\nx|\n:::\n:::\n'))).toBe('center');
+  });
+  it('switches or removes the alignment of the whole div', () => {
+    expect(run(setAlign('right'), '::: {.center}\n<A.\n\nB.>\n:::\n')).toBe('::: {.right}\n<A.\n\nB.>\n:::\n');
+    expect(run(setAlign('left'), 'X.\n\n::: {.center}\nA|.\n:::\n\nY.\n')).toBe('X.\n\nA|.\n\nY.\n');
+    expect(run(setAlign('left'), '::: {.center}\nA|.\n:::')).toBe('A|.');
+    expect(run(setAlign('left'), '::: {#box .center .note}\nA|.\n:::\n')).toBe('::: {#box .note}\nA|.\n:::\n');
+    expect(run(setAlign('right'), ':::: {#box .center} ::::\nA|.\n::::\n')).toBe(':::: {#box .right}\nA|.\n::::\n');
+    expect(run(setAlign('center'), '::: {.center}\nA|.\n:::\n')).toBe('::: {.center}\nA|.\n:::\n');
+  });
+  it('splits the div when only some of its paragraphs change', () => {
+    const div = (mid: string) => `::: {.center}\nOne.\n\n${mid}\n\nThree.\n:::\n`;
+    expect(run(setAlign('left'), div('Two|.'))).toBe('::: {.center}\nOne.\n\n:::\n\nTwo|.\n\n::: {.center}\n\nThree.\n:::\n');
+    expect(run(setAlign('right'), div('Two|.'))).toBe('::: {.center}\nOne.\n\n:::\n\n::: {.right}\nTwo|.\n:::\n\n::: {.center}\n\nThree.\n:::\n');
+    expect(run(setAlign('left'), '::: {.center}\nOne|.\n\nTwo.\n:::\n')).toBe('One|.\n\n::: {.center}\n\nTwo.\n:::\n');
+    expect(run(setAlign('left'), '::: {.center}\nOne.\n\nTwo|.\n:::\n')).toBe('::: {.center}\nOne.\n\n:::\n\nTwo|.\n');
+    expect(run(setAlign('right'), '::: {.center}\nOne.\n\nTwo|.\n:::\n')).toBe('::: {.center}\nOne.\n\n:::\n\n::: {.right}\nTwo|.\n:::\n');
   });
 });

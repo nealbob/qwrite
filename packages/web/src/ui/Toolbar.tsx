@@ -8,8 +8,9 @@ import { CALLOUT_TYPES } from '../editor/nodeviews/BlockViews';
 import { ReviewToolbar } from '../review/ui';
 import { TableMenu, openInsertTable } from '../table/TableUI';
 import { PageMenuItems } from './Page';
-import { insertLink, indent, outdent, setHeading, setHeadingStyle, toggleList, toggleQuote, unwrapTableNote, wrapInline, wrapTableNote, type InlineKind } from '../source/commands';
+import { insertLink, indent, outdent, setAlign as setSourceAlign, setHeading, setHeadingStyle, toggleList, toggleQuote, unwrapTableNote, wrapInline, wrapTableNote, type InlineKind } from '../source/commands';
 import { applyStyle, currentStyle, parseStyleId, styleLabel } from '../editor/paraStyle';
+import { currentAlign, setAlign, type Align } from '../editor/align';
 import { requestTitle, titleUi } from '../page/title';
 import { useStore } from '../state/store';
 import { useSourceFmt } from '../source/state';
@@ -23,7 +24,7 @@ import { setPanes, usePanes } from './panes';
 import { openGitDialog, startSync } from '../git/store';
 import { openSettings } from './settingsUi';
 import { openTemplateDialog } from './TemplateDialog';
-import { Bold, ChevronDown, ChevronRight, Code, Italic, Link, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Redo2, Strikethrough, Subscript, Superscript, TextQuote, Underline, Undo2 } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, Bold, ChevronDown, ChevronRight, Code, Italic, Link, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Redo2, Strikethrough, Subscript, Superscript, TextQuote, Underline, Undo2 } from 'lucide-react';
 
 function Menu({ label, title, children, disabled }: { label: React.ReactNode; title?: string; disabled?: boolean; children: (close: () => void) => React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -106,6 +107,7 @@ function useFormatState(editor: Editor | null) {
       return {
         level,
         style: currentStyle(e.state),
+        align: currentAlign(e.state),
         bold: e.isActive('bold'),
         italic: e.isActive('italic'),
         underline: e.isActive('underline'),
@@ -317,20 +319,26 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
     c.openPopover({ kind: 'link', pos: from, rect: { left: r.left, top: r.top, bottom: r.bottom, right: r.right } });
   };
   const v = (k: keyof NonNullable<typeof f>) => !source && !!f && !!f[k];
+  const align: Align = source ? sf.align : (f?.align ?? 'left');
+  /** Left / Centre / Right on the selected paragraphs (a `::: {.center}` / `{.right}` div; Left removes it). */
+  const alignTo = (a: Align) => () => {
+    if (source) {
+      c.sourceView?.run(setSourceAlign(a));
+      return;
+    }
+    if (!editor) return;
+    const tr = setAlign(editor.state, a);
+    if (tr) editor.view.dispatch(tr);
+    editor.view.focus();
+  };
   const rightOpen = usePanes((p) => p.right);
   const fields = metaKeys(meta);
 
   return (
     <div className="qw-toolbar">
       <div className="qw-titlebar">
-        <img className="qw-app-mark" src="./favicon.png" alt="" aria-hidden />
-        <div className="qw-title-stack">
-          <div className="qw-title-line">
-            <span className="qw-docname" title={name}>
-              {name || 'QWrite'}
-            </span>
-            {ready && <SaveIndicator />}
-          </div>
+        <div className="qw-title-left">
+          <img className="qw-app-mark" src="./favicon.png" alt="" aria-hidden />
           <div className="qw-tb-menus">
             <FileMenu />
             <ViewMenu />
@@ -411,6 +419,12 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
             </Menu>
             <TableMenu editor={editor} />
           </div>
+        </div>
+        <div className="qw-title-line">
+          <span className="qw-docname" title={name}>
+            {name || 'QWrite'}
+          </span>
+          {ready && <SaveIndicator />}
         </div>
         <div className="qw-mode-toggle" role="group" aria-label="Editing mode">
           <button className={mode === 'visual' ? 'is-active' : ''} disabled={!ready} title={mode === 'source' ? `Switch to Visual (${modeKeyHint})` : undefined} onClick={() => void c.setMode('visual')}>
@@ -505,6 +519,17 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
           </Btn>
           <Btn title="Block quote" disabled={!on} active={v('quote')} onClick={() => act(() => chain().toggleBlockquote().run(), toggleQuote())}>
             <TextQuote aria-hidden />
+          </Btn>
+        </div>
+        <div className="qw-tb-group">
+          <Btn title="Align left" disabled={!on} active={on && align === 'left'} onClick={alignTo('left')}>
+            <AlignLeft aria-hidden />
+          </Btn>
+          <Btn title="Centre (::: {.center})" disabled={!on} active={on && align === 'center'} onClick={alignTo('center')}>
+            <AlignCenter aria-hidden />
+          </Btn>
+          <Btn title="Align right (::: {.right})" disabled={!on} active={on && align === 'right'} onClick={alignTo('right')}>
+            <AlignRight aria-hidden />
           </Btn>
         </div>
         </div>

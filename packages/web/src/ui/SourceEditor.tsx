@@ -9,7 +9,7 @@ import { sourceLanguage } from '../source/language';
 import { quartoDecorations, quartoTheme } from '../source/quarto';
 import { schemeById } from '../source/themes';
 import { sourcePrefs } from '../source/prefs';
-import { headingLevel, insertLink, sourceStyle, wrapInline, type SourceCommand } from '../source/commands';
+import { headingLevel, insertLink, sourceAlign, sourceStyle, wrapInline, type SourceCommand } from '../source/commands';
 import { NO_SOURCE_FMT, sourceFmt } from '../source/state';
 import { titleMarker } from '../source/titleWidget';
 import { citeExtensions, setCiteContext, type CiteContext } from '../source/cite';
@@ -66,9 +66,9 @@ export function SourceEditor({ active = true }: { active?: boolean }) {
       return true;
     };
     const publish = (state: EditorState) => {
-      const next = { level: headingLevel(state), style: sourceStyle(state), canUndo: undoDepth(state) > 0, canRedo: redoDepth(state) > 0 };
+      const next = { level: headingLevel(state), style: sourceStyle(state), align: sourceAlign(state), canUndo: undoDepth(state) > 0, canRedo: redoDepth(state) > 0 };
       const cur = sourceFmt.get();
-      if (cur.level !== next.level || cur.style !== next.style || cur.canUndo !== next.canUndo || cur.canRedo !== next.canRedo) sourceFmt.set(next);
+      if (cur.level !== next.level || cur.style !== next.style || cur.align !== next.align || cur.canUndo !== next.canUndo || cur.canRedo !== next.canRedo) sourceFmt.set(next);
     };
     const makeState = (doc: string, anchor: number) => {
       const first = prefsExt();

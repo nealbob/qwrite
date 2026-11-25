@@ -159,13 +159,16 @@ function Row({ label, children, hint }: { label: string; children: React.ReactNo
   );
 }
 
+/** How an option value reads in a drop-down: "portrait" → "Portrait", "a4" → "A4" (the YAML keeps the value). */
+const optionLabel = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
+
 function Select<T extends string>({ value, options, dflt, onChange }: { value: unknown; options: readonly T[]; dflt: string; onChange: (v: T | undefined) => void }) {
   return (
     <select className="qw-input" value={typeof value === 'string' ? value : ''} onChange={(e) => onChange((e.target.value || undefined) as T | undefined)}>
-      <option value="">Default ({dflt})</option>
+      <option value="">Default ({optionLabel(dflt)})</option>
       {options.map((o) => (
         <option key={o} value={o}>
-          {o}
+          {optionLabel(o)}
         </option>
       ))}
     </select>

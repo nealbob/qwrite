@@ -8,7 +8,7 @@ import { ExportService } from '../src/export.js';
 import { ReviewService } from '../src/review.js';
 import { makeRepo, rmDir } from './helpers.js';
 import YAML from 'yaml';
-import { usesRightSpans } from '../src/rightAlign.js';
+import { alignParagraphsXml, usesAlignDivs, usesRightSpans } from '../src/rightAlign.js';
 import { appendFilter, crc32, readZip, shrinkDocxTableNoteStyle, shrinkTableNoteStyleXml, usesTableNote, writeZip } from '../src/tableNote.js';
 
 const FIXTURES = path.resolve(import.meta.dirname, '../../../fixtures');
@@ -94,6 +94,50 @@ describe('export', () => {
     const html = await exp.export({ format: 'html' });
     expect(html.ok, html.log).toBe(true);
     expect(await fs.readFile(html.outputPath!, 'utf8')).toContain('<span class="right" style="float: right;">2015 – present</span>');
+    const pdf = await exp.export({ format: 'pdf' });
+    expect(pdf.ok, pdf.log).toBe(true);
+  }, 300_000);
+
+  it('adds the alignment filter for ::: {.center} and ::: {.right} divs', async () => {
+    const { exp } = await setup('---\ntitle: x\n---\n\nText.\n');
+    for (const fence of ['::: {.center}', ':::{.right}', '::: {#x .center .y}', '::: center', ':::: {.right} ::::'])
+      expect(usesAlignDivs(`Before.\n\n${fence}\nText.\n:::\n`), fence).toBe(true);
+    for (const fence of ['::: {.centered}', '::: {.callout-note}', 'Text {.center}'])
+      expect(usesAlignDivs(`${fence}\nText.\n:::\n`), fence).toBe(false);
+    expect(exp.adjustForExport('::: {.center}\nHi.\n:::\n', {}, 'docx', undefined, undefined, undefined, 'r.lua').right).toBe(true);
+  });
+
+  it('sets Word paragraph alignment from the filter bookmarks, in pPr order', () => {
+    const mark = (a: string, id = 1) => `<w:bookmarkStart w:id="${id}" w:name="_qwalign_${a}"/><w:bookmarkEnd w:id="${id}"/>`;
+    const xml =
+      `<w:body><w:p><w:pPr><w:pStyle w:val="Heading2" /><w:jc w:val="left" /><w:rPr><w:b /></w:rPr></w:pPr>${mark('center')}<w:r><w:t>H</w:t></w:r></w:p>` +
+      `<w:p>${mark('right', 2)}<w:r><w:t>P</w:t></w:r></w:p><w:p><w:r><w:t>Plain</w:t></w:r></w:p></w:body>`;
+    const out = alignParagraphsXml(xml)!;
+    expect(out).toBe(
+      '<w:body><w:p><w:pPr><w:pStyle w:val="Heading2" /><w:jc w:val="center" /><w:rPr><w:b /></w:rPr></w:pPr><w:r><w:t>H</w:t></w:r></w:p>' +
+        '<w:p><w:pPr><w:jc w:val="right" /></w:pPr><w:r><w:t>P</w:t></w:r></w:p><w:p><w:r><w:t>Plain</w:t></w:r></w:p></w:body>',
+    );
+    expect(alignParagraphsXml('<w:p><w:r><w:t>x</w:t></w:r></w:p>')).toBeNull();
+  });
+
+  it('aligns ::: {.center} / {.right} paragraphs in docx, typst (pdf) and html', async () => {
+    const doc = '---\ntitle: T\n---\n\n::: {.center}\n## Centred heading\n\nCentred text.\n:::\n\n::: {.right}\nRight text.\n:::\n\nLeft text.\n';
+    const { exp } = await setup(doc);
+    const docx = await exp.export({ format: 'docx' });
+    expect(docx.ok, docx.log).toBe(true);
+    const body = readZip(await fs.readFile(docx.outputPath!)).find((e) => e.name === 'word/document.xml')!.data().toString('utf8');
+    expect(body).not.toContain('_qwalign_');
+    const para = (text: string) => new RegExp(`<w:p>(?:(?!</w:p>)[\\s\\S])*${text}`).exec(body)?.[0] ?? '';
+    expect(para('Centred heading')).toContain('<w:jc w:val="center" />');
+    expect(para('Centred text')).toContain('<w:jc w:val="center" />');
+    expect(para('Right text')).toContain('<w:jc w:val="right" />');
+    expect(para('Left text')).not.toContain('<w:jc');
+    const html = await exp.export({ format: 'html' });
+    expect(html.ok, html.log).toBe(true);
+    const page = await fs.readFile(html.outputPath!, 'utf8');
+    // A div that starts with a heading becomes Pandoc's <section>; the alignment goes with it.
+    expect(page).toMatch(/<section [^>]*class="level2 center" style="text-align: center;">/);
+    expect(page).toMatch(/<div class="right" style="text-align: right;">/);
     const pdf = await exp.export({ format: 'pdf' });
     expect(pdf.ok, pdf.log).toBe(true);
   }, 300_000);
