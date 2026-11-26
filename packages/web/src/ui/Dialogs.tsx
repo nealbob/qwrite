@@ -8,7 +8,7 @@ import { bibAuthorYear, bibTitle } from './bibFormat';
 import { CiteFields, CitePreview, LibraryHits, useLibraryHits } from './CiteFields';
 import type { CiteModel } from '../editor/citeModel';
 
-export function Modal({ title, children, onClose, wide }: { title: string; children: React.ReactNode; onClose: () => void; wide?: boolean }) {
+export function Modal({ title, children, onClose, wide, className }: { title: string; children: React.ReactNode; onClose: () => void; wide?: boolean; className?: string }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', k);
@@ -16,7 +16,7 @@ export function Modal({ title, children, onClose, wide }: { title: string; child
   }, [onClose]);
   return (
     <div className="qw-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`qw-modal${wide ? ' is-wide' : ''}`} role="dialog" aria-label={title}>
+      <div className={`qw-modal${wide ? ' is-wide' : ''}${className ? ` ${className}` : ''}`} role="dialog" aria-label={title}>
         <div className="qw-modal-head">
           <h3>{title}</h3>
           <button className="qw-icon-btn" onClick={onClose} aria-label="Close">

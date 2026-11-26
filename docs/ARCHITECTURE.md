@@ -567,6 +567,8 @@ All JSON. Types in `@qwrite/core`.
 | `PUT /api/doc/text` | `SaveTextRequest` | `SaveResponse` |
 | `PATCH /api/doc/frontmatter` | `{ baseVersion, set?: Record<string, unknown>, unset?: string[] }` | `SaveResponse` (YAML edited in place with the `yaml` Document API so other keys stay verbatim) |
 | `GET /api/changes` | | `ChangesResponse` |
+| `GET /api/stats` | | `StatsResponse` (document statistics; see "Document statistics") |
+| `GET /api/origin` | | `OriginResponse`: the side history's start version (`Qwrite-Start`), its prose words and who it is credited to (null until the human says) |
 | `POST /api/changes/:id/accept` | `ChangeActionRequest` (optional) | `ChangesResponse` |
 | `POST /api/changes/:id/reject` | `ChangeActionRequest` (optional) | `{ doc: DocPayload, changes: ChangesResponse }` |
 | `POST /api/changes/:id/attribute` | `AttributeRequest` (`author`, `authorKind`, `change`/`baseline` hint) | `ChangesResponse` |
@@ -782,9 +784,52 @@ creates `.qmd` / `.md` files; the Host/Origin checks apply as everywhere.
 - **Editor whitespace.** `.ProseMirror.qw-doc { white-space: pre-wrap }` overrides
   the injected `break-spaces`, so a space at a wrap point hangs at the line end.
 
+## Document statistics
+
+File > Document statistics… (or a click on the status bar's word count) opens a report
+(`web/src/stats/`). `GET /api/stats` (`server/src/stats.ts`, cached on the text, tip, overrides and
+review log) combines two pure functions in `core/src/stats.ts`:
+
+- `documentStats(blocks, meta)` walks the Pandoc AST of the top-level blocks: words (body, headings,
+  captions, footnotes; tables, code, math, citations, title and abstract counted apart), sentences
+  (English heuristics: abbreviations, initials), readability (Flesch, Flesch-Kincaid, fog),
+  sentence-length buckets, passive-looking and long sentences, hedges, MATTR lexical diversity, top
+  terms, and per-section figures (sections start at the shallowest heading level used).
+- `historyStats(versions)` walks every recorded version (`GitService.fullHistory`: the whole work ref
+  of the branch in side mode, first-parent branch history in direct mode; attribution overrides
+  applied; comment markup stripped) keeping, for each live token, the version that inserted it.
+  Words are prose tokens only (no front matter, code, math, attributes, link targets, citation keys).
+  It reports several measures, because authorship has more than one honest answer: *final* (words
+  of the current text by who typed them), *drafted* (each sentence credited whole to the author of
+  its earliest surviving word, unless that author holds under half of it, then to the majority
+  author), *effort* (words inserted + deleted), *kept* (final / inserted), *role* (an author's final
+  words in sentences credited to them = drafting, in others' = editing), who deleted whose words, the
+  length over time by author, and activity per day. Above 1500 versions, consecutive versions by one
+  author are merged.
+
+**Text that predates the history.** A file carries no author, so the start version of a side
+history (the text already in the file when QWrite first opened it) is credited in statistics to
+the pseudo-author `PRE_HISTORY_AUTHOR` ("Before QWrite", grey, `unknown: true`, left out of the
+AI-use statement's human and AI shares) until the human says who wrote it. The web app asks once
+per document (`OriginPrompt`, when the start version has at least 15 prose words; "Not now" is kept
+in localStorage per sha), and the statistics dialog asks again; the answer is an attribution
+override on the start version's sha (`POST /api/attribute`), which never makes anything pending.
+Agents avoid the problem with the MCP tool `create_document {path, text, rationale}`: it creates an
+empty file, opens it (the history starts empty) and records `text` as a version by the AI author,
+a tracked change for the human to review (the skill tells agents never to write new documents with
+their own file tools).
+
+The server adds review outcomes per author (`.qwrite/review-log.jsonl`), comment entries (open and
+resolved), words per section by author and the authorship map (runs of authors per top-level
+block, from the final words' offsets mapped back to the real text). The web renders one
+self-contained HTML page (`stats/report.ts`: inline CSS and SVG, no scripts) shown in a sandboxed
+frame; the same string is saved ("Save as HTML…"), printed ("Print / PDF") or summarised as text
+("Copy summary"), with a draft AI-use statement for journals. Pages come from the page view's layout
+(visual mode, not for an HTML preview).
+
 ## MCP tools
 
-`get_document`, `get_selection`, `list_comments`, `propose_edit`,
+`create_document`, `get_document`, `get_selection`, `list_comments`, `propose_edit`,
 `add_comment`, `reply_comment`, `resolve_comment`, `get_pending_changes`,
 `check_render`, `list_references`, `add_reference`, `update_reference`,
 `remove_reference`, `search_references`, `search_library` (the connected

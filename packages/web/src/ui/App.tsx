@@ -17,6 +17,7 @@ import { ReviewOverlays, StatusBar, reviewTabs } from '../review/ui';
 import { TableOverlays } from '../table/TableUI';
 import { GitDialogs } from '../git/GitUI';
 import { SettingsDialog } from './SettingsDialog';
+import { StatsDialog } from '../stats/StatsDialog';
 import { initGit } from '../git/store';
 import { initMemory } from '../memory/store';
 
@@ -110,6 +111,7 @@ export function App({ controller, extraTabs }: { controller: DocController; extr
         <Dialogs />
         <GitDialogs />
         <SettingsDialog />
+        <StatsDialog />
         <FileDialog />
         <Toast />
         <ReviewOverlays editor={editor} />

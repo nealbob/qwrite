@@ -252,6 +252,23 @@ export interface ChangesResponse {
   authors?: AuthorInfo[];
 }
 
+/**
+ * Statistics only: who the text already in a file when QWrite started its history is credited to,
+ * until the human says who wrote it (GET /api/origin, POST /api/attribute with the start version's sha).
+ */
+export const PRE_HISTORY_AUTHOR = 'Before QWrite';
+
+/** GET /api/origin: the text that was in the file when QWrite started this document's history. */
+export interface OriginResponse {
+  /** The start version (side history root, `Qwrite-Start: true`); null when there is none (direct mode, or none yet). */
+  sha: string | null;
+  /** Prose words in it. */
+  words: number;
+  /** Who it is credited to, when the human has said; null while unknown. */
+  author: string | null;
+  authorKind: AuthorKind | null;
+}
+
 /** Name of the neutral author an edit made outside qwrite is credited to (when nobody is known). */
 export const OUTSIDE_EDIT_AUTHOR = 'Outside edit';
 
@@ -833,3 +850,6 @@ export interface MemoryResponse {
   applies: Record<string, boolean>;
   proposals: MemoryProposal[];
 }
+
+// Document statistics (GET /api/stats): the shapes live with the code that computes them.
+export type { StatsResponse, StatsAuthor, DocumentStats, SectionStats, ReadabilityStats, AuthorContribution, HistoryStats } from './stats.js';

@@ -19,6 +19,7 @@ import { byFilter, countsByAuthor, type AuthorBook } from './authors';
 import { PageStatus } from '../ui/Page';
 import { EditorContextMenu } from './contextMenu';
 import './review.css';
+import { openStats } from '../stats/store';
 
 export function useReview<S>(select: (s: ReviewState) => S): S {
   return useStore(useController().review.store, select);
@@ -661,40 +662,19 @@ function SelectionCommentButton({ editor }: { editor: Editor | null }) {
   );
 }
 
-/**
- * Non-blocking question after an edit made outside QWrite (the document's outsideEditAuthor is
- * 'ask'): who made it? Choosing re-attributes those commits; closing leaves them as "Outside edit".
- */
-function OutsideEditPrompt() {
-  const c = useController();
-  const prompt = useReview((s) => s.outsidePrompt);
+/** Me / the document's AI authors / Other…: who wrote some text. Used by the outside-edit and origin prompts. */
+export function AuthorPicker({ onPick }: { onPick: (name: string, human: boolean) => void }) {
   const book = useBook();
   const user = useAppState((s) => s.payload?.user ?? '');
-  const [always, setAlways] = useState(false);
   const [other, setOther] = useState<string | null>(null);
-  useEffect(() => {
-    if (!prompt) {
-      setAlways(false);
-      setOther(null);
-    }
-  }, [prompt]);
-  if (!prompt) return null;
-  const pick = (name: string, human: boolean) => void c.review.answerOutside(name, human ? 'human' : 'ai', always);
   return (
-    <div className="qw-outside-prompt" role="dialog" aria-label="Who made this change?">
-      <div className="qw-row">
-        <strong>The file was changed outside QWrite. Who made this change?</strong>
-        <div className="qw-tb-spacer" />
-        <button className="qw-icon-btn qw-icon-sm" aria-label="Not now" title="Not now (keep it as “Outside edit”)" onClick={() => c.review.dismissOutside()}>
-          ×
-        </button>
-      </div>
+    <>
       <div className="qw-attr-choices">
-        <button className="qw-btn qw-btn-sm" onClick={() => pick(user, true)}>
+        <button className="qw-btn qw-btn-sm" onClick={() => onPick(user, true)}>
           <span className="qw-dot qw-by-human" /> Me
         </button>
         {book.aiAuthors().map((a) => (
-          <button key={a.name} className="qw-btn qw-btn-sm" onClick={() => pick(a.name, false)}>
+          <button key={a.name} className="qw-btn qw-btn-sm" onClick={() => onPick(a.name, false)}>
             <span className={`qw-dot ${book.cls(a.name, 'ai')}`} /> {a.name}
           </button>
         ))}
@@ -709,18 +689,71 @@ function OutsideEditPrompt() {
           className="qw-row"
           onSubmit={(e) => {
             e.preventDefault();
-            if (other.trim()) pick(other.trim(), false);
+            if (other.trim()) onPick(other.trim(), false);
           }}
         >
-          <input className="qw-input" autoFocus placeholder="e.g. Cursor, ChatGPT" value={other} onChange={(e) => setOther(e.target.value)} />
+          <input className="qw-input" autoFocus placeholder="e.g. Claude, ChatGPT, Cursor" value={other} onChange={(e) => setOther(e.target.value)} />
           <button className="qw-btn qw-btn-sm qw-btn-primary" type="submit" disabled={!other.trim()}>
             Set
           </button>
         </form>
       )}
+    </>
+  );
+}
+
+/**
+ * Non-blocking question after an edit made outside QWrite (the document's outsideEditAuthor is
+ * 'ask'): who made it? Choosing re-attributes those commits; closing leaves them as "Outside edit".
+ */
+function OutsideEditPrompt() {
+  const c = useController();
+  const prompt = useReview((s) => s.outsidePrompt);
+  const [always, setAlways] = useState(false);
+  useEffect(() => {
+    if (!prompt) setAlways(false);
+  }, [prompt]);
+  if (!prompt) return null;
+  return (
+    <div className="qw-outside-prompt" role="dialog" aria-label="Who made this change?">
+      <div className="qw-row">
+        <strong>The file was changed outside QWrite. Who made this change?</strong>
+        <div className="qw-tb-spacer" />
+        <button className="qw-icon-btn qw-icon-sm" aria-label="Not now" title="Not now (keep it as “Outside edit”)" onClick={() => c.review.dismissOutside()}>
+          ×
+        </button>
+      </div>
+      <AuthorPicker onPick={(name, human) => void c.review.answerOutside(name, human ? 'human' : 'ai', always)} />
       <label className="qw-check">
         <input type="checkbox" checked={always} onChange={(e) => setAlways(e.target.checked)} /> Always use this for this document
       </label>
+    </div>
+  );
+}
+
+/**
+ * Asked once per document: the file already held text when QWrite started its history, and a file
+ * carries no author. Answering credits that start version (statistics, AI-use statement); closing
+ * leaves it as "Before QWrite" (author not recorded).
+ */
+function OriginPrompt() {
+  const c = useController();
+  const prompt = useReview((s) => s.originPrompt);
+  const outside = useReview((s) => s.outsidePrompt);
+  if (!prompt || outside) return null;
+  return (
+    <div className="qw-outside-prompt qw-origin-prompt" role="dialog" aria-label="Who wrote the existing text?">
+      <div className="qw-row">
+        <strong>
+          This document already had {prompt.words.toLocaleString()} words when QWrite started tracking it. Who wrote them?
+        </strong>
+        <div className="qw-tb-spacer" />
+        <button className="qw-icon-btn qw-icon-sm" aria-label="Not now" title="Not now (left as “author not recorded”; ask again from Document statistics)" onClick={() => c.review.dismissOrigin()}>
+          ×
+        </button>
+      </div>
+      <div className="qw-muted qw-small">A file carries no author, so QWrite cannot tell. This is used for document statistics and the AI-use statement; your text and changes are not affected.</div>
+      <AuthorPicker onPick={(name, human) => void c.review.answerOrigin(name, human ? 'human' : 'ai')} />
     </div>
   );
 }
@@ -763,6 +796,7 @@ export function ReviewOverlays({ editor }: { editor: Editor | null }) {
     <>
       <ReviewStyles />
       <OutsideEditPrompt />
+      <OriginPrompt />
       <ChangePopover />
       <CommentComposer />
       <SelectionCommentButton editor={editor} />
@@ -857,7 +891,13 @@ export function StatusBar({ editor }: { editor: Editor | null }) {
   };
   return (
     <footer className="qw-status">
-      <span>{loaded ? `${words.toLocaleString()} words` : ''}</span>
+      {loaded ? (
+        <button className="qw-status-words" onClick={openStats} title="Document statistics: readability, sections and who wrote what">
+          {`${words.toLocaleString()} words`}
+        </button>
+      ) : (
+        <span />
+      )}
       {loaded && <PageStatus editor={editor} />}
       {showMine(trackHuman, changes) && (
         <button className="qw-status-btn" onClick={() => go('changes', 'human')} title="Your pending changes">

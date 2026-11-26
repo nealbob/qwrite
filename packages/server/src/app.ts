@@ -14,6 +14,7 @@ import { referenceDocFor } from './refdoc.js';
 import { createTemplate, findExtensionDir, formatWithoutTemplate, formatWithTemplate, generateTemplate, installTemplate, listFonts, readSpecFile, saveSpec, SPEC_FILE, templateStatus } from './template.js';
 import { McpClients, clientDisplayName, createMcpServer, requestAuthor, type AppContext, type McpClientInfo } from './mcp.js';
 import { ReviewService } from './review.js';
+import { StatsService } from './stats.js';
 import { RepoService, cloneRepo } from './repo.js';
 import { checkCreatable, checkOpenable, listDir, newDocText, RecentStore, revealInFolder } from './fs.js';
 import { HttpError, lazy } from './util.js';
@@ -87,6 +88,7 @@ export interface Services {
   exporter: ExportService;
   repo: RepoService;
   assets: AssetWatcher;
+  stats: StatsService;
 }
 
 /** Build all per-document services for `docPath` (single place; keep it a pure function of the path). */
@@ -121,7 +123,7 @@ export async function openServices(docPath: string, opts: { watch?: boolean } = 
       if (e.type === 'doc-changed') void assets.refresh();
     });
   }
-  return { doc, review, bib, exporter, repo, assets };
+  return { doc, review, bib, exporter, repo, assets, stats: new StatsService(doc, review) };
 }
 
 async function closeServices(s: Services): Promise<void> {
@@ -178,12 +180,24 @@ export async function createQwriteApp(
     selection: { current: null },
     zotero,
     memory,
+    createDocument: async (p) => {
+      const abs = await checkCreatable(p);
+      try {
+        await fs.promises.writeFile(abs, '', { encoding: 'utf8', flag: 'wx' });
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new HttpError(409, `A file already exists at ${abs}: open it with open_document and edit it with propose_edit`);
+        throw e;
+      }
+      await switchTo(abs);
+      return abs;
+    },
   };
   const doc = lazy(() => need().doc);
   const review = lazy(() => need().review);
   const bib = lazy(() => need().bib);
   const exporter = lazy(() => need().exporter);
   const repo = lazy(() => need().repo);
+  const stats = lazy(() => need().stats);
   const mcpClients = new McpClients(path.join(path.dirname(recent.file), 'mcp-clients.json'));
   if (cur) void recent.add(cur.doc.docPath);
   const webDist = opts.webDist ?? DEFAULT_WEB_DIST;
@@ -214,6 +228,8 @@ export async function createQwriteApp(
 
   // ------------------------------------------------------------------ changes
   app.get('/api/changes', wrap(() => review.changes()));
+  app.get('/api/stats', wrap(() => stats.stats()));
+  app.get('/api/origin', wrap(() => stats.origin()));
   app.post('/api/changes/accept-all', wrap(() => review.acceptAll()));
   app.post('/api/changes/reject-all', wrap(() => review.rejectAll()));
   app.post('/api/changes/accept-selected', wrap((req) => review.acceptMany(req.body)));

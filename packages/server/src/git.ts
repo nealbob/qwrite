@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { OUTSIDE_EDIT_AUTHOR, stripCommentsWithMap, type AuthorKind, type HistoryMode, type Version } from '@qwrite/core';
+import { OUTSIDE_EDIT_AUTHOR, PRE_HISTORY_AUTHOR, stripCommentsWithMap, type AuthorKind, type HistoryMode, type Version } from '@qwrite/core';
 import { HttpError, Mutex, normalizeEol, run, slugify, type RunResult } from './util.js';
 
 export interface Identity {
@@ -46,6 +46,11 @@ export function kindOfEmail(email: string): AuthorKind {
 export function trailerKind(body: string): AuthorKind | null {
   const m = /^Qwrite-Author-Kind:\s*(ai|human)\s*$/m.exec(body);
   return m ? (m[1] as AuthorKind) : null;
+}
+
+/** True for the commit QWrite starts a side history with. */
+export function isStart(body: string): boolean {
+  return /^Qwrite-Start:\s*true\s*$/m.test(body);
 }
 
 /** A commit message without qwrite's trailers. */
@@ -763,5 +768,65 @@ export class GitService {
       }
     }
     return { versions, baseline, fellBack };
+  }
+
+  /** Side history: the version QWrite started this branch's history with (`Qwrite-Start: true`), if any. */
+  async startVersion(): Promise<{ sha: string; text: string } | null> {
+    if (this.mode !== 'side') return null;
+    const tip = await this.refSha(this.workRef);
+    if (!tip) return null;
+    const roots = (await this.git(['rev-list', '--max-parents=0', tip])).split('\n').map((x) => x.trim()).filter(Boolean);
+    if (roots.length !== 1) return null;
+    const body = await this.git(['log', '-1', '--format=%B', roots[0]]);
+    if (!isStart(body)) return null;
+    return { sha: roots[0], text: (await this.readAt(roots[0])) ?? '' };
+  }
+
+  /**
+   * Every recorded version of the document, oldest first, for statistics: side mode, the whole work
+   * ref of the current branch (from its start); direct mode, the branch's first-parent history of the
+   * document (the last `limit` commits). The working text is appended when it differs from the tip.
+   * Authors are classified and overridden exactly as in versionChain.
+   */
+  async fullHistory(workingText: string, overrides: Record<string, AuthorOverride> = {}, limit = 5000): Promise<Version[]> {
+    const tip = await this.tipSha();
+    const cls = await this.classifier();
+    const versions: Version[] = [];
+    if (tip) {
+      const extra = ['--first-parent', '-n', String(limit)];
+      // `log -n` keeps the newest commits; --reverse is applied after the limit.
+      for (const c of await this.logCommits(tip, extra)) {
+        if (c.text === null) continue;
+        const o = overrides[c.sha];
+        if (!o && versions.length === 0 && isStart(c.body) && c.text.trim()) {
+          // The text that was in the file when QWrite started: nobody recorded who wrote it.
+          versions.push({ text: c.text, author: PRE_HISTORY_AUTHOR, authorKind: 'human', self: false, sha: c.sha, message: stripTrailers(c.body), date: c.date });
+          continue;
+        }
+        const k = cls(c.name, c.email, c.body);
+        versions.push({
+          text: c.text,
+          author: o?.author ?? c.name,
+          authorKind: o?.authorKind ?? k.kind,
+          self: o ? o.authorKind === 'human' : k.self,
+          sha: c.sha,
+          message: stripTrailers(c.body),
+          date: c.date,
+        });
+      }
+    }
+    const last = versions[versions.length - 1];
+    if (!last || last.text !== workingText) {
+      // Uncommitted: an outside edit nobody has recorded yet (or no history at all: the user's).
+      const outside = !!last;
+      versions.push({
+        text: workingText,
+        author: outside ? OUTSIDE_IDENTITY.name : this.human.name,
+        authorKind: outside ? 'ai' : 'human',
+        self: !outside,
+        date: new Date().toISOString(),
+      });
+    }
+    return versions;
   }
 }

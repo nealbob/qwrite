@@ -29,6 +29,14 @@ app; you edit through the MCP tools or by editing the file directly.
   are the human's decisions. There is no MCP tool for either, on purpose. Do
   not run `git commit`, `git push`, `git pull`, `git rebase` or `git reset`
   in the document's repository unless the human explicitly asks you to.
+- **Start new documents with `create_document`.** When asked to write a new
+  QWrite document (a paper, CV, letter, report), never create the `.qmd` with
+  your own file-writing tools. A file written to disk has no author: when
+  QWrite first opens it, the whole text is credited to the human, and the
+  document statistics and AI-use statement are wrong from then on.
+  `create_document` starts the history empty and records your draft under
+  your name, as a tracked change for the human to review. To start from an
+  existing file, use `open_document` and `propose_edit` instead.
 - **Do not execute or alter code chunks** (```` ```{r} ````, ```` ```{python} ````,
   `#|` options) unless asked. Never run the document's code.
 
@@ -36,6 +44,8 @@ app; you edit through the MCP tools or by editing the file directly.
 
 | Tool | Purpose |
 | --- | --- |
+| `create_document` | Create a new .qmd with your draft, credited to you, and open it (never write new documents with your own file tools). |
+| `open_document` | Open an existing document in the app (offered by `qwrite mcp`). |
 | `get_document` | Read the current .qmd text and metadata. |
 | `get_selection` | Read the text the human has selected in the editor. |
 | `list_comments` | List comment threads; filter with `to: "ai"` for those addressed to you. `include_resolved: true` adds earlier resolved threads (history kept in `.qwrite/resolved-comments.jsonl`). |

@@ -23,6 +23,7 @@ import { closeDocument, openFileDialog, openPath, quitApp, revealDocument } from
 import { setPanes, usePanes } from './panes';
 import { openGitDialog, startSync } from '../git/store';
 import { openSettings } from './settingsUi';
+import { openStats } from '../stats/store';
 import { openTemplateEditor } from './TemplateEditor';
 import { AlignCenter, AlignLeft, AlignRight, Bold, ChevronDown, ChevronRight, Code, Italic, Link, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Redo2, Strikethrough, Subscript, Superscript, TextQuote, Underline, Undo2 } from 'lucide-react';
 
@@ -191,6 +192,7 @@ function FileMenu() {
             <span className="qw-menu-note">{hasDoc ? saveLabel : ''}</span>
             {item('Save a copy as…', () => openFileDialog('saveas'), { disabled: !hasDoc })}
             {item('Template…', () => openTemplateEditor(c), { disabled: !hasDoc })}
+            {item('Document statistics…', () => openStats(), { disabled: !hasDoc })}
             <Sub label="Export" disabled={!hasDoc}>
               {(
                 [

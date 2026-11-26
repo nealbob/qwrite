@@ -166,3 +166,47 @@ describe('file dialog API', () => {
     expect((await call('POST', '/api/fs/save-as', { path: docPath })).status).toBe(409);
   });
 });
+
+describe('new documents and text that predates the history', () => {
+  const CV = '---\ntitle: "Curriculum vitae"\n---\n\n# Experience\n\nLed the data science team for five years, building forecasting models used across the agency and mentoring junior analysts.\n';
+
+  it('create_document starts an empty history and credits the draft to the AI', async () => {
+    const { call, mcp, dir } = await start(false);
+    const file = path.join(dir, 'cv.qmd');
+    const r = await mcp('tools/call', { name: 'create_document', arguments: { path: file, text: CV, rationale: 'First draft of the CV', author: 'Claude' } });
+    expect(r.result.isError).toBeFalsy();
+    expect(await fs.readFile(file, 'utf8')).toBe(CV);
+    const origin = await call('GET', '/api/origin');
+    expect(origin.json.words).toBe(0); // nothing predates the history
+    const stats = await call('GET', '/api/stats');
+    const claude = stats.json.authors.find((a: any) => a.name === 'Claude');
+    expect(claude.kind).toBe('ai');
+    expect(claude.finalWords).toBeGreaterThan(15);
+    expect(stats.json.authors.some((a: any) => a.unknown)).toBe(false);
+    // the draft is a tracked change for the human to review
+    expect((await call('GET', '/api/changes')).json.changes.length).toBeGreaterThan(0);
+    // refuses an existing file
+    const again = await mcp('tools/call', { name: 'create_document', arguments: { path: file, text: CV, rationale: 'again' } });
+    expect(again.result.isError).toBe(true);
+    expect(again.result.content[0].text).toMatch(/already exists/);
+  });
+
+  it('a file written to disk first: its text is "Before QWrite" until someone says who wrote it', async () => {
+    const { call, dir } = await start(false);
+    const file = path.join(dir, 'cv.qmd');
+    await fs.writeFile(file, CV, 'utf8');
+    await call('POST', '/api/fs/open', { path: file });
+    const origin = (await call('GET', '/api/origin')).json;
+    expect(origin.sha).toMatch(/^[0-9a-f]{40}$/);
+    expect(origin.words).toBeGreaterThan(15);
+    expect(origin.author).toBeNull();
+    let stats = (await call('GET', '/api/stats')).json;
+    expect(stats.authors.map((a: any) => [a.name, !!a.unknown])).toEqual([['Before QWrite', true]]);
+    const r = await call('POST', '/api/attribute', { shas: [origin.sha], author: 'Claude', authorKind: 'ai' });
+    expect(r.status).toBe(200);
+    expect(r.json.changes).toEqual([]); // nothing becomes pending
+    expect((await call('GET', '/api/origin')).json.author).toBe('Claude');
+    stats = (await call('GET', '/api/stats')).json;
+    expect(stats.authors.map((a: any) => [a.name, a.kind])).toEqual([['Claude', 'ai']]);
+  });
+});

@@ -11,7 +11,7 @@
  * lands.
  */
 import { TextSelection } from '@tiptap/pm/state';
-import { OUTSIDE_EDIT_AUTHOR, isSelf, type AuthorInfo, type AuthorKind, type Change, type ChangeActionRequest, type ChangesResponse, type CommentThread, type DocPayload, type ServerEvent } from '@qwrite/core/types';
+import { OUTSIDE_EDIT_AUTHOR, isSelf, type AuthorInfo, type AuthorKind, type Change, type ChangeActionRequest, type ChangesResponse, type CommentThread, type DocPayload, type OriginResponse, type ServerEvent } from '@qwrite/core/types';
 import { api, ApiError } from '../api';
 import { Store } from '../state/store';
 import type { DocController } from '../editor/controller';
@@ -63,6 +63,8 @@ export interface ReviewState {
   outsidePrompt: OutsidePrompt | null;
   /** The document's outsideEditAuthor setting ('ask' until loaded). */
   outsideEditAuthor: string;
+  /** "Who wrote the text that was here when QWrite started?" (text that predates the history, author unknown). */
+  originPrompt: OriginResponse | null;
 }
 
 const initial: ReviewState = {
@@ -84,7 +86,12 @@ const initial: ReviewState = {
   authors: [],
   outsidePrompt: null,
   outsideEditAuthor: 'ask',
+  originPrompt: null,
 };
+
+/** Fewer prose words than this in the start version (a title, an empty template): not worth asking. */
+export const ORIGIN_MIN_WORDS = 15;
+const originKey = (sha: string) => `qwrite.origin.dismissed.${sha}`;
 
 const GENERIC = /^(edit|edits|external edit|edit front matter|edit text|baseline|autosave|save|reply to c\d+|resolve c\d+|comment: .*|add comment.*)$/i;
 
@@ -171,6 +178,51 @@ export class ReviewController {
     s.subscribe(() => this.onDocState());
     this.doc.onEvent((e) => this.onServerEvent(e));
     void this.loadSettings();
+    void this.loadOrigin();
+  }
+
+  // ---------------------------------------------------------------- origin of pre-existing text
+
+  /** Ask who wrote the text that was in the file when QWrite started, unless known, tiny or dismissed (`force`: ask anyway). */
+  async loadOrigin(force = false): Promise<void> {
+    try {
+      const o = await api.origin();
+      let dismissed = false;
+      try {
+        dismissed = !!o.sha && localStorage.getItem(originKey(o.sha)) === '1';
+      } catch {
+        /* no storage */
+      }
+      const ask = !!o.sha && !o.author && o.words >= ORIGIN_MIN_WORDS && (force || !dismissed);
+      this.store.set({ originPrompt: ask ? o : null });
+    } catch {
+      this.store.set({ originPrompt: null });
+    }
+  }
+
+  /** Credit the start version to `author` (kind 'human' = me). */
+  answerOrigin(author: string, kind: AuthorKind, origin?: { sha: string | null; words: number }) {
+    const p = origin ?? this.store.get().originPrompt;
+    if (!p?.sha) return Promise.resolve();
+    this.store.set({ originPrompt: null });
+    return this.guard(async () => {
+      const res = await api.attribute({ shas: [p.sha!], author, authorKind: kind });
+      this.knownIds = new Set(res.changes.map(signature));
+      this.setChanges(res);
+      this.doc.toast(`The ${p.words.toLocaleString()} words that predate QWrite’s history are now credited to ${kind === 'human' ? 'you' : author}`);
+    });
+  }
+
+  /** Not now: stop asking for this document (Document statistics can ask again). */
+  dismissOrigin() {
+    const p = this.store.get().originPrompt;
+    if (p?.sha)
+      try {
+        localStorage.setItem(originKey(p.sha), '1');
+      } catch {
+        /* no storage */
+      }
+    this.store.set({ originPrompt: null });
   }
 
   // ---------------------------------------------------------------- settings
@@ -237,8 +289,9 @@ export class ReviewController {
       this.early = null;
       this.outside = null;
       this.lastVersion = null;
-      this.store.set({ changes: [], response: null, hidden: {}, activeChange: null, hover: null, unread: {}, authors: [], outsidePrompt: null });
+      this.store.set({ changes: [], response: null, hidden: {}, activeChange: null, hover: null, unread: {}, authors: [], outsidePrompt: null, originPrompt: null });
       void this.loadSettings();
+      void this.loadOrigin();
     } else if (e.type === 'settings-changed') void this.loadSettings();
     else if (e.type === 'outside-edit') {
       const cur = this.store.get().outsidePrompt;

@@ -39,6 +39,8 @@ import type {
   MemoryEntry,
   MemoryResponse,
   MemoryScope,
+  StatsResponse,
+  OriginResponse,
 } from '@qwrite/core/types';
 
 export class ApiError extends Error {
@@ -91,6 +93,8 @@ export interface ResolvedComment {
 
 export const api = {
   getDoc: () => call<DocPayload>('GET', '/api/doc'),
+  stats: () => call<StatsResponse>('GET', '/api/stats'),
+  origin: () => call<OriginResponse>('GET', '/api/origin'),
   saveBlocks: (req: SaveBlocksRequest) => call<SaveResponse>('PUT', '/api/doc/blocks', req),
   saveText: (req: SaveTextRequest) => call<SaveResponse>('PUT', '/api/doc/text', req),
   patchFrontmatter: (req: { baseVersion: string; set?: Record<string, unknown>; unset?: string[] }) =>

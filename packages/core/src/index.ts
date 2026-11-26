@@ -36,3 +36,19 @@ export {
   type TemplateParseResult,
   type TemplateTextPart,
 } from './template.js';
+export {
+  documentStats,
+  historyStats,
+  countWords,
+  splitSentences,
+  syllables,
+  type DocumentStats,
+  type SectionStats,
+  type ReadabilityStats,
+  type StatsBlock,
+  type HistoryStats,
+  type HistoryOptions,
+  type AuthorContribution,
+  type StatsAuthor,
+  type StatsResponse,
+} from './stats.js';

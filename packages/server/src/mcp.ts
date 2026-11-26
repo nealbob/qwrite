@@ -27,6 +27,11 @@ export interface AppContext {
   selection: { current: SelectionInfo | null };
   zotero: ZoteroService;
   memory: MemoryService;
+  /**
+   * Create an empty document at `path` (absolute, .qmd / .md, must not exist) and make it the open
+   * document: its QWrite history then starts empty, so whatever is written next is credited.
+   */
+  createDocument?: (path: string) => Promise<string>;
 }
 
 type ToolResult = { content: Array<{ type: 'text'; text: string }>; isError?: boolean };
@@ -372,6 +377,32 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
           }
         }
         return json(threads);
+      }),
+  );
+
+  server.registerTool(
+    'create_document',
+    {
+      description:
+        'Create a NEW Quarto document (.qmd / .md) and open it in qwrite, with `text` as its content. Use this, never your own file-writing tools, to start a new document: ' +
+        'qwrite starts the document’s history empty and records `text` as a version by you (the AI author), so the draft is credited to you and the human reviews it as a tracked change. ' +
+        'A file written directly to disk is credited to the human when qwrite first opens it. Fails if the file exists (then use open_document and propose_edit).',
+      inputSchema: {
+        path: z.string().min(1).describe('Absolute path of the new .qmd (or .md) file; its folder must exist.'),
+        text: z.string().min(1).describe('The whole document, front matter included.'),
+        rationale: z.string().min(1).describe('What this draft is and what it is based on: becomes the version message.'),
+        author,
+      },
+    },
+    ({ path: file, text: body, rationale, author: who }) =>
+      guarded(async () => {
+        if (!ctx.createDocument) throw new Error('creating documents is not available in this qwrite');
+        const abs = await ctx.createDocument(file);
+        const res = await doc.writeAs(body.replace(/\r\n/g, '\n'), { actor: actor(who), message: rationale, source: 'mcp' });
+        return text(
+          `Created ${abs} and recorded its text as ${actor(who).name}; it is open in qwrite as a tracked change for the human to review (they can accept it all at once). ` +
+            `Document version ${res.doc.version}. Edit it further with propose_edit.`,
+        );
       }),
   );
 
@@ -729,7 +760,13 @@ export async function runStdioForwarder(port: number, opts: { author?: string } 
         return text(`Opened ${file} in qwrite (${appUrl(port)}).${shown ? '' : ' A browser tab was opened for the human.'}`);
       }) as any;
     }
-    return (await forward((c) => c.callTool(req.params))) as any;
+    const res = (await forward((c) => c.callTool(req.params))) as any;
+    if (req.params.name === 'create_document' && !res?.isError) {
+      // Show the new document to the human when no browser tab is connected.
+      const h = await probe(port);
+      if (h && h.viewers === 0) await openBrowser(port).catch(() => {});
+    }
+    return res;
   });
   await server.connect(new StdioServerTransport());
 }
