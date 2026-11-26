@@ -269,12 +269,9 @@ h1 { font: 600 26px/1.25 'Charter', 'Sitka Text', Cambria, Georgia, serif; margi
 h2 { font-size: 17px; margin: 30px 0 4px; padding-top: 6px; }
 h3 { font-size: 13px; margin: 16px 0 6px; color: #3a3f47; }
 .meta { color: #667080; font-size: 12.5px; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; margin-top: 12px; }
-.tile { border: 1px solid #ebedf0; border-radius: 8px; padding: 9px 11px; background: #fafbfc; }
-.tile b { display: block; font-size: 20px; font-weight: 650; line-height: 1.25; margin-bottom: 1px; }
-.tile span { font-size: 13.5px; color: #3a3f47; }
-.tile.big { grid-column: span 2; background: #f3f6fc; border-color: #dce5f5; }
-.tile.big b { font-size: 28px; }
+.facts { columns: 3 190px; column-gap: 32px; margin-top: 14px; }
+.facts .kv { break-inside: avoid; font-size: 14px; padding: 5px 0; }
+.facts .kv span:first-child { color: #3a3f47; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0 4px; font-size: 13px; }
 .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 .legend em { color: #667080; font-style: normal; font-size: 11.5px; margin-left: 4px; }
@@ -304,8 +301,9 @@ section { break-inside: avoid; }
 @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } .measure { grid-template-columns: 1fr; } }
 `;
 
-function tile(value: string, label: string, big = false): string {
-  return `<div class="tile${big ? ' big' : ''}"><b>${value}</b><span>${label}</span></div>`;
+/** One label / value row of the summary. */
+function fact(value: string, label: string): string {
+  return `<div class="kv"><span>${label}</span><span>${value}</span></div>`;
 }
 
 function kv(k: string, v: string, title?: string): string {
@@ -437,23 +435,23 @@ export function renderReport(s: StatsResponse, x: ReportExtras = {}): string {
   const d = s.doc;
   const h = s.history;
   const span = h?.firstDate ? `${fmtDate(h.firstDate)} – ${fmtDate(h.lastDate)}` : '';
-  const tiles = [
-    tile(fmt(d.words), 'Words', true),
-    x.pages ? tile(String(x.pages), `Pages${x.pagesOf ? ` (${esc(x.pagesOf)})` : ''}`) : '',
-    tile(minutes(d.readingMinutes), 'Reading time'),
-    tile(fmt(d.sentences), 'Sentences'),
-    tile(fmt(d.paragraphs), 'Paragraphs'),
-    d.wordsIn.abstract ? tile(fmt(d.wordsIn.abstract), 'Abstract words') : '',
-    tile(fmt(d.characters), 'Characters'),
-    tile(String(d.headings), 'Headings'),
-    tile(String(d.figures), 'Figures'),
-    tile(String(d.tables), 'Tables'),
-    d.equations ? tile(String(d.equations), 'Equations') : '',
-    tile(String(d.citations), 'Citations'),
-    tile(String(d.citedKeys), 'Sources'),
-    d.footnotes ? tile(String(d.footnotes), 'Footnotes') : '',
-    d.crossRefs ? tile(String(d.crossRefs), 'Cross-references') : '',
-    s.openComments + s.resolvedComments ? tile(`${s.openComments} / ${s.resolvedComments}`, 'Comments open / resolved') : '',
+  const facts = [
+    fact(fmt(d.words), 'Words'),
+    x.pages ? fact(String(x.pages), `Pages${x.pagesOf ? ` (${esc(x.pagesOf)})` : ''}`) : '',
+    fact(minutes(d.readingMinutes), 'Reading time'),
+    fact(fmt(d.sentences), 'Sentences'),
+    fact(fmt(d.paragraphs), 'Paragraphs'),
+    d.wordsIn.abstract ? fact(fmt(d.wordsIn.abstract), 'Abstract words') : '',
+    fact(fmt(d.characters), 'Characters'),
+    fact(String(d.headings), 'Headings'),
+    fact(String(d.figures), 'Figures'),
+    fact(String(d.tables), 'Tables'),
+    d.equations ? fact(String(d.equations), 'Equations') : '',
+    fact(String(d.citations), 'Citations'),
+    fact(String(d.citedKeys), 'Sources'),
+    d.footnotes ? fact(String(d.footnotes), 'Footnotes') : '',
+    d.crossRefs ? fact(String(d.crossRefs), 'Cross-references') : '',
+    s.openComments + s.resolvedComments ? fact(`${s.openComments} / ${s.resolvedComments}`, 'Comments open / resolved') : '',
   ].join('');
   const statement = disclosureStatement(s);
   const growth = h && h.timeline.length > 1 ? `<section><h2>How it grew</h2>${timelineChart(s)}${h.activity.length ? `<h3>Activity</h3>${activityChart(s)}` : ''}</section>` : '';
@@ -467,7 +465,7 @@ export function renderReport(s: StatsResponse, x: ReportExtras = {}): string {
   <h1>${esc(s.title)}</h1>
   <div class="meta">${esc(s.name)}${s.branch ? ` · branch ${esc(s.branch)}` : ''} · ${esc(fmtDate(s.generatedAt))}${h ? ` · ${fmt(h.versions)} recorded versions${span ? `, ${esc(span)}` : ''}` : ''}</div>
 </header>
-<section><div class="tiles">${tiles}</div></section>
+<section><div class="facts">${facts}</div></section>
 ${contribution(s)}
 ${growth}
 ${map}
