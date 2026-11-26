@@ -139,7 +139,7 @@ function activityChart(s: StatsResponse): string {
     });
   });
   const label = (i: number, anchor: string) => `<text x="${L + i * step + step / 2}" y="${H - 6}" text-anchor="${anchor}" font-size="10" fill="#667080">${esc(fmtDate(rows[i].day))}</text>`;
-  return `<svg width="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="Words changed per ${unit}"><line x1="${L}" x2="${W - 8}" y1="${H - B}" y2="${H - B}" stroke="#c9ced6"/><text x="${L - 6}" y="${14}" text-anchor="end" font-size="10" fill="#667080">${fmt(max)}</text>${bars.join('')}${label(0, 'start')}${rows.length > 1 ? label(rows.length - 1, 'end') : ''}</svg><div class="note">Words added plus words removed, per ${unit}.</div>`;
+  return `<svg width="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="Words changed per ${unit}"><line x1="${L}" x2="${W - 8}" y1="${H - B}" y2="${H - B}" stroke="#c9ced6"/><text x="${L - 6}" y="${14}" text-anchor="end" font-size="10" fill="#667080">${fmt(max)}</text>${bars.join('')}${label(0, 'start')}${rows.length > 1 ? label(rows.length - 1, 'end') : ''}</svg>`;
 }
 
 /** The authorship map: every paragraph as a strip, its length the paragraph's words, coloured by who wrote each run. */
@@ -170,7 +170,7 @@ function authorshipMap(s: StatsResponse): string {
     if (words * scale > W - LABEL) out.push(`<text x="${W - 2}" y="${y + 7}" text-anchor="end" font-size="9" fill="#fff">…</text>`);
     y += (isHead ? RH + 4 : RH) + GAP;
   }
-  return `<svg width="100%" viewBox="0 0 ${W} ${y + 4}" role="img" aria-label="Authorship map">${out.join('')}</svg><div class="note">Each strip is a paragraph (or heading, list, table), its length the number of words; colours show who typed each run of the current text.</div>`;
+  return `<svg width="100%" viewBox="0 0 ${W} ${y + 4}" role="img" aria-label="Authorship map">${out.join('')}</svg>`;
 }
 
 function histogram(values: number[], labels: string[]): string {
@@ -261,27 +261,25 @@ export function textSummary(s: StatsResponse, x: ReportExtras = {}): string {
 const CSS = `
 :root { color-scheme: light; }
 * { box-sizing: border-box; }
-body { margin: 0; background: #f1f3f5; color: #1d2026; font: 14px/1.5 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif; }
-.page { max-width: 820px; margin: 0 auto; padding: 28px 28px 40px; background: #fff; min-height: 100vh; }
-header { border-bottom: 1px solid #dde1e6; padding-bottom: 14px; margin-bottom: 8px; }
+body { margin: 0; background: #fff; color: #1d2026; font: 14px/1.5 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif; }
+.page { max-width: 820px; margin: 0 auto; padding: 24px 28px 32px; }
+header { border-bottom: 1px solid #dde1e6; padding-bottom: 12px; margin-bottom: 4px; }
 .eyebrow { text-transform: uppercase; letter-spacing: .08em; font-size: 11px; color: #667080; font-weight: 600; }
 h1 { font: 600 26px/1.25 'Charter', 'Sitka Text', Cambria, Georgia, serif; margin: 4px 0 6px; }
 h2 { font-size: 17px; margin: 30px 0 4px; padding-top: 6px; }
 h3 { font-size: 13px; margin: 16px 0 6px; color: #3a3f47; }
 .meta { color: #667080; font-size: 12.5px; }
-.lede { color: #3a3f47; margin: 2px 0 12px; font-size: 13px; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin-top: 12px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; margin-top: 12px; }
 .tile { border: 1px solid #ebedf0; border-radius: 8px; padding: 9px 11px; background: #fafbfc; }
-.tile b { display: block; font-size: 20px; font-weight: 650; line-height: 1.2; }
-.tile span { font-size: 11.5px; color: #667080; }
+.tile b { display: block; font-size: 20px; font-weight: 650; line-height: 1.25; margin-bottom: 1px; }
+.tile span { font-size: 13.5px; color: #3a3f47; }
 .tile.big { grid-column: span 2; background: #f3f6fc; border-color: #dce5f5; }
 .tile.big b { font-size: 28px; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0 4px; font-size: 13px; }
 .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 .legend em { color: #667080; font-style: normal; font-size: 11.5px; margin-left: 4px; }
-.measure { display: grid; grid-template-columns: 150px 1fr; gap: 4px 14px; align-items: center; margin: 10px 0; }
+.measure { display: grid; grid-template-columns: 150px 1fr; gap: 4px 14px; align-items: center; margin: 8px 0; }
 .measure .name { font-weight: 600; font-size: 13px; }
-.measure .why { grid-column: 2; font-size: 11.5px; color: #667080; margin-top: -2px; }
 table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 6px; }
 th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid #ebedf0; white-space: nowrap; }
 th:first-child, td:first-child { text-align: left; }
@@ -300,13 +298,10 @@ td.l { text-align: left; white-space: normal; }
 blockquote { margin: 6px 0; padding: 8px 12px; border-left: 3px solid #dde1e6; color: #3a3f47; font: 13.5px/1.5 'Charter', Cambria, Georgia, serif; }
 .statement { background: #f8f5fb; border: 1px solid #eadff0; border-radius: 8px; padding: 12px 14px; font-size: 13px; }
 .note { font-size: 11.5px; color: #667080; margin-top: 4px; }
-.method { font-size: 12px; color: #3a3f47; }
-.method li { margin: 3px 0; }
 .warn { background: #fff8e6; border: 1px solid #f2dfa7; border-radius: 6px; padding: 6px 10px; font-size: 12px; margin: 8px 0; }
-footer { margin-top: 30px; border-top: 1px solid #dde1e6; padding-top: 10px; font-size: 11px; color: #667080; }
 section { break-inside: avoid; }
 @media print { body { background: #fff; } .page { padding: 0; max-width: none; } h2 { break-after: avoid; } }
-@media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } .measure { grid-template-columns: 1fr; } .measure .why { grid-column: 1; } }
+@media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } .measure { grid-template-columns: 1fr; } }
 `;
 
 function tile(value: string, label: string, big = false): string {
@@ -352,9 +347,9 @@ function contribution(s: StatsResponse): string {
   const preNote =
     pre > 0
       ? unknown
-        ? `<div class="warn">${fmt(pre)} words were already in the file when QWrite started tracking it${began}. A file carries no author, so they are shown as “${esc(unknown.name)}” until someone says who wrote them.</div>`
+        ? `<div class="warn">${fmt(pre)} words predate QWrite’s history${began}; author not recorded.</div>`
         : s.origin.author
-          ? `<div class="note">${fmt(pre)} words were already in the file when QWrite started tracking it${began}; credited to ${esc(s.origin.author)} on the author's word.</div>`
+          ? `<div class="note">${fmt(pre)} words predate QWrite’s history${began}; credited to ${esc(s.origin.author)}.</div>`
           : ''
       : '';
   // who edited whom
@@ -374,21 +369,19 @@ function contribution(s: StatsResponse): string {
               })
               .join('')}</tr>`;
           })
-          .join('')}</table><div class="note">Words written by one author and later removed by another (or themselves) — a sign of who revised whom.</div>`
+          .join('')}</table>`
       : '';
   return `<section>
     <h2>Who wrote it</h2>
-    <p class="lede">Authorship has more than one honest answer, so here are three. They agree when one person writes alone and diverge when others polish, rewrite or cut.</p>
     <div class="legend">${legend}</div>
-    <div class="measure"><div class="name">Words in final text</div>${stackBar(finals, s.authors)}<div class="why">Each word of the current text, credited to whoever typed it. Strict: a one-word fix earns one word.</div></div>
-    <div class="measure"><div class="name">Sentences drafted</div>${stackBar(drafts, s.authors)}<div class="why">Each sentence credited whole to whoever first wrote it — unless later edits replaced most of it. Lenient to the first drafter.</div></div>
-    <div class="measure"><div class="name">All edits</div>${stackBar(effort, s.authors)}<div class="why">Every word added or removed over the whole history, kept or not: a measure of effort, not of the result.</div></div>
+    <div class="measure"><div class="name">Words in final text</div>${stackBar(finals, s.authors)}</div>
+    <div class="measure"><div class="name">Sentences drafted</div>${stackBar(drafts, s.authors)}</div>
+    <div class="measure"><div class="name">All edits</div>${stackBar(effort, s.authors)}</div>
     ${preNote}
     <table>
       <tr><th>Author</th><th>Final words</th><th>Drafted</th><th>Added / removed</th><th title="Share of the words they added that are still in the text">Kept</th><th title="Saves or edits, with the typical size">Edits</th><th>Role</th><th title="Their changes accepted / rejected in review">Review ✓/✗</th><th>Comments</th></tr>
       ${rows}
     </table>
-    <div class="note">Role compares an author's surviving words in sentences they drafted with those in other people's sentences. Edits are saves (consecutive autosaves are merged) or AI edits.</div>
     ${matrix}
   </section>`;
 }
@@ -445,25 +438,25 @@ export function renderReport(s: StatsResponse, x: ReportExtras = {}): string {
   const h = s.history;
   const span = h?.firstDate ? `${fmtDate(h.firstDate)} – ${fmtDate(h.lastDate)}` : '';
   const tiles = [
-    tile(fmt(d.words), 'words', true),
-    x.pages ? tile(String(x.pages), `pages${x.pagesOf ? ` (${esc(x.pagesOf)})` : ''}`) : '',
-    tile(minutes(d.readingMinutes), 'to read'),
-    tile(fmt(d.sentences), 'sentences'),
-    tile(fmt(d.paragraphs), 'paragraphs'),
-    d.wordsIn.abstract ? tile(fmt(d.wordsIn.abstract), 'words in abstract') : '',
-    tile(fmt(d.characters), 'characters'),
-    tile(String(d.headings), 'headings'),
-    tile(String(d.figures), 'figures'),
-    tile(String(d.tables), 'tables'),
-    d.equations ? tile(String(d.equations), 'equations') : '',
-    tile(`${d.citations}`, `citations (${d.citedKeys} sources)`),
-    d.footnotes ? tile(String(d.footnotes), 'footnotes') : '',
-    d.crossRefs ? tile(String(d.crossRefs), 'cross-references') : '',
-    s.openComments + s.resolvedComments ? tile(`${s.openComments} / ${s.resolvedComments}`, 'comments open / resolved') : '',
+    tile(fmt(d.words), 'Words', true),
+    x.pages ? tile(String(x.pages), `Pages${x.pagesOf ? ` (${esc(x.pagesOf)})` : ''}`) : '',
+    tile(minutes(d.readingMinutes), 'Reading time'),
+    tile(fmt(d.sentences), 'Sentences'),
+    tile(fmt(d.paragraphs), 'Paragraphs'),
+    d.wordsIn.abstract ? tile(fmt(d.wordsIn.abstract), 'Abstract words') : '',
+    tile(fmt(d.characters), 'Characters'),
+    tile(String(d.headings), 'Headings'),
+    tile(String(d.figures), 'Figures'),
+    tile(String(d.tables), 'Tables'),
+    d.equations ? tile(String(d.equations), 'Equations') : '',
+    tile(String(d.citations), 'Citations'),
+    tile(String(d.citedKeys), 'Sources'),
+    d.footnotes ? tile(String(d.footnotes), 'Footnotes') : '',
+    d.crossRefs ? tile(String(d.crossRefs), 'Cross-references') : '',
+    s.openComments + s.resolvedComments ? tile(`${s.openComments} / ${s.resolvedComments}`, 'Comments open / resolved') : '',
   ].join('');
-  const breakdown = `<div class="note">Words count paragraphs, headings, lists, captions and footnotes (${fmt(d.wordsIn.body)} body, ${fmt(d.wordsIn.headings)} headings, ${fmt(d.wordsIn.captions)} captions, ${fmt(d.wordsIn.footnotes)} footnotes); not tables (${fmt(d.wordsIn.tables)} words), code, math, citations, the title or the abstract.</div>`;
   const statement = disclosureStatement(s);
-  const growth = h && h.timeline.length > 1 ? `<section><h2>How it grew</h2><p class="lede">Length of the document at each recorded version, coloured by who wrote the words present at that point.</p>${timelineChart(s)}${h.activity.length ? `<h3>Activity</h3>${activityChart(s)}` : ''}</section>` : '';
+  const growth = h && h.timeline.length > 1 ? `<section><h2>How it grew</h2>${timelineChart(s)}${h.activity.length ? `<h3>Activity</h3>${activityChart(s)}` : ''}</section>` : '';
   const map = s.map.length ? `<section><h2>Authorship map</h2>${authorshipMap(s)}</section>` : '';
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -474,19 +467,12 @@ export function renderReport(s: StatsResponse, x: ReportExtras = {}): string {
   <h1>${esc(s.title)}</h1>
   <div class="meta">${esc(s.name)}${s.branch ? ` · branch ${esc(s.branch)}` : ''} · ${esc(fmtDate(s.generatedAt))}${h ? ` · ${fmt(h.versions)} recorded versions${span ? `, ${esc(span)}` : ''}` : ''}</div>
 </header>
-<section><div class="tiles">${tiles}</div>${breakdown}</section>
+<section><div class="tiles">${tiles}</div></section>
 ${contribution(s)}
 ${growth}
 ${map}
 ${sectionsTable(s)}
 ${writing(s)}
-${statement ? `<section><h2>Draft AI-use statement</h2><p class="lede">Many journals ask how AI tools were used. A starting point from the record above — check and edit before use.</p><div class="statement">${esc(statement)}</div></section>` : ''}
-<section><h2>How these are measured</h2><ul class="method">
-  <li>Text measures come from the parsed document (Pandoc), so markup, code, math and citation keys are not words. Readability formulas assume English.</li>
-  <li>Authorship walks every version QWrite recorded${s.historyMode === 'side' ? ' on this branch' : ''}, word by word: each word is credited to the version that inserted it, and the deletions are credited to the version that made them. Comment markup is ignored.</li>
-  <li>Your consecutive autosaves are merged into one version, so “edits” for a human are editing sessions; each AI edit is its own version.${h?.coarsened ? ' This history was long, so consecutive versions by one author were merged for speed.' : ''}</li>
-  <li>Text changed outside QWrite and never attributed is credited to “Outside edit”. Re-attributing a change (Changes ▸ Change author) updates these figures.</li>
-</ul></section>
-<footer>Made with QWrite from the document’s recorded history. ${esc(s.path)}</footer>
+${statement ? `<section><h2>Draft AI-use statement</h2><div class="statement">${esc(statement)}</div></section>` : ''}
 </div></body></html>`;
 }

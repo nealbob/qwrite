@@ -5,7 +5,7 @@ import { useAppState, useController } from '../ui/context';
 import { fileUrl } from '../editor/schema';
 import { closeFileDialog, fileUi, openFileDialog, openPath, relativeTo, useFileUi, type FileDialogMode } from './store';
 
-const TITLES: Record<FileDialogMode, string> = { open: 'Open document', new: 'New document', saveas: 'Save a copy as', folder: 'Choose a folder', image: 'Choose an image' };
+const TITLES: Record<FileDialogMode, string> = { open: 'Open document', new: 'New document', saveas: 'Save a copy as', folder: 'Choose a folder', image: 'Choose an image', save: 'Save' };
 
 const sepOf = (p: string) => (p.includes('\\') || /^[A-Za-z]:/.test(p) ? '\\' : '/');
 const dirname = (p: string) => p.replace(/[\\/][^\\/]*$/, '') || p;
@@ -26,7 +26,11 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
   const note = useFileUi((s) => s.note);
   const [list, setList] = useState<FsListResponse | null>(null);
   const [dirInput, setDirInput] = useState('');
-  const [name, setName] = useState(mode === 'new' ? 'untitled.qmd' : mode === 'saveas' ? (current?.name ?? 'document.qmd').replace(/(\.[^.]+)$/, ' copy$1') : '');
+  const [name, setName] = useState(
+    mode === 'new' ? 'untitled.qmd' : mode === 'saveas' ? (current?.name ?? 'document.qmd').replace(/(\.[^.]+)$/, ' copy$1') : mode === 'save' ? (fileUi.get().defaultName ?? '') : '',
+  );
+  const listFilter = mode === 'image' ? 'images' : mode === 'save' ? fileUi.get().filter : undefined;
+  const heading = (mode === 'save' && fileUi.get().title) || TITLES[mode];
   const [title, setTitle] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +39,7 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
 
   const go = useCallback(async (dir: string) => {
     try {
-      const r = await api.fsList(dir, mode === 'image' ? 'images' : undefined);
+      const r = await api.fsList(dir, listFilter);
       setList(r);
       setDirInput(r.dir);
       setSelected(null);
@@ -50,7 +54,7 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
     (async () => {
       try {
         const start = startDir ?? (current?.path ? dirname(current.path) : '');
-        const first = await api.fsList(start, mode === 'image' ? 'images' : undefined);
+        const first = await api.fsList(start, listFilter);
         if (!alive) return;
         if (first.dir === '' && first.places.length) await go(first.places[0].path);
         else {
@@ -93,6 +97,11 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
         cb?.(docDir ? relativeTo(docDir, target) : target.replace(/\\/g, '/'));
         return;
       }
+      if (mode === 'save') {
+        await fileUi.get().onSave?.(target, overwrite);
+        closeFileDialog();
+        return;
+      }
       if (mode === 'open') await openPath(c, target);
       else if (mode === 'new') {
         await c.flush().catch(() => {});
@@ -104,7 +113,7 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
       closeFileDialog();
     } catch (e) {
       const m = msg(e);
-      if (mode === 'saveas' && /already exists/i.test(m)) setConfirmReplace(true);
+      if ((mode === 'saveas' || mode === 'save') && /already exists/i.test(m)) setConfirmReplace(true);
       else setError(m);
     } finally {
       setBusy(false);
@@ -123,9 +132,9 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
 
   return (
     <div className="qw-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeFileDialog()}>
-      <div className="qw-modal is-wide qw-filedlg" role="dialog" aria-label={TITLES[mode]}>
+      <div className="qw-modal is-wide qw-filedlg" role="dialog" aria-label={heading}>
         <div className="qw-modal-head">
-          <h3>{TITLES[mode]}</h3>
+          <h3>{heading}</h3>
           <button className="qw-icon-btn" onClick={closeFileDialog} aria-label="Close">
             ×
           </button>
@@ -167,7 +176,7 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
                   {e.name}
                 </li>
               ))}
-              {list && !list.entries.length && <li className="qw-muted qw-fd-empty">{mode === 'image' ? 'No folders or images (png, jpg, gif, svg, webp, pdf) here.' : 'No folders or .qmd / .md files here.'}</li>}
+              {list && !list.entries.length && <li className="qw-muted qw-fd-empty">{mode === 'image' ? 'No folders or images (png, jpg, gif, svg, webp, pdf) here.' : listFilter === 'html' ? 'No folders or .html files here.' : 'No folders or .qmd / .md files here.'}</li>}
             </ul>
           </div>
           {note && <p className="qw-small qw-fd-note">{note}</p>}
@@ -190,7 +199,7 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
               )}
             </div>
           )}
-          {mode !== 'image' && <p className="qw-muted qw-small qw-fd-note">QWrite keeps a history of every edit in git (without committing to your branch until you choose Commit changes), and runs <code>git init</code> in the document&apos;s folder if it is not a repository yet.</p>}
+          {mode !== 'image' && mode !== 'save' && <p className="qw-muted qw-small qw-fd-note">QWrite keeps a history of every edit in git (without committing to your branch until you choose Commit changes), and runs <code>git init</code> in the document&apos;s folder if it is not a repository yet.</p>}
           {error && <p className="qw-missing-note">{error}</p>}
           {confirmReplace && <p className="qw-missing-note">A file with that name already exists. Replace it?</p>}
           <div className="qw-row" style={{ justifyContent: 'flex-end' }}>

@@ -95,6 +95,7 @@ export const api = {
   getDoc: () => call<DocPayload>('GET', '/api/doc'),
   stats: () => call<StatsResponse>('GET', '/api/stats'),
   origin: () => call<OriginResponse>('GET', '/api/origin'),
+  saveStats: (path: string, html: string, overwrite = false) => call<{ path: string }>('POST', '/api/stats/save', { path, html, overwrite }),
   saveBlocks: (req: SaveBlocksRequest) => call<SaveResponse>('PUT', '/api/doc/blocks', req),
   saveText: (req: SaveTextRequest) => call<SaveResponse>('PUT', '/api/doc/text', req),
   patchFrontmatter: (req: { baseVersion: string; set?: Record<string, unknown>; unset?: string[] }) =>
@@ -129,7 +130,7 @@ export const api = {
   fonts: (fresh = false) => call<FontsResponse>('GET', `/api/fonts${fresh ? '?fresh=1' : ''}`),
   selection: (info: SelectionInfo) => call<{ ok: true }>('POST', '/api/selection', info),
   // Files (File menu)
-  fsList: (dir: string, filter?: 'images') => call<FsListResponse>('GET', `/api/fs/list?dir=${encodeURIComponent(dir)}${filter ? `&filter=${filter}` : ''}`),
+  fsList: (dir: string, filter?: 'images' | 'html') => call<FsListResponse>('GET', `/api/fs/list?dir=${encodeURIComponent(dir)}${filter ? `&filter=${filter}` : ''}`),
   fsRecent: () => call<{ current: string | null; recent: RecentDoc[] }>('GET', '/api/fs/recent'),
   fsOpen: (path: string) => call<{ path: string }>('POST', '/api/fs/open', { path }),
   fsNew: (path: string, title?: string) => call<{ path: string }>('POST', '/api/fs/new', { path, title }),

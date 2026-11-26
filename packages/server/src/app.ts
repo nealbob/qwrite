@@ -16,7 +16,7 @@ import { McpClients, clientDisplayName, createMcpServer, requestAuthor, type App
 import { ReviewService } from './review.js';
 import { StatsService } from './stats.js';
 import { RepoService, cloneRepo } from './repo.js';
-import { checkCreatable, checkOpenable, listDir, newDocText, RecentStore, revealInFolder } from './fs.js';
+import { checkCreatable, checkOpenable, listDir, newDocText, RecentStore, revealInFolder, saveReport } from './fs.js';
 import { HttpError, lazy } from './util.js';
 import { buildStamp } from './launch.js';
 import { MemoryService } from './memory.js';
@@ -230,6 +230,7 @@ export async function createQwriteApp(
   app.get('/api/changes', wrap(() => review.changes()));
   app.get('/api/stats', wrap(() => stats.stats()));
   app.get('/api/origin', wrap(() => stats.origin()));
+  app.post('/api/stats/save', wrap((req) => saveReport(req.body?.path, req.body?.html, req.body?.overwrite)));
   app.post('/api/changes/accept-all', wrap(() => review.acceptAll()));
   app.post('/api/changes/reject-all', wrap(() => review.rejectAll()));
   app.post('/api/changes/accept-selected', wrap((req) => review.acceptMany(req.body)));

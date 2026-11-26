@@ -210,3 +210,18 @@ describe('new documents and text that predates the history', () => {
     expect(stats.authors.map((a: any) => [a.name, a.kind])).toEqual([['Claude', 'ai']]);
   });
 });
+
+describe('saving the statistics report', () => {
+  it('writes .html next to the document, refuses to overwrite unless asked, lists .html files', async () => {
+    const { call, dir } = await start();
+    const file = path.join(dir, 'paper-statistics-2026-11-26.html');
+    const html = '<!DOCTYPE html><html><body>report</body></html>';
+    expect((await call('POST', '/api/stats/save', { path: file, html })).json.path).toBe(file);
+    expect(await fs.readFile(file, 'utf8')).toBe(html);
+    expect((await call('POST', '/api/stats/save', { path: file, html })).status).toBe(409);
+    expect((await call('POST', '/api/stats/save', { path: file, html: html + ' ', overwrite: true })).status).toBe(200);
+    expect((await call('POST', '/api/stats/save', { path: file, html: 'not html', overwrite: true })).status).toBe(400);
+    const list = await call('GET', `/api/fs/list?dir=${encodeURIComponent(dir)}&filter=html`);
+    expect(list.json.entries.map((e: any) => e.name)).toContain('paper-statistics-2026-11-26.html');
+  });
+});

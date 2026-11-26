@@ -1,9 +1,8 @@
 /**
- * File > Document statistics…: the report (stats/report.ts) in a sandboxed frame, with ways to share
- * it: save as a self-contained HTML file, print (or save as PDF), and copy a short text summary or
- * the draft AI-use statement.
+ * File > Document statistics…: the report (stats/report.ts) in a sandboxed frame, and "Save as HTML…":
+ * the same self-contained page, saved next to the document under a dated name (changeable in the dialog).
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { StatsResponse } from '@qwrite/core/types';
 import { api } from '../api';
 import { useAppState, useController } from '../ui/context';
@@ -13,7 +12,8 @@ import { getPagePrefs } from '../page/prefs';
 import { defaultTarget } from '../page/style';
 import { closeStats, useStatsOpen } from './store';
 import { AuthorPicker } from '../review/ui';
-import { disclosureStatement, renderReport, textSummary, type ReportExtras } from './report';
+import { renderReport, type ReportExtras } from './report';
+import { fileUi, openFileDialog } from '../files/store';
 
 const TARGET_LABEL = { pdf: 'PDF', docx: 'Word', html: 'HTML' } as const;
 
@@ -22,8 +22,11 @@ export function StatsDialog() {
   return open ? <StatsReport /> : null;
 }
 
+/** `paper-statistics-2026-11-26.html` (local date). */
 function fileName(s: StatsResponse): string {
-  return `${s.name.replace(/\.(qmd|md)$/i, '')}-statistics.html`;
+  const d = new Date();
+  const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return `${s.name.replace(/\.(qmd|md)$/i, '')}-statistics-${day}.html`;
 }
 
 function StatsReport() {
@@ -33,7 +36,6 @@ function StatsReport() {
   const mode = useAppState((s) => s.mode);
   const [stats, setStats] = useState<StatsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const frame = useRef<HTMLIFrameElement>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -55,45 +57,27 @@ function StatsReport() {
   }, [path, meta, mode]);
   const html = useMemo(() => (stats ? renderReport(stats, extras) : ''), [stats, extras]);
 
-  const copy = async (text: string, what: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      c.toast(`${what} copied`);
-    } catch {
-      c.toast('Could not copy to the clipboard');
-    }
-  };
   const save = () => {
     if (!stats) return;
-    const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName(stats);
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    const dir = path.replace(/[\\/][^\\/]*$/, '');
+    openFileDialog('save', {
+      title: 'Save statistics report',
+      startDir: dir || undefined,
+      defaultName: fileName(stats),
+      filter: 'html',
+      onSave: async (target, overwrite) => {
+        const r = await api.saveStats(target, html, overwrite);
+        c.toast(`Saved ${r.path}`);
+      },
+    });
   };
-  const print = () => frame.current?.contentWindow?.print();
-  const statement = stats ? disclosureStatement(stats) : null;
 
   return (
-    <Modal title="Document statistics" onClose={closeStats} className="qw-stats-modal">
+    <Modal title="Document statistics" onClose={() => !fileUi.get().dialog && closeStats()} className="qw-stats-modal">
       <div className="qw-stats-bar">
-        <button className="qw-btn qw-btn-primary" disabled={!stats} onClick={save} title="A single HTML file with the charts inside: email it, attach it or put it next to the document">
+        <button className="qw-btn qw-btn-primary" disabled={!stats} onClick={save}>
           Save as HTML…
         </button>
-        <button className="qw-btn" disabled={!stats} onClick={print} title="Print, or choose “Save as PDF” as the printer">
-          Print / PDF
-        </button>
-        <button className="qw-btn" disabled={!stats} onClick={() => stats && void copy(textSummary(stats, extras), 'Summary')} title="A short plain-text summary for an email or chat">
-          Copy summary
-        </button>
-        {statement && (
-          <button className="qw-btn" onClick={() => void copy(statement, 'AI-use statement')} title="A draft statement of how AI was used, for journals that ask">
-            Copy AI-use statement
-          </button>
-        )}
         <span className="qw-stats-spacer" />
         <button className="qw-btn" onClick={() => void load()} disabled={!stats && !error} title="Compute again from the current text and history">
           Refresh
@@ -113,7 +97,7 @@ function StatsReport() {
       )}
       {error && <div className="qw-banner qw-banner-error">Could not compute the statistics: {error}</div>}
       {!stats && !error && <div className="qw-stats-loading">Reading the history…</div>}
-      {stats && <iframe ref={frame} className="qw-stats-frame" title="Document statistics report" sandbox="allow-modals allow-same-origin" srcDoc={html} />}
+      {stats && <iframe className="qw-stats-frame" title="Document statistics report" sandbox="allow-same-origin" srcDoc={html} />}
     </Modal>
   );
 }

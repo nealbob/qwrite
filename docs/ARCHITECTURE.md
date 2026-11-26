@@ -568,6 +568,7 @@ All JSON. Types in `@qwrite/core`.
 | `PATCH /api/doc/frontmatter` | `{ baseVersion, set?: Record<string, unknown>, unset?: string[] }` | `SaveResponse` (YAML edited in place with the `yaml` Document API so other keys stay verbatim) |
 | `GET /api/changes` | | `ChangesResponse` |
 | `GET /api/stats` | | `StatsResponse` (document statistics; see "Document statistics") |
+| `POST /api/stats/save` | `{ path, html, overwrite? }` | `{ path }`; writes a statistics report (`.html` only; 409 if it exists) |
 | `GET /api/origin` | | `OriginResponse`: the side history's start version (`Qwrite-Start`), its prose words and who it is credited to (null until the human says) |
 | `POST /api/changes/:id/accept` | `ChangeActionRequest` (optional) | `ChangesResponse` |
 | `POST /api/changes/:id/reject` | `ChangeActionRequest` (optional) | `{ doc: DocPayload, changes: ChangesResponse }` |
@@ -822,10 +823,13 @@ their own file tools).
 The server adds review outcomes per author (`.qwrite/review-log.jsonl`), comment entries (open and
 resolved), words per section by author and the authorship map (runs of authors per top-level
 block, from the final words' offsets mapped back to the real text). The web renders one
-self-contained HTML page (`stats/report.ts`: inline CSS and SVG, no scripts) shown in a sandboxed
-frame; the same string is saved ("Save as HTML…"), printed ("Print / PDF") or summarised as text
-("Copy summary"), with a draft AI-use statement for journals. Pages come from the page view's layout
-(visual mode, not for an HTML preview).
+self-contained HTML page (`stats/report.ts`: inline CSS and SVG, no scripts, deliberately terse:
+the measures are explained here, not in the report) shown in a sandboxed frame. "Save as HTML…"
+opens the in-app file dialog (mode `save`, listing `.html` files) in the document's folder with
+`<doc>-statistics-YYYY-MM-DD.html`; `POST /api/stats/save {path, html, overwrite?}` writes it (409
+when it exists, then the dialog offers Replace). `textSummary` and `disclosureStatement` remain in
+report.ts (the statement is shown in the report). Pages come from the page view's layout (visual
+mode, not for an HTML preview).
 
 ## MCP tools
 

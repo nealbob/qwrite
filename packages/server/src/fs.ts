@@ -40,6 +40,28 @@ export async function checkOpenable(p: unknown): Promise<string> {
 }
 
 /** Validate a path to create. Adds `.qmd` when the name has no extension. */
+/**
+ * Write a document statistics report (a self-contained HTML page made by the web app) to `p`:
+ * absolute, `.html`, in an existing folder; 409 when the file exists unless `overwrite`.
+ */
+export async function saveReport(p: unknown, html: unknown, overwrite: unknown): Promise<{ path: string }> {
+  let abs = needAbsolute(p);
+  if (!/\.html?$/i.test(abs)) abs += '.html';
+  if (typeof html !== 'string' || !/^<!DOCTYPE html>/i.test(html)) throw new HttpError(400, '`html` must be an HTML document');
+  try {
+    if (!(await fs.stat(path.dirname(abs))).isDirectory()) throw new Error();
+  } catch {
+    throw new HttpError(400, `Folder does not exist: ${path.dirname(abs)}`);
+  }
+  try {
+    await fs.writeFile(abs, html, { encoding: 'utf8', flag: overwrite === true ? 'w' : 'wx' });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new HttpError(409, `A file already exists at ${abs}`);
+    throw e;
+  }
+  return { path: abs };
+}
+
 export async function checkCreatable(p: unknown): Promise<string> {
   let abs = needAbsolute(p);
   if (!isDocPath(abs)) {
@@ -92,7 +114,7 @@ export async function places(currentDir?: string): Promise<FsPlace[]> {
 
 /** List a directory: sub-folders plus .qmd/.md files. Empty `dir` lists the drives / root. */
 export async function listDir(dir: unknown, currentDir?: string, filter?: unknown): Promise<FsListResponse> {
-  const fileOk = filter === 'images' ? (n: string) => IMAGE_EXT.test(n) : isDocPath;
+  const fileOk = filter === 'images' ? (n: string) => IMAGE_EXT.test(n) : filter === 'html' ? (n: string) => /\.html?$/i.test(n) : isDocPath;
   const pl = await places(currentDir);
   if (dir === undefined || dir === null || dir === '') {
     return { dir: '', parent: null, entries: await roots(), places: pl };

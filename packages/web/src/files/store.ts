@@ -3,7 +3,7 @@ import { api } from '../api';
 import type { DocController } from '../editor/controller';
 import { Store, useStore } from '../state/store';
 
-export type FileDialogMode = 'open' | 'new' | 'saveas' | 'folder' | 'image';
+export type FileDialogMode = 'open' | 'new' | 'saveas' | 'folder' | 'image' | 'save';
 
 export interface FileUiState {
   dialog: FileDialogMode | null;
@@ -15,14 +15,20 @@ export interface FileUiState {
   onFile?: (path: string) => void;
   /** Shown above the list (e.g. after a clone: "pick or create a document"). */
   note?: string;
+  /** 'save' mode: the dialog title, the suggested file name, the files listed, and the writer (throws "already exists" to ask before replacing). */
+  title?: string;
+  defaultName?: string;
+  filter?: 'html';
+  onSave?: (path: string, overwrite: boolean) => Promise<void>;
 }
 
 export const fileUi = new Store<FileUiState>({ dialog: null });
 export const useFileUi = <S,>(select: (s: FileUiState) => S): S => useStore(fileUi, select);
 
 export const openFileDialog = (dialog: FileDialogMode, opts: Omit<FileUiState, 'dialog'> = {}) =>
-  fileUi.set({ dialog, startDir: undefined, onFolder: undefined, onFile: undefined, note: undefined, ...opts });
-export const closeFileDialog = () => fileUi.set({ dialog: null, startDir: undefined, onFolder: undefined, onFile: undefined, note: undefined });
+  fileUi.set({ dialog, startDir: undefined, onFolder: undefined, onFile: undefined, note: undefined, title: undefined, defaultName: undefined, filter: undefined, onSave: undefined, ...opts });
+export const closeFileDialog = () =>
+  fileUi.set({ dialog: null, startDir: undefined, onFolder: undefined, onFile: undefined, note: undefined, title: undefined, defaultName: undefined, filter: undefined, onSave: undefined });
 
 /** Path of `file` relative to the folder `base`, with forward slashes (absolute if on another drive). */
 export function relativeTo(base: string, file: string): string {

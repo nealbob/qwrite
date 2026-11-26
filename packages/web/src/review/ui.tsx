@@ -19,7 +19,7 @@ import { byFilter, countsByAuthor, type AuthorBook } from './authors';
 import { PageStatus } from '../ui/Page';
 import { EditorContextMenu } from './contextMenu';
 import './review.css';
-import { openStats } from '../stats/store';
+import { openStats, useStatsOpen } from '../stats/store';
 
 export function useReview<S>(select: (s: ReviewState) => S): S {
   return useStore(useController().review.store, select);
@@ -740,7 +740,8 @@ function OriginPrompt() {
   const c = useController();
   const prompt = useReview((s) => s.originPrompt);
   const outside = useReview((s) => s.outsidePrompt);
-  if (!prompt || outside) return null;
+  const statsOpen = useStatsOpen(); // the statistics dialog asks the same question
+  if (!prompt || outside || statsOpen) return null;
   return (
     <div className="qw-outside-prompt qw-origin-prompt" role="dialog" aria-label="Who wrote the existing text?">
       <div className="qw-row">
