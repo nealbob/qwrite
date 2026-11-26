@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { documentStats, historyStats, type StatsAuthor, type StatsResponse } from '@qwrite/core';
-import { disclosureStatement, renderReport, roleOf, textSummary } from './report';
+import { renderReport, roleOf } from './report';
 
 function sample(): StatsResponse {
   const h = historyStats([
@@ -40,13 +40,9 @@ describe('report', () => {
     expect(html).toContain('Words in final text');
     expect(html).toContain('Authorship map');
   });
-  it('describes roles and drafts a statement', () => {
+  it('describes roles and leaves out the AI-use statement', () => {
     const s = sample();
-    const claude = s.authors.find((a) => a.name === 'Claude')!;
-    expect(roleOf(claude)).toBe('drafting and editing');
-    const st = disclosureStatement(s)!;
-    expect(st).toContain('Claude');
-    expect(st).toContain('3 accepted and 1 rejected');
-    expect(textSummary(s)).toContain('Neal (you)');
+    expect(roleOf(s.authors.find((a) => a.name === 'Claude')!)).toBe('drafting and editing');
+    expect(renderReport(s)).not.toContain('AI-use statement');
   });
 });

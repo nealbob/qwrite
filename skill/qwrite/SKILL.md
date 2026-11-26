@@ -33,7 +33,7 @@ app; you edit through the MCP tools or by editing the file directly.
   QWrite document (a paper, CV, letter, report), never create the `.qmd` with
   your own file-writing tools. A file written to disk has no author: when
   QWrite first opens it, the whole text is credited to the human, and the
-  document statistics and AI-use statement are wrong from then on.
+  document statistics are wrong from then on.
   `create_document` starts the history empty and records your draft under
   your name, as a tracked change for the human to review. To start from an
   existing file, use `open_document` and `propose_edit` instead.

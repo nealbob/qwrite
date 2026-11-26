@@ -204,58 +204,6 @@ function easeWord(f: number): string {
   return 'very difficult';
 }
 
-/** A draft statement of how the text was written, for journals that ask for AI-use disclosure. */
-export function disclosureStatement(s: StatsResponse): string | null {
-  const ai = s.authors.filter((a) => a.kind === 'ai' && (a.insertedWords || a.finalWords || a.comments));
-  if (!ai.length || !s.history) return null;
-  const totalFinal = sum(s.authors.map((a) => a.finalWords));
-  const totalDraft = sum(s.authors.map((a) => a.draftedWords));
-  const humans = s.authors.filter((a) => a.kind === 'human' && !a.unknown && a.finalWords);
-  const unknownFinal = sum(s.authors.filter((a) => a.unknown).map((a) => a.finalWords));
-  const humanFinal = sum(humans.map((a) => a.finalWords));
-  const aiFinal = sum(ai.map((a) => a.finalWords));
-  const aiDraft = sum(ai.map((a) => a.draftedWords));
-  const names = ai.map((a) => a.name).join(', ');
-  const accepted = sum(ai.map((a) => a.accepted));
-  const rejected = sum(ai.map((a) => a.rejected));
-  const parts = [
-    `This document was written in QWrite, which records every version and who made it.`,
-    `${humans.length > 1 ? 'The human authors' : humans.length ? (humans[0].self ? 'The author' : humans[0].name) : 'The authors'} wrote ${pct(humanFinal, totalFinal)}% of the words in the final text; AI assistance (${names}) accounts for ${pct(aiFinal, totalFinal)}%.`,
-    ...(unknownFinal ? [`The remaining ${pct(unknownFinal, totalFinal)}% was already in the file when QWrite's record began, and who wrote it is not recorded.`] : []),
-    `Counting each sentence for whoever first drafted it, ${pct(aiDraft, totalDraft)}% of the text originated with AI.`,
-  ];
-  const roles = ai.filter((a) => a.finalWords).map((a) => `${a.name}'s surviving contributions were ${roleOf(a)}`);
-  if (roles.length) parts.push(roles.join('; ') + '.');
-  if (accepted + rejected) parts.push(`AI-proposed changes were reviewed individually by the author${humans.length > 1 ? 's' : ''}: ${accepted} accepted and ${rejected} rejected.`);
-  parts.push('The authors take full responsibility for the content.');
-  return parts.join(' ');
-}
-
-/** A short plain-text summary (for pasting into an email or chat). */
-export function textSummary(s: StatsResponse, x: ReportExtras = {}): string {
-  const d = s.doc;
-  const lines = [
-    `${s.title} — document statistics (${fmtDate(s.generatedAt)})`,
-    '',
-    `Words: ${fmt(d.words)}${d.wordsIn.abstract ? ` (abstract ${fmt(d.wordsIn.abstract)})` : ''}${x.pages ? ` · Pages: ${x.pages}${x.pagesOf ? ` (${x.pagesOf} preview)` : ''}` : ''} · Reading time: ${minutes(d.readingMinutes)}`,
-    `Sentences: ${fmt(d.sentences)} · Paragraphs: ${fmt(d.paragraphs)} · Figures: ${d.figures} · Tables: ${d.tables} · Equations: ${d.equations} · Citations: ${d.citations} (${d.citedKeys} sources)`,
-    `Readability: Flesch ${d.readability.fleschEase} (${easeWord(d.readability.fleschEase)}), grade ${d.readability.fkGrade}, ${d.readability.avgSentenceWords} words per sentence`,
-  ];
-  if (s.history && s.authors.length) {
-    const tf = sum(s.authors.map((a) => a.finalWords));
-    const td = sum(s.authors.map((a) => a.draftedWords));
-    const te = sum(s.authors.map((a) => a.insertedWords + a.deletedWords));
-    lines.push('', `Contribution (${s.history.versions} recorded versions${s.history.firstDate ? `, ${fmtDate(s.history.firstDate)} – ${fmtDate(s.history.lastDate)}` : ''}):`);
-    for (const a of s.authors) {
-      if (!a.finalWords && !a.insertedWords && !a.deletedWords) continue;
-      lines.push(`- ${a.name} (${kindLabel(a)}): ${pct(a.finalWords, tf)}% of final words, ${pct(a.draftedWords, td)}% of drafted text, ${pct(a.insertedWords + a.deletedWords, te)}% of all edits; ${roleOf(a)}${a.accepted + a.rejected ? `; ${a.accepted} changes accepted, ${a.rejected} rejected` : ''}`);
-    }
-  }
-  const st = disclosureStatement(s);
-  if (st) lines.push('', 'Draft AI-use statement:', st);
-  return lines.join('\n');
-}
-
 // ---------------------------------------------------------------- the page
 
 const CSS = `
@@ -293,7 +241,6 @@ td.l { text-align: left; white-space: normal; }
 .chip { background: #eef2f8; border-radius: 12px; padding: 2px 9px; font-size: 12px; }
 .chip small { color: #667080; margin-left: 3px; }
 blockquote { margin: 6px 0; padding: 8px 12px; border-left: 3px solid #dde1e6; color: #3a3f47; font: 13.5px/1.5 'Charter', Cambria, Georgia, serif; }
-.statement { background: #f8f5fb; border: 1px solid #eadff0; border-radius: 8px; padding: 12px 14px; font-size: 13px; }
 .note { font-size: 11.5px; color: #667080; margin-top: 4px; }
 .warn { background: #fff8e6; border: 1px solid #f2dfa7; border-radius: 6px; padding: 6px 10px; font-size: 12px; margin: 8px 0; }
 section { break-inside: avoid; }
@@ -453,7 +400,6 @@ export function renderReport(s: StatsResponse, x: ReportExtras = {}): string {
     d.crossRefs ? fact(String(d.crossRefs), 'Cross-references') : '',
     s.openComments + s.resolvedComments ? fact(`${s.openComments} / ${s.resolvedComments}`, 'Comments open / resolved') : '',
   ].join('');
-  const statement = disclosureStatement(s);
   const growth = h && h.timeline.length > 1 ? `<section><h2>How it grew</h2>${timelineChart(s)}${h.activity.length ? `<h3>Activity</h3>${activityChart(s)}` : ''}</section>` : '';
   const map = s.map.length ? `<section><h2>Authorship map</h2>${authorshipMap(s)}</section>` : '';
   return `<!DOCTYPE html>
@@ -471,6 +417,5 @@ ${growth}
 ${map}
 ${sectionsTable(s)}
 ${writing(s)}
-${statement ? `<section><h2>Draft AI-use statement</h2><div class="statement">${esc(statement)}</div></section>` : ''}
 </div></body></html>`;
 }

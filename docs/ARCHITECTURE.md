@@ -810,8 +810,7 @@ review log) combines two pure functions in `core/src/stats.ts`:
 
 **Text that predates the history.** A file carries no author, so the start version of a side
 history (the text already in the file when QWrite first opened it) is credited in statistics to
-the pseudo-author `PRE_HISTORY_AUTHOR` ("Before QWrite", grey, `unknown: true`, left out of the
-AI-use statement's human and AI shares) until the human says who wrote it. The web app asks once
+the pseudo-author `PRE_HISTORY_AUTHOR` ("Before QWrite", grey, `unknown: true`) until the human says who wrote it. The web app asks once
 per document (`OriginPrompt`, when the start version has at least 15 prose words; "Not now" is kept
 in localStorage per sha), and the statistics dialog asks again; the answer is an attribution
 override on the start version's sha (`POST /api/attribute`), which never makes anything pending.
@@ -827,8 +826,7 @@ self-contained HTML page (`stats/report.ts`: inline CSS and SVG, no scripts, del
 the measures are explained here, not in the report) shown in a sandboxed frame. "Save as HTML…"
 opens the in-app file dialog (mode `save`, listing `.html` files) in the document's folder with
 `<doc>-statistics-YYYY-MM-DD.html`; `POST /api/stats/save {path, html, overwrite?}` writes it (409
-when it exists, then the dialog offers Replace). `textSummary` and `disclosureStatement` remain in
-report.ts (the statement is shown in the report). Pages come from the page view's layout (visual
+when it exists, then the dialog offers Replace). Pages come from the page view's layout (visual
 mode, not for an HTML preview).
 
 ## MCP tools

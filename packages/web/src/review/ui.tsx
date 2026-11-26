@@ -733,7 +733,7 @@ function OutsideEditPrompt() {
 
 /**
  * Asked once per document: the file already held text when QWrite started its history, and a file
- * carries no author. Answering credits that start version (statistics, AI-use statement); closing
+ * carries no author. Answering credits that start version (document statistics); closing
  * leaves it as "Before QWrite" (author not recorded).
  */
 function OriginPrompt() {
@@ -753,7 +753,7 @@ function OriginPrompt() {
           ×
         </button>
       </div>
-      <div className="qw-muted qw-small">A file carries no author, so QWrite cannot tell. This is used for document statistics and the AI-use statement; your text and changes are not affected.</div>
+      <div className="qw-muted qw-small">A file carries no author, so QWrite cannot tell. This is used for document statistics; your text and changes are not affected.</div>
       <AuthorPicker onPick={(name, human) => void c.review.answerOrigin(name, human ? 'human' : 'ai')} />
     </div>
   );
