@@ -1,0 +1,251 @@
+# QWrite desktop (Electron): plan
+
+Status: proposal, nothing built. Date: 2026-11-27.
+
+## Goal
+
+A QWrite you install and double-click: a window instead of a browser tab, `.qmd`
+file association, native dialogs, git bundled, Quarto found or installed on first
+run, and a one-step way to connect Claude. The editor, server and core are
+unchanged; the browser/CLI mode keeps working from the same code.
+
+Not goals for the first release: live multi-user editing, an in-app AI chat
+(principle 3 stands: AI is a client), a Mac App Store or Microsoft Store build.
+
+## What we already have
+
+The existing design does most of the work:
+
+- **One app per machine.** `launch.ts` already has `probe` (`/api/health`),
+  `startDetached`, `openInApp`, `stopApp` and a build stamp that restarts an
+  outdated server. A second `qwrite file.qmd` hands its file to the running app.
+- **`qwrite mcp`** is a stdio forwarder that starts the app when an MCP client
+  launches before it. Agents already have one fixed address: `127.0.0.1:4777/mcp`.
+- **The UI is served by the server.** An Electron window just loads
+  `http://127.0.0.1:4777/`; its origin is the server's own, so the Host/Origin
+  checks in `app.ts` pass unchanged.
+- **External programs go through one function**, `run()` in `server/src/util.ts`
+  (`git`, `quarto`, `pandoc` by name on PATH), so pointing them at bundled or
+  discovered binaries is a small change.
+- **No native Node modules** in the server's dependencies, so packaging is simple.
+
+## Architecture
+
+```
+QWrite.exe (Electron main process: supervisor)
+├─ utilityProcess: the existing server (createQwriteApp + listen on 4777)
+├─ BrowserWindow → http://127.0.0.1:4777/   (preload: small `qwriteDesktop` API)
+└─ tray icon (Open QWrite, open document name, Quit)
+
+Claude Desktop / Claude Code ──stdio──► `QWrite.exe mcp` (no window) ──HTTP──► :4777/mcp
+```
+
+- **Main process** owns the lifecycle: single-instance lock, starting and
+  stopping the server, windows, tray, menus, file association, native dialogs.
+- **Server in an Electron `utilityProcess`**, not in the main process, so a
+  Pandoc or git hang cannot freeze the window, and a server crash can be
+  restarted without losing the window.
+- **New workspace `packages/desktop`**: `main.ts`, `preload.ts`, `tools.ts`
+  (finding git and Quarto), `tray.ts`, builder config. The server learns
+  nothing about Electron; the desktop app passes settings through env vars
+  (`QWRITE_GIT`, `QWRITE_QUARTO`, `QWRITE_DESKTOP=1`).
+
+## Decisions
+
+Recommendations first; the ones marked **(you)** need your call.
+
+1. **How agents reach the app: one server per machine, fixed port 4777.**
+   Keep today's model. If 4777 is taken by something that is not QWrite, use the
+   next free port and write `~/.qwrite/server.json` `{ port, pid, build }`;
+   `qwrite mcp` reads that file before falling back to 4777. Small server change.
+2. **One document at a time in v1** (as the server is now). Several windows /
+   documents is a later phase (below) because it changes the server and every
+   MCP tool.
+3. **Closing the window (you).** Recommended: the window closes, the app stays
+   in the tray so agents can keep working, and the first time it says so. Tray >
+   Quit stops everything. Alternative: quit on close unless a `qwrite mcp`
+   forwarder is connected (those are live processes, so the server can count
+   them; HTTP MCP clients cannot be counted).
+4. **When an agent starts first.** `QWrite.exe mcp` starts the app *in the tray,
+   without a window* if it is not running (as `startDetached` does today), and
+   `open_document` / the tray opens a window when needed.
+5. **Git: bundle it** (`dugite-native`, MIT, the git build GitHub Desktop
+   ships, roughly 30–50 MB). Without git nothing works, and many Windows users
+   do not have it. A git already on PATH is not used unless the user picks it,
+   so behaviour is the same on every machine (setting: "Use system git").
+6. **Quarto: find it, don't bundle it in v1.** Look in, in order: the user's
+   setting, PATH, the standard install folders (Windows
+   `%LOCALAPPDATA%\Programs\Quarto\bin`, `C:\Program Files\Quarto\bin`; macOS
+   `/Applications/quarto/bin`), and the copies inside RStudio and Positron (many
+   R users have Quarto only that way). Not found: a first-run screen with the
+   download link and a "Locate…" button. Quarto includes Pandoc, which covers
+   `pandoc.ts`.
+7. **Platforms (you).** Recommended: Windows first (your machine, and the
+   biggest group of academics who are not on Overleaf), macOS in the release
+   phase. Linux: an AppImage later if anyone asks.
+8. **Packaging: electron-builder** (NSIS installer on Windows, dmg on macOS,
+   `electron-updater` with GitHub Releases). Simpler than Electron Forge for
+   auto-update.
+9. **Menus: keep the in-app menus.** Add only a minimal native menu: on macOS
+   the app and Edit menus are required for Cmd+C/V/Z to work at all. Native
+   File menu later if it feels missing.
+10. **Distribution (you).** GitHub Releases needs the repository (or a releases
+    repository) to be public. Decide before the release phase.
+
+## Changes outside `packages/desktop`
+
+Small, and each keeps browser mode working (the web app detects
+`window.qwriteDesktop`; without it, nothing changes):
+
+| Where | Change |
+| --- | --- |
+| `server/src/util.ts` | `run()` maps `git` / `quarto` / `pandoc` to `QWRITE_GIT` / `QWRITE_QUARTO` when set |
+| `server/src/launch.ts`, `cli.ts` | write and read `~/.qwrite/server.json`; `qwrite mcp` uses it; when `QWRITE_DESKTOP` is set, "start the app" means start QWrite.exe, not a detached Node server |
+| `server/src/app.ts` | count connected `qwrite mcp` forwarders in `/api/health` (only if decision 3 takes the alternative) |
+| `web/src/files/` | Open / New / Save a copy as use native dialogs when `qwriteDesktop` exists; the in-app `FileDialog` stays for browser mode |
+| `web/src/ui/App.tsx` | `beforeunload`: Electron does not show a "leave page?" prompt, it silently refuses to close. The desktop app handles closing instead: main asks the page to flush, waits, then closes |
+| `web/src/ui/links.ts`, `Toolbar.tsx` | external links → default browser; exports and `files/` links → `shell.openPath` (an exported .docx opens in Word, not a browser download) |
+| `ui/` File menu | "Quit QWrite" calls the desktop app's quit when present; "Show in folder" uses `shell.showItemInFolder` |
+
+## Phases
+
+### 0. Spike (1–2 days): find out what bites
+
+Throwaway branch. Check the things that could change the plan:
+
+- The ESM server (`"type": "module"`) runs in `utilityProcess` from inside an
+  asar archive, including `buildStamp`, the bundled templates folder (likely
+  needs `asarUnpack`) and the web `dist`.
+- `QWrite.exe mcp` works as a stdio server when Claude Desktop and Claude Code
+  launch it (Electron is a GUI-subsystem program on Windows; pipes should work,
+  but this must be seen working). Fallback: ship a small `qwrite-mcp.js` run
+  with `ELECTRON_RUN_AS_NODE=1`.
+- git (dugite) and Quarto spawned from the packaged app; long Windows paths and
+  paths with spaces.
+- An unsigned build installs and runs on a clean Windows machine or VM.
+
+Done when: a window shows a real document from a packaged build, and Claude
+Code edits it through `QWrite.exe mcp`.
+
+**Result (2026-11-27, branch `spike/electron`, `packages/desktop`).** Done, on
+Windows 11 arm64, Electron 45.5, electron-builder 26.18, tested on port 4790
+with a scratch `QWRITE_HOME` so the real app on 4777 was untouched.
+
+- *Server in `utilityProcess`*: works unchanged, in dev and from inside
+  `app.asar` (ESM, `buildStamp`, web `dist`, git auto-init, changes). The window
+  connects (`viewers: 1`). File > Quit (`/api/quit`) ends the server and the app
+  quits with it.
+- *Templates in asar*: read and copied out of the archive fine (`template/use`
+  wrote all files incl. `reference.docx`); `asarUnpack` of `templates/` is not
+  needed so far but kept.
+- *Quarto and git from the packaged app*: found on PATH; a Word export with
+  tracked changes worked (`<w:ins w:author="Spike test">`). Bundled git
+  (dugite) not tried yet: phase 2.
+- *stdio MCP*: running the forwarder **in the Electron main process fails**:
+  Chromium starts GPU and network processes, they clash with the running
+  window's profile cache, and the process crashes before answering
+  initialize. **Fix in place**: `QWrite.exe mcp` immediately spawns itself with
+  `ELECTRON_RUN_AS_NODE=1` running `cli.js mcp`, stdio inherited (and a separate
+  userData, no GPU, for the brief parent). Tested with a stdio client against
+  the packaged exe: initialize, 20 tools, `get_document`, `propose_edit` (shows
+  as a tracked change by its author). So the Claude config is just
+  `"command": "…\\QWrite.exe", "args": ["mcp"]`; no env vars.
+- *Agent first*: with no app running, `QWrite.exe mcp` starts a **headless**
+  server (the existing `startDetached`, now plain-Node QWrite.exe). Opening the
+  GUI later attaches to it. Phase 1 should make this start the tray app
+  instead, so there is one kind of running QWrite.
+- *Size*: 375 MB unpacked (`app.asar` 19 MB, the rest is Electron); the
+  installer will be ~100 MB compressed.
+- *Not yet tried*: a real Claude Code / Claude Desktop registration (needs
+  `claude mcp add`, which changes your config: do it when you choose), a clean
+  machine, an NSIS install, x64 builds (this machine is arm64: release builds
+  need `--x64 --arm64`).
+- *Spike shortcuts to replace in phase 1*: unsaved-edits close waits a fixed
+  1.5 s after the page's `beforeunload` starts a flush; window close quits the
+  app (no tray); exports open via the URL in the default browser.
+
+Try it: `cd packages/desktop && npm install && npm start` (dev), or
+`npm run pack` then `release/win-arm64-unpacked/QWrite.exe`.
+
+### 1. Minimal shell (3–5 days)
+
+- `packages/desktop` workspace; `npm run dev:desktop` (Electron on the Vite dev
+  server) and `npm run build:desktop`.
+- Single-instance lock; a second launch with a file → `openInApp` and focus.
+- Server in `utilityProcess`, restarted if it dies; the window shows
+  "Reconnecting…" (the websocket already reconnects).
+- If a CLI-started QWrite already holds 4777: reuse it when the build stamp
+  matches, else stop it and start our own (the existing rule).
+- Window: size and position remembered; title = document name; close follows
+  decision 3; tray icon.
+- Security: `contextIsolation`, `sandbox`, no `nodeIntegration`; navigation
+  limited to the server origin (`will-navigate`, `setWindowOpenHandler`);
+  permissions denied except clipboard read for that origin (the table paste in
+  `review/contextMenu.tsx` uses it).
+- Preload API: `pickOpen`, `pickSave`, `pickFolder`, `showInFolder`, `openPath`,
+  `quit`. Web app uses it where listed above.
+- Minimal native menu (macOS needs it; Windows: hidden menu bar).
+
+Done when: you use the desktop app instead of the browser for a week of real
+writing.
+
+### 2. Installable (about a week)
+
+- `tools.ts`: find git (bundled) and Quarto (decision 6); pass them to the
+  server; Settings > Tools shows what was found and lets you change it.
+- First-run check, a short screen before the start screen: Quarto found (and
+  version), git identity set (if not, a form for name and email; QWrite writes
+  `git config --global` only after the user presses Save), Claude connection.
+- **Connect Claude** helper: "Copy the Claude Code command" (`claude mcp add -s
+  user qwrite -- "<path>\QWrite.exe" mcp`) and "Add to Claude Desktop" (shows
+  the JSON, or installs the Desktop extension once it exists; it never edits
+  Claude's config without asking).
+- electron-builder NSIS installer: per-user install (no admin), `.qmd`
+  association ("Open with QWrite", not the default unless the user picks it),
+  Start-menu entry, optional `qwrite` command on PATH for terminal users.
+- Logs: server and main-process logs to `%APPDATA%\QWrite\logs`, with
+  Help > "Open logs folder".
+
+Done when: 5–10 people who write in Quarto install it from the installer alone
+and connect Claude without asking you. This is the usage test from the earlier
+discussion.
+
+### 3. Several documents (1–2 weeks, only if the test says people want it)
+
+- Server holds a set of open documents: `openServices` per path in a map,
+  routes take the document from the URL (`/d/<id>/api/...`) or a header, the
+  websocket subscribes per document.
+- MCP tools take an optional `path`; without it they use the most recently
+  focused document (what agents do today keeps working).
+- One window per document; the tray lists them.
+
+### 4. Public release (about a week, plus waiting for certificates)
+
+- Windows signing (Azure Trusted Signing is the cheap route; an unsigned app
+  shows SmartScreen warnings and auto-update is unreliable).
+- macOS build, Apple Developer account ($99/yr), hardened runtime and
+  notarization; Quarto paths and login-shell PATH on macOS (apps started from
+  Finder do not see the shell's PATH).
+- Auto-update via `electron-updater` and GitHub Releases, with release notes in
+  the app.
+- Crash reporting: local only by default; anything sent off the machine is
+  opt-in.
+- Claude Desktop extension (`.mcpb`) and a Claude Code plugin (skill + MCP
+  config), so "Connect Claude" becomes one click.
+
+## Risks
+
+- **stdio from the Electron executable** (phase 0 settles it; fallback ready).
+- **asar and file paths**: anything the server reads as a folder (templates,
+  web `dist`) or passes to Quarto must be unpacked. Phase 0 finds them.
+- **Two QWrites**: a CLI dev server and the desktop app on one machine. Dev
+  stays on another port (as now); the build-stamp rule handles the rest.
+- **Size**: Electron (~100 MB) plus git (~40 MB). Acceptable for a desktop
+  app; Quarto stays a separate install.
+- **Antivirus and SmartScreen** on unsigned Windows builds during testing:
+  expected; tell testers how to proceed.
+
+## Rough total
+
+Phases 0–2, enough for real users to test: about 2–3 weeks. Phases 3 and 4
+depend on what that test shows.

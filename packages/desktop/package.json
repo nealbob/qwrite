@@ -1,0 +1,44 @@
+{
+  "name": "qwrite-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "QWrite desktop app (Electron). Spike: see docs/ELECTRON_PLAN.md.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "stage": "node scripts/stage.mjs",
+    "start": "npm run stage && electron stage",
+    "pack": "npm run stage && electron-builder --dir",
+    "dist": "npm run stage && electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "org.qwrite.desktop",
+    "productName": "QWrite",
+    "directories": {
+      "app": "stage",
+      "output": "release"
+    },
+    "asar": true,
+    "asarUnpack": [
+      "templates/**"
+    ],
+    "fileAssociations": [
+      {
+        "ext": "qmd",
+        "name": "Quarto document",
+        "role": "Editor"
+      }
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false
+    }
+  }
+}
