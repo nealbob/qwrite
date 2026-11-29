@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FONT = r'C:\Windows\Fonts\palab.ttf'
 # Quadrants: top-left, top-right, bottom-left, bottom-right.
 SHADES = ['#132f63', '#224c95', '#3163b4', '#5791e2']
-TILE = (8, 8, 248, 248); RADIUS = 44
+TILE = (8, 8, 248, 248); RADIUS = 64
 SIZE = 176                    # Q font size, in a 256 box
 BASELINE = 122 + 0.35 * SIZE  # matches the concept SVG
 

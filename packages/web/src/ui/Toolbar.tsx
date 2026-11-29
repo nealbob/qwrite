@@ -361,10 +361,11 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
 
   return (
     <div className="qw-toolbar">
-      <div className="qw-titlebar">
+      {/* On Windows the desktop app draws its own title bar: this row is it, with Windows'
+          minimise / maximise / close buttons laid over its right end. */}
+      <div className={desktop?.platform === 'win32' ? 'qw-titlebar qw-titlebar-window' : 'qw-titlebar'}>
         <div className="qw-title-left">
-          {/* The desktop window's own title bar already shows the icon. */}
-          {!desktop && <img className="qw-app-mark" src="./favicon.png" alt="" aria-hidden />}
+          <img className="qw-app-mark" src="./favicon.png" alt="" aria-hidden />
           <div className="qw-tb-menus">
             <FileMenu />
             <ViewMenu />

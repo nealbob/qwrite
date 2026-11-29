@@ -275,6 +275,12 @@ function startGui() {
       show: false,
       autoHideMenuBar: true,
       icon: iconPath(),
+      // On Windows the page draws the title bar (logo, menus, document name), so the logo
+      // sits clear of the screen edge; Windows keeps only its window buttons, laid over the
+      // page's top bar in its colours (--qw-pane, --qw-ink). The bar's own height is 40px.
+      ...(process.platform === 'win32'
+        ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#f4f5f7', symbolColor: '#1d2026', height: 40 } }
+        : {}),
       webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: path.join(here, 'preload.cjs') },
     });
     if (readState().maximized) win.maximize();

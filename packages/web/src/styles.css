@@ -87,6 +87,17 @@ select.qw-style-select, select.qw-input, .qw-te select, .qw-git-settings select 
 .qw-titlebar { display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; align-items: center; gap: var(--qw-s4); padding: var(--qw-s2) var(--qw-s4) var(--qw-s1) var(--qw-s3); min-width: 0; }
 .qw-title-left { display: flex; align-items: center; gap: var(--qw-s2); min-width: 0; }
 .qw-app-mark { width: 26px; height: 26px; flex: none; border-radius: var(--qw-r); }
+/* Desktop app on Windows: this row is the window's title bar. It drags the window, keeps
+   clear of the minimise / maximise / close buttons on the right, and sets the logo in
+   from the edge, clear of a rounded screen corner. Height matches titleBarOverlay. */
+.qw-titlebar-window {
+  -webkit-app-region: drag;
+  min-height: env(titlebar-area-height, 40px);
+  padding-left: var(--qw-s4);
+  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + var(--qw-s3));
+}
+.qw-titlebar-window :is(button, input, select, textarea, a, [role="group"], [contenteditable]),
+.qw-menu-list, .qw-popover, .qw-modal, .qw-modal-backdrop, .qw-toast { -webkit-app-region: no-drag; }
 /* the document name, centred in the window */
 .qw-title-line { display: flex; align-items: baseline; justify-content: center; gap: var(--qw-s2); min-width: 0; }
 .qw-titlebar > .qw-mode-toggle { justify-self: end; }
