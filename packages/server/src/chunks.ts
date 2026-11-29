@@ -36,18 +36,52 @@ function mapFences(text: string, onOpen: (prefix: string, fence: string, info: s
   return lines.join('\n');
 }
 
+/** The language of a Quarto chunk's info string (`{python}`, `{r, echo=FALSE}`, `{r my-label}`), or null. */
+export function chunkLanguage(info: string): string | null {
+  const t = info.trim();
+  if (!t.startsWith('{') || !t.endsWith('}')) return null;
+  const m = /^\s*([A-Za-z][A-Za-z0-9_-]*)(?=[\s,]|$)/.exec(t.slice(1, -1));
+  return m ? m[1] : null;
+}
+
+/**
+ * The chunks of `text` (language of each `{lang}` fence, in order) and the text outside fenced code
+ * (fenced blocks blanked to empty lines), for finding inline expressions.
+ */
+export function scanChunks(text: string): { languages: string[]; prose: string } {
+  const languages: string[] = [];
+  const lines = text.split('\n');
+  const prose: string[] = [];
+  let open: { ch: string; len: number } | null = null;
+  for (const line of lines) {
+    if (open) {
+      const m = /^[ \t>]*(`+|~+)[ \t]*$/.exec(line);
+      if (m && m[1][0] === open.ch && m[1].length >= open.len) open = null;
+      prose.push('');
+      continue;
+    }
+    const m = OPEN.exec(line);
+    if (!m || (m[2][0] === '`' && m[3].includes('`'))) {
+      prose.push(line);
+      continue;
+    }
+    open = { ch: m[2][0], len: m[2].length };
+    const lang = chunkLanguage(m[3]);
+    if (lang) languages.push(lang);
+    prose.push('');
+  }
+  return { languages, prose: prose.join('\n') };
+}
+
 const quote = (s: string): string => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 
 /** Rewrite executable-chunk opening fences into `{.lang .qw-chunk qw-info="{original}"}`. */
 export function protectChunks(text: string): string {
   if (!text.includes('{')) return text;
   return mapFences(text, (prefix, fence, info) => {
-    const t = info.trim();
-    if (!t.startsWith('{') || !t.endsWith('}')) return null;
-    const inner = t.slice(1, -1);
-    const m = /^\s*([A-Za-z][A-Za-z0-9_-]*)(?=[\s,]|$)/.exec(inner);
-    if (!m) return null;
-    return `${prefix}${fence}{.${m[1]} .${CHUNK_CLASS} ${CHUNK_INFO_ATTR}="${quote(t)}"}`;
+    const lang = chunkLanguage(info);
+    if (!lang) return null;
+    return `${prefix}${fence}{.${lang} .${CHUNK_CLASS} ${CHUNK_INFO_ATTR}="${quote(info.trim())}"}`;
   });
 }
 

@@ -375,6 +375,10 @@ export async function createQwriteApp(
 
   // ------------------------------------------------------------------ export, selection
   app.post('/api/export', wrap((req) => exporter.export(req.body as ExportRequest)));
+  // code execution settings (server/src/code.ts): on this computer only
+  app.get('/api/code', wrap(() => exporter.code.info()));
+  app.patch('/api/code', wrap((req) => exporter.code.patch(req.body ?? {})));
+  app.post('/api/code/check', wrap((req) => exporter.code.check(req.body ?? {})));
   app.get('/api/reference-doc', wrap(async () => referenceDocFor(await doc.getMeta(), doc.dir)));
 
   // ------------------------------------------------------------------ templates (server/src/template.ts)

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useEditorState } from '@tiptap/react';
 import type { Editor } from '@tiptap/core';
-import type { ExportFormat, RecentDoc } from '@qwrite/core/types';
+import type { CodeInfo, ExportFormat, RecentDoc } from '@qwrite/core/types';
 import { api } from '../api';
 import { useAppState, useController } from './context';
 import { CALLOUT_TYPES } from '../editor/nodeviews/BlockViews';
@@ -147,6 +147,11 @@ function FileMenu() {
   const saveState = useAppState((s) => s.saveState);
   const [busy, setBusy] = useState<string | null>(null);
   const [recent, setRecent] = useState<RecentDoc[] | null>(null);
+  const [code, setCode] = useState<CodeInfo | null>(null);
+  const loadCode = () => api.codeInfo().then(setCode, () => setCode(null));
+  const toggleRunCode = () => {
+    if (code) void api.patchCode({ exportRunsCode: !code.settings.exportRunsCode }).then(setCode, (e) => c.toast(e instanceof Error ? e.message : String(e)));
+  };
   const run = async (format: ExportFormat, trackChanges = false) => {
     setBusy(format);
     try {
@@ -193,7 +198,22 @@ function FileMenu() {
             {item('Save a copy as…', () => openFileDialog('saveas'), { disabled: !hasDoc })}
             {item('Template…', () => openTemplateEditor(c), { disabled: !hasDoc })}
             {item('Document statistics…', () => openStats(), { disabled: !hasDoc })}
-            <Sub label="Export" disabled={!hasDoc}>
+            <Sub label="Export" disabled={!hasDoc} onOpen={() => void loadCode()}>
+              {code?.engine && !code.disabledByDocument && (
+                <>
+                  <button
+                    role="menuitemcheckbox"
+                    aria-checked={code.settings.exportRunsCode}
+                    title="Quarto runs the document's code chunks and puts their output in the exported file. Interpreters: Settings > Code."
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={toggleRunCode}
+                  >
+                    <span className="qw-menu-check">{code.settings.exportRunsCode ? '✓' : ''}</span>
+                    Run {code.languages.map((l) => (l === 'r' ? 'R' : l === 'python' ? 'Python' : l)).join(', ')} code
+                  </button>
+                  <div className="qw-menu-sep" />
+                </>
+              )}
               {(
                 [
                   ['PDF', 'pdf', false],

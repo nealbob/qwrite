@@ -251,6 +251,40 @@ the Normal size and tight spacing; a "Table Note" defined in the user's
 the cell holding a change is also tinted in the author's colour. The
 read-only preview keeps the whole-node "modified" decoration.
 
+## Code execution (`server/src/code.ts`)
+
+QWrite does not run code. Quarto runs a document's code chunks when it renders
+(knitr when there is any R, Jupyter for Python and other languages, unless
+`engine:` or `jupyter:` in the front matter says otherwise), and the results
+go into the rendered file, never into the `.qmd`. QWrite decides only whether
+a render may run code and with which interpreter:
+
+- **Settings** (`CodeSettings`, Settings > Code): `exportRunsCode` (default
+  true, Quarto's own behaviour; also the "Run … code" item in File > Export),
+  `agentRunsCode` (default false: whether the MCP `check_render` runs code),
+  and `python` / `r` paths. They live in the machine-local settings file
+  inside the git dir (`SettingsService.getCode`), never in the committed
+  `.qwrite/settings.json`: a cloned document must not be able to switch on code
+  execution for agents or point it at an interpreter.
+- **Not running** is `quarto render --no-execute`: code is shown as written
+  without output; inline expressions (`` `{python} x` ``) stay as code.
+- **Interpreters** are passed as `QUARTO_PYTHON` (a python executable; an env
+  folder is resolved to the python at its root, in `Scripts\` or in `bin/`) and
+  `QUARTO_R` (Rscript or R's bin folder). `QUARTO_PYTHON` picks the Jupyter
+  that Quarto uses, but Jupyter still picks the kernel: with no `jupyter:` in
+  the front matter it may start any registered Python kernel (another conda
+  env's). So when a Python is set and the document names no kernel, the
+  temporary render copy gets `jupyter: python3`, the kernel that runs on the
+  Jupyter's own Python (noted in the export log).
+- **Render check** writes beside the document with `--output` under the temp
+  prefix. `--output-dir` made Quarto treat the folder as a project and delete
+  its `.quarto` folder, which on Windows fails while the Jupyter kernel still
+  holds it.
+- `analyzeCode` reads executable chunks (`{lang}` fences except ojs, mermaid,
+  dot), inline expressions outside fenced code, and the `engine`, `jupyter`
+  and `execute: enabled / eval` front matter keys. Format-level `execute`
+  options and a project's `_quarto.yml` are not read.
+
 ## Git model
 
 - The document must be inside a git repository; if it is not, the server runs
@@ -607,7 +641,10 @@ All JSON. Types in `@qwrite/core`.
 | `POST /api/zotero/import` | `{ ids }` | `{ items: Array<{ id, key, added }>, entries }`; copies items into the .bib as Zotero's BibTeX, keyed by the item's own citation key (Better BibTeX) or authorYEAR, tagged `zotero = {users/1/items/KEY}`; an item already imported, or an entry with the same DOI, is reused |
 | `POST /api/zotero/refresh` | | `{ updated, failed, entries }`; re-exports every tagged entry, keys unchanged |
 | `POST /api/citations/render` | `RenderCitationsRequest` | `RenderCitationsResponse` |
-| `POST /api/export` | `ExportRequest` | `ExportResponse` |
+| `POST /api/export` | `ExportRequest` | `ExportResponse`; `execute` overrides the `exportRunsCode` code setting |
+| `GET /api/code` | | `CodeInfo`: the document's executable chunks and inline expressions, the engine Quarto would use, whether the front matter turns execution off, and the `CodeSettings` |
+| `PATCH /api/code` | `Partial<CodeSettings>` | `CodeInfo`; `python` / `r` must be full paths to an existing file or folder (`null` or `''` clears) |
+| `POST /api/code/check` | `{ language: 'python' \| 'r', path? }` | `InterpreterCheck`: runs that interpreter (`path`, else the saved setting, else the one on PATH) and reports its version and the packages Quarto needs that are missing |
 | `POST /api/selection` | `SelectionInfo` | `{ ok: true }` |
 | `GET /api/template` | | `TemplateResponse`: templates the document's `<name>-docx/-typst/-html` formats use (parsed spec, errors, warnings, `stale`), format names without a spec (`missing`), and the available templates (project `_extensions/`, then bundled) |
 | `POST /api/template/generate` | `{ name? }` | `{ results: TemplateGenerateResult[] }`; regenerates that template (default: every one the document uses); 400 with the spec's errors, 404 no spec |

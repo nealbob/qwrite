@@ -54,7 +54,7 @@ app; you edit through the MCP tools or by editing the file directly.
 | `reply_comment` | Append a reply to an existing thread. |
 | `resolve_comment` | Remove a thread from the file, keeping its anchor text; it is logged to the resolved history (the human normally does this). |
 | `get_pending_changes` | List changes not yet accepted by the human, with authors and rationales. |
-| `check_render` | Render the document with Quarto and report errors and warnings. |
+| `check_render` | Render the document with Quarto and report errors and warnings. Code chunks run only if the human allows it in QWrite; `code` in the result says whether they ran. |
 | `list_references` | List bibliography entries (keys, authors, years, titles). |
 | `add_reference` | Add a reference: a Zotero item (`zotero_id`), a `doi`, or BibTeX. |
 | `update_reference` | Replace the BibTeX for an existing key. |

@@ -516,12 +516,16 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
 
   server.registerTool(
     'check_render',
-    { description: 'Render the document to HTML with Quarto in a temp folder and report errors and warnings (unresolved cross-references, missing citations, failing code chunks).', inputSchema: {} },
+    {
+      description:
+        'Render the document to HTML with Quarto in a temp folder and report errors and warnings (unresolved cross-references, missing citations). Code chunks are run only when the user allows it in QWrite (Settings > Code); `code` in the result says whether they ran.',
+      inputSchema: {},
+    },
     () =>
       guarded(async () => {
         const r = await ctx.exporter.checkRender();
         return {
-          ...json({ ok: r.ok, errors: r.errors, warnings: r.warnings, log: r.log.split('\n').slice(-40).join('\n') }),
+          ...json({ ok: r.ok, errors: r.errors, warnings: r.warnings, code: r.code, log: r.log.split('\n').slice(-40).join('\n') }),
           isError: !r.ok,
         };
       }),

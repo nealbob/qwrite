@@ -67,6 +67,21 @@ npm run dev -w @qwrite/server -- paper.qmd
 npm run dev -w @qwrite/web
 ```
 
+## Code in documents
+
+Quarto runs a document's code chunks (`{python}`, `{r}`) and inline
+expressions when it renders, so exporting such a document runs its code and
+puts the output in the PDF, Word or HTML file. **Settings > Code** shows what
+code the document has and lets you:
+
+- switch running code off (also **Run … code** in File > Export); the code is
+  then shown without its output;
+- choose the Python (a `python.exe` or an environment folder) and the R that
+  Quarto uses, with a **Check** button;
+- let AI agents run code when they check the render (off by default).
+
+These settings stay on this computer, never in the document or its repository.
+
 ## How tracked changes and comments work
 
 Tracked changes are never written into the file. Each save by the human is

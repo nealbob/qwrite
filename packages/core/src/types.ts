@@ -373,6 +373,52 @@ export type HistoryMode = 'side' | 'direct';
 export type CompanionFiles = 'commit' | 'ignore';
 
 // ---------------------------------------------------------------------------
+// Code execution (/api/code). Quarto runs a document's code chunks when it renders; QWrite only
+// decides whether a render may run them and with which interpreter. Kept on this computer only
+// (inside the git dir), never in the committed settings: a cloned document must not be able to
+// switch on code execution or point it at an interpreter.
+
+export type CodeLanguage = 'python' | 'r';
+
+export interface CodeSettings {
+  /** Python for Jupyter chunks: an executable or an environment folder. null: Quarto's own choice. */
+  python: string | null;
+  /** R for knitr chunks: Rscript or R's bin folder. null: Quarto's own choice. */
+  r: string | null;
+  /** Exports run the document's code (Quarto's default). Default true. */
+  exportRunsCode: boolean;
+  /** The MCP render check (check_render) runs the document's code. Default false. */
+  agentRunsCode: boolean;
+}
+
+export interface CodeInfo {
+  /** Languages of the chunks Quarto would execute, in order of first appearance, e.g. ['python']. */
+  languages: string[];
+  /** Number of executable chunks. */
+  chunks: number;
+  /** Number of inline expressions (`` `{python} x` ``, `` `r x` ``). */
+  inline: number;
+  /** The engine Quarto would use, or null when the document has no code to run. */
+  engine: 'knitr' | 'jupyter' | 'julia' | 'markdown' | null;
+  /** Why the document itself turns execution off (`engine: markdown`, `execute: eval: false`...), or null. */
+  disabledByDocument: string | null;
+  /** The interpreter setting that applies to this document's engine, if any. */
+  interpreter: CodeLanguage | null;
+  settings: CodeSettings;
+}
+
+export interface InterpreterCheck {
+  ok: boolean;
+  language: CodeLanguage;
+  /** The executable that was run (resolved from the setting, or found on PATH). */
+  executable: string | null;
+  /** e.g. "Python 3.12.9" or "R version 4.4.1 (2024-06-14)". */
+  version?: string;
+  /** What is missing or wrong, or a confirmation. */
+  message: string;
+}
+
+// ---------------------------------------------------------------------------
 // Repository (/api/git/*)
 
 export interface RepoStatus {
@@ -708,6 +754,8 @@ export interface ExportRequest {
   format: ExportFormat;
   /** docx only: write pending changes as Word tracked changes and comments. */
   trackChanges?: boolean;
+  /** Run the document's code. Default: the `exportRunsCode` code setting. */
+  execute?: boolean;
 }
 
 export interface ExportResponse {

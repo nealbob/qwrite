@@ -1,11 +1,12 @@
 /**
  * File > Settings…: one dialog with the editor / view preferences (kept in sync with the View menu,
- * they share the same stores), the repository settings and the Zotero connection.
+ * they share the same stores), the repository settings, code execution and the Zotero connection.
  */
 import { useAppState } from './context';
 import { Modal } from './Dialogs';
 import { closeSettings, openSettings, useSettingsUi, type SettingsTab } from './settingsUi';
 import { ZoteroSettings } from './ZoteroPanel';
+import { CodeSettingsForm } from './CodeSettings';
 import { RepoSettingsForm } from '../git/GitUI';
 import { MemorySettings } from '../memory/MemoryUI';
 import { setSourcePrefs, useSourcePrefs } from '../source/prefs';
@@ -15,6 +16,7 @@ import { ZOOMS, setPagePrefs, usePagePrefs, type Zoom } from '../page/prefs';
 const TABS: Array<[SettingsTab, string]> = [
   ['editor', 'Editor'],
   ['repository', 'Repository'],
+  ['code', 'Code'],
   ['zotero', 'Zotero'],
   ['memory', 'Writing memory'],
 ];
@@ -103,6 +105,7 @@ export function SettingsDialog() {
       </nav>
       {tab === 'editor' && <EditorSettings />}
       {tab === 'repository' && (hasDoc ? <RepoSettingsForm /> : <p className="qw-muted">Open a document to see its repository settings.</p>)}
+      {tab === 'code' && (hasDoc ? <CodeSettingsForm /> : <p className="qw-muted">Open a document to see its code settings.</p>)}
       {tab === 'zotero' && <ZoteroSettings />}
       {tab === 'memory' && <MemorySettings />}
     </Modal>

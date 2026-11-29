@@ -1,5 +1,4 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import {
   parseComments,
@@ -18,6 +17,8 @@ import { unwrapDocxFloatTables } from './docxFloats.js';
 import { TABLE_HEADER_FILTER, wantsTableHeaderFilter } from './tableHeader.js';
 import { formatKeys, OUTPUTS, refreshUsedTemplates, templateProvidesFilters } from './template.js';
 import { RIGHT_ALIGN_FILTER, usesAlignment } from './rightAlign.js';
+import { CodeService, hasRunnableCode, pinKernel, quartoEnv } from './code.js';
+import type { CodeInfo } from '@qwrite/core';
 
 const PROSE_KINDS = new Set(['paragraph', 'heading', 'list', 'blockquote', 'div']);
 
@@ -158,15 +159,28 @@ export function exportFormatKey(meta: Record<string, unknown>, ext: 'pdf' | 'doc
   return keys.find((k) => k === ext || k.endsWith(`-${ext}`)) ?? ext;
 }
 
+/** One line for the export log saying whether the document's code ran, and with what; null when it has none. */
+export function codeNote(info: CodeInfo, executed: boolean): string | null {
+  if (!hasRunnableCode(info)) return null;
+  const langs = info.languages.map((l) => (l === 'r' ? 'R' : l === 'python' ? 'Python' : l)).join(', ');
+  if (!executed) return `QWrite: the document's ${langs} code was not run, so its results are left out (Settings > Code).`;
+  const chosen = info.interpreter ? info.settings[info.interpreter] : null;
+  return `QWrite: ran the document's ${langs} code with ${chosen ?? "Quarto's default interpreter"}.`;
+}
+
 export class ExportService {
+  readonly code: CodeService;
+
   constructor(
     private doc: DocService,
     private review: ReviewService,
-  ) {}
+  ) {
+    this.code = new CodeService(doc);
+  }
 
-  private async quarto(args: string[]): Promise<{ code: number; log: string }> {
+  private async quarto(args: string[], env?: NodeJS.ProcessEnv): Promise<{ code: number; log: string }> {
     try {
-      const r = await run('quarto', args, { cwd: this.doc.dir, timeoutMs: 10 * 60_000 });
+      const r = await run('quarto', args, { cwd: this.doc.dir, env, timeoutMs: 10 * 60_000 });
       return { code: r.code, log: (r.stdout.toString('utf8') + '\n' + r.stderr).trim() };
     } catch (e) {
       throw new HttpError(500, `could not run quarto: ${(e as Error).message}`);
@@ -245,6 +259,9 @@ ${source}`;
     const outName = `${this.stem()}.${ext}`;
     const outPath = path.join(this.doc.dir, outName);
     const args = ['render', path.basename(tmp)];
+    const code = await this.code.info();
+    const execute = typeof req.execute === 'boolean' ? req.execute : code.settings.exportRunsCode;
+    if (!execute) args.push('--no-execute');
     const formatKey = exportFormatKey(meta, ext);
     args.push('--to', formatKey);
     if (ext === 'html') args.push('-M', 'embed-resources:true');
@@ -259,7 +276,7 @@ ${source}`;
     // A qwrite template's extension runs the Typst-label and table-header filters itself.
     const own = templateProvidesFilters(this.doc.dir, formatKey);
     const ownRight = templateProvidesFilters(this.doc.dir, formatKey, OUTPUTS.rightFilter);
-    const { source, notes, tableNote, typstLabels, tableHeader, right } = this.adjustForExport(
+    const adjusted = this.adjustForExport(
       raw,
       meta,
       formatKey,
@@ -268,6 +285,15 @@ ${source}`;
       own ? undefined : headerFilterName,
       ownRight ? undefined : rightFilterName,
     );
+    const { notes, tableNote, typstLabels, tableHeader, right } = adjusted;
+    let source = adjusted.source;
+    if (execute && hasRunnableCode(code)) {
+      const pinned = pinKernel(source, meta, code);
+      source = pinned.source;
+      if (pinned.note) notes.push(pinned.note);
+    }
+    const ran = codeNote(code, execute);
+    if (ran) notes.push(ran);
     notes.unshift(...templateNotes);
     let res: { code: number; log: string };
     try {
@@ -276,7 +302,7 @@ ${source}`;
       if (tableHeader) await fs.writeFile(path.join(this.doc.dir, headerFilterName), TABLE_HEADER_FILTER, 'utf8');
       if (right) await fs.writeFile(path.join(this.doc.dir, rightFilterName), RIGHT_ALIGN_FILTER, 'utf8');
       await fs.writeFile(tmp, source, 'utf8');
-      res = await this.quarto(args);
+      res = await this.quarto(args, await quartoEnv(code.settings));
     } finally {
       await this.cleanup(`.${this.stem()}.qwrite-export`);
     }
@@ -321,20 +347,34 @@ ${source}`;
     }
   }
 
-  /** Render to HTML in a temp dir and report problems. */
-  checkRender(): Promise<{ ok: boolean; errors: string[]; warnings: string[]; log: string }> {
+  /**
+   * Render to HTML and report problems; the output is deleted. This is what the MCP check_render tool
+   * runs, so by default it runs the document's code only when the `agentRunsCode` code setting allows it.
+   * Written beside the document under the temp prefix with `--output`: `--output-dir` makes Quarto treat
+   * the folder as a project and delete its `.quarto` folder, which on Windows fails while the Jupyter
+   * kernel still holds it (so a check of any document with Python code failed).
+   */
+  checkRender(opts: { execute?: boolean } = {}): Promise<{ ok: boolean; errors: string[]; warnings: string[]; log: string; code: string | null }> {
     return this.lock.run(async () => {
-      const text = stripComments(await this.doc.currentText());
+      let text = stripComments(await this.doc.currentText());
+      const code = await this.code.info();
+      const execute = opts.execute ?? code.settings.agentRunsCode;
       const tmp = path.join(this.doc.dir, `.${this.stem()}.qwrite-check.qmd`);
-      const outDir = await fs.mkdtemp(path.join(os.tmpdir(), 'qwrite-check-'));
       try {
+        if (execute && hasRunnableCode(code)) text = pinKernel(text, await this.doc.getMeta(), code).source;
         await fs.writeFile(tmp, text, 'utf8');
-        const r = await this.quarto(['render', path.basename(tmp), '--to', 'html', '--output-dir', outDir]);
+        const args = ['render', path.basename(tmp), '--to', 'html', '--output', `.${this.stem()}.qwrite-check.html`];
+        if (!execute) args.push('--no-execute');
+        const r = await this.quarto(args, await quartoEnv(code.settings));
         const { errors, warnings } = parseRenderLog(r.log);
-        return { ok: r.code === 0 && errors.length === 0, errors, warnings, log: r.log };
+        const note = hasRunnableCode(code)
+          ? execute
+            ? codeNote(code, true)
+            : 'The code chunks were not run, so errors in the code are not reported (the user can allow it in Settings > Code > "Let AI agents run code").'
+          : null;
+        return { ok: r.code === 0 && errors.length === 0, errors, warnings, log: r.log, code: note };
       } finally {
         await this.cleanup(`.${this.stem()}.qwrite-check`);
-        await fs.rm(outDir, { recursive: true, force: true }).catch(() => {});
       }
     });
   }

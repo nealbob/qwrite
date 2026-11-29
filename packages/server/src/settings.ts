@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { QwriteSettings } from '@qwrite/core';
+import type { CodeSettings, QwriteSettings } from '@qwrite/core';
 import { HttpError, Mutex } from './util.js';
 
 export const DEFAULT_SETTINGS: QwriteSettings = {
@@ -13,6 +13,25 @@ export const DEFAULT_SETTINGS: QwriteSettings = {
   backgroundFetch: false,
   authorKinds: {},
 };
+
+export const DEFAULT_CODE_SETTINGS: CodeSettings = { python: null, r: null, exportRunsCode: true, agentRunsCode: false };
+
+/** An interpreter path from a client: null/'' clears it; otherwise it must name an existing file or folder. */
+export async function cleanInterpreterPath(v: unknown, what: string): Promise<string | null> {
+  if (v === null || v === '') return null;
+  if (typeof v !== 'string') throw new HttpError(400, `\`${what}\` must be a path or null`);
+  // Pasted from Explorer ("Copy as path") the path comes quoted.
+  const s = v.trim().replace(/^"(.*)"$/, '$1').trim();
+  if (!s) return null;
+  if (s.length > 1024 || /[\u0000-\u001f\u007f]/.test(s)) throw new HttpError(400, `\`${what}\` is not a valid path`);
+  if (!path.isAbsolute(s)) throw new HttpError(400, `\`${what}\` must be a full path, e.g. C:\\Users\\me\\miniconda3\\envs\\paper\\python.exe`);
+  try {
+    await fs.stat(s);
+  } catch {
+    throw new HttpError(400, `${what === 'python' ? 'Python' : 'R'} not found: ${s}`);
+  }
+  return s;
+}
 
 /** Longest author name accepted from a client. */
 export const MAX_AUTHOR_NAME = 60;
@@ -149,6 +168,42 @@ export class SettingsService {
     });
   }
 
+  /** Code-execution settings: on this computer only (the local file), never in the committed settings.json. */
+  async getCode(): Promise<CodeSettings> {
+    const raw = this.localFile ? ((await readJson(this.localFile)).code ?? {}) : this.memoryCode;
+    const out: CodeSettings = { ...DEFAULT_CODE_SETTINGS };
+    for (const k of ['python', 'r'] as const) if (typeof raw[k] === 'string' && raw[k]) out[k] = raw[k];
+    for (const k of ['exportRunsCode', 'agentRunsCode'] as const) if (typeof raw[k] === 'boolean') out[k] = raw[k];
+    return out;
+  }
+
+  /** Validate and store a partial update of the code settings; returns them. */
+  patchCode(p: Partial<CodeSettings>): Promise<CodeSettings> {
+    return this.lock.run(async () => {
+      if (!p || typeof p !== 'object') throw new HttpError(400, 'code settings must be an object');
+      const next = await this.getCode();
+      for (const [k, v] of Object.entries(p)) {
+        if (k === 'python' || k === 'r') next[k] = await cleanInterpreterPath(v, k);
+        else if (k === 'exportRunsCode' || k === 'agentRunsCode') {
+          if (typeof v !== 'boolean') throw new HttpError(400, `\`${k}\` must be true or false`);
+          next[k] = v;
+        } else throw new HttpError(400, `unknown code setting: ${k}`);
+      }
+      if (this.localFile) await this.writeLocal({ code: next });
+      else this.memoryCode = { ...next };
+      return next;
+    });
+  }
+
+  /** Code settings when there is no local file (no git dir yet): kept in memory only. */
+  private memoryCode: Record<string, any> = {};
+
+  /** Merge `patch` into the local file, keeping its other keys. */
+  private async writeLocal(patch: Record<string, unknown>): Promise<void> {
+    const cur = await readJson(this.localFile!);
+    await writeJson(this.localFile!, { ...cur, document: this.name, ...patch });
+  }
+
   /**
    * Give every name in `names` (in order) a colour slot, keeping existing ones: new names get the next
    * slot. Persisted, so colours never shuffle. Returns the full map and whether it changed.
@@ -165,7 +220,7 @@ export class SettingsService {
         changed = true;
       }
       if (changed) {
-        if (this.localFile) await writeJson(this.localFile, { document: this.name, authorColors: colors });
+        if (this.localFile) await this.writeLocal({ authorColors: colors });
         else await this.store({ ...cur, authorColors: colors });
       }
       return { colors, changed };

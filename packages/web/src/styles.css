@@ -732,6 +732,10 @@ body.is-pane-resizing { cursor: col-resize; user-select: none; }
 .qw-settings-section .qw-check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; margin: 4px 0; }
 .qw-settings-section label.qw-block { display: block; margin: 8px 0; font-size: 13px; }
 .qw-settings-section label.qw-block > .qw-input { margin-top: 3px; width: 100%; box-sizing: border-box; }
+.qw-code-interp { margin: 10px 0 14px; }
+.qw-code-interp > label > .qw-input { display: block; margin-top: 3px; width: 100%; box-sizing: border-box; }
+.qw-code-interp .qw-row { margin-top: 5px; }
+.qw-code-interp p { margin: 5px 0 0; word-break: break-all; }
 
 /* ---------------------------------------------------------------- template editor (left pane, ui/TemplateEditor.tsx) */
 .qw-te { display: flex; flex-direction: column; gap: 8px; font-size: var(--qw-fs-sm); min-width: 0; overflow-wrap: anywhere; }
