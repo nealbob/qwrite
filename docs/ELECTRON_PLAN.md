@@ -249,13 +249,58 @@ writing.
 
 - `tools.ts`: find git (bundled) and Quarto (decision 6); pass them to the
   server; Settings > Tools shows what was found and lets you change it.
+  Bundled git is a private copy in QWrite's folder: never on PATH, never
+  replacing the user's git, sharing their `~/.gitconfig`; "Use system git"
+  (today `QWRITE_USE_SYSTEM_GIT=1`) becomes a setting.
+- **Quarto missing**: download link and "Locate…", plus an optional one-click
+  install (e.g. `winget install Posit.Quarto`) after the user confirms.
 - First-run check, a short screen before the start screen: Quarto found (and
   version), git identity set (if not, a form for name and email; QWrite writes
-  `git config --global` only after the user presses Save), Claude connection.
-- **Connect Claude** helper: "Copy the Claude Code command" (`claude mcp add -s
-  user qwrite -- "<path>\QWrite.exe" mcp`) and "Add to Claude Desktop" (shows
-  the JSON, or installs the Desktop extension once it exists; it never edits
-  Claude's config without asking).
+  `git config --global` only after the user presses Save), AI apps (below),
+  and one optional line for code (below). The installer itself asks nothing:
+  people install AI apps and Pythons later, so these steps must be reachable
+  again from Settings anyway.
+- **Connect AI apps** (first-run step and Settings > AI apps; replaces the
+  Claude-only helper). Detect, then let the user confirm; never change another
+  app's settings without that.
+  - Detection: each app leaves traces. Claude Code (`claude` on PATH,
+    `~/.claude.json`), Claude Desktop (config in `%APPDATA%\Claude\`), Codex
+    CLI (`codex` on PATH, `~/.codex/`), Gemini CLI (`gemini` on PATH,
+    `~/.gemini/`), Cursor and VS Code (their settings folders).
+  - Screen: "Found on this computer: … Connect QWrite to: [x] … [ ] Gemini
+    (not found)", detected apps ticked; which apps need a restart.
+  - Connecting: the app's own command where it has one (`claude mcp add -s
+    user qwrite -- "<path>\QWrite.exe" mcp`, `codex mcp add …`, Gemini's MCP
+    add), else its config file (Claude Desktop JSON or the `.mcpb` Desktop
+    extension once it exists, Codex `config.toml`, Gemini `settings.json`,
+    Cursor / VS Code MCP files), with a backup of any file edited. Every app
+    also gets "Copy the command" for doing it by hand or for apps QWrite does
+    not know. Check each app's current commands and formats when building.
+  - All apps run the same `QWrite.exe mcp`; authorship comes from each
+    client's own name (`clientDisplayName` in `mcp.ts`): check Codex, Gemini,
+    Cursor and unknown clients come out as readable names.
+  - **Agent instructions for every app**: the QWrite skill
+    (`skill/qwrite/SKILL.md`) is Claude-only; Codex reads `AGENTS.md`, Gemini
+    `GEMINI.md`. Put the core guidance in the MCP server's `instructions`
+    (sent to every client on connect) and keep the Claude skill for extras.
+- **Python and R: not checked at install** (only documents with code need
+  them).
+  - On demand: opening a document with code chunks while "run code" is on
+    checks for a working interpreter (`analyzeCode` already knows the
+    languages); if none, a one-line note ("This document runs Python code,
+    but no Python with Jupyter was found: Settings > Code, or export without
+    running code") instead of a failed export.
+  - A machine-wide default Python and R (new), used when a document has no
+    choice of its own; the per-document setting in Settings > Code overrides
+    it.
+  - First run: one optional, skippable step ("Do you write documents that run
+    code? Choose your usual Python and/or R") listing what QWrite finds (PATH,
+    the `py` launcher, conda / Miniforge environments, R installs) with
+    version and missing Quarto packages. The same picker opens from the note
+    above, with "Use for this document" or "Make it my default".
+- **Faster install**: the test installer took about 3 minutes (see phase 0):
+  try a lower compression level, or ship git as one archive unpacked on first
+  run.
 - electron-builder NSIS installer: per-user install (no admin), `.qmd`
   association ("Open with QWrite", not the default unless the user picks it),
   Start-menu entry, optional `qwrite` command on PATH for terminal users.
@@ -263,7 +308,7 @@ writing.
   Help > "Open logs folder".
 
 Done when: 5–10 people who write in Quarto install it from the installer alone
-and connect Claude without asking you. This is the usage test from the earlier
+and connect their AI app without asking you. This is the usage test from the earlier
 discussion.
 
 ### 3. Several documents (1–2 weeks, only if the test says people want it)
