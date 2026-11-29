@@ -8,10 +8,12 @@
   "scripts": {
     "stage": "node scripts/stage.mjs",
     "start": "npm run stage && electron stage",
-    "pack": "npm run stage && electron-builder --dir",
-    "dist": "npm run stage && electron-builder --win nsis"
+    "pack": "npm run stage && node scripts/fetch-git.mjs && electron-builder --dir",
+    "dist": "npm run stage && node scripts/fetch-git.mjs && electron-builder --win nsis --x64 --arm64",
+    "fetch-git": "node scripts/fetch-git.mjs"
   },
   "devDependencies": {
+    "dugite": "^3.3.3",
     "electron": "^45.5.0",
     "electron-builder": "^26.18.0"
   },
@@ -39,6 +41,12 @@
     "nsis": {
       "oneClick": false,
       "perMachine": false
-    }
+    },
+    "extraResources": [
+      {
+        "from": "vendor/git-${arch}",
+        "to": "git"
+      }
+    ]
   }
 }

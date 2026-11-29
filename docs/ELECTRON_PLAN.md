@@ -154,18 +154,48 @@ with a scratch `QWRITE_HOME` so the real app on 4777 was untouched.
   server (the existing `startDetached`, now plain-Node QWrite.exe). Opening the
   GUI later attaches to it. Phase 1 should make this start the tray app
   instead, so there is one kind of running QWrite.
-- *Size*: 375 MB unpacked (`app.asar` 19 MB, the rest is Electron); the
-  installer will be ~100 MB compressed.
-- *Not yet tried*: a real Claude Code / Claude Desktop registration (needs
-  `claude mcp add`, which changes your config: do it when you choose), a clean
-  machine, an NSIS install, x64 builds (this machine is arm64: release builds
-  need `--x64 --arm64`).
+- *Size*: 375 MB unpacked without git (`app.asar` 19 MB, the rest is
+  Electron), 475 MB with git.
+
+**Second round (2026-11-29).**
+
+- *Bundled git (dugite-native 2.56.1)*: works with git removed from PATH:
+  init, status, side history, Commit to branch, all through the bundled
+  `resources/git/cmd/git.exe` (the server's `run()` now takes `QWRITE_GIT`,
+  `QWRITE_QUARTO`, `QWRITE_PANDOC`: `programFor` in `util.ts`; the desktop app
+  sets `QWRITE_GIT`, `QWRITE_USE_SYSTEM_GIT=1` opts out). It reads the user's
+  global config (identity found) and ships Git Credential Manager and ssh, so
+  Sync should work for https and ssh remotes. Not tried: a real push. It is
+  100 MB unpacked, twice the estimate. Its default branch is `master` unless
+  the user's config says otherwise (same as Git for Windows).
+- *Per-architecture git*: `scripts/fetch-git.mjs` downloads dugite's git for
+  x64 and arm64 into `vendor/git-<arch>` (`npm_config_arch`); electron-builder
+  bundles `vendor/git-${arch}`.
+- *x64 build*: built on this arm64 machine (`--x64`) and run under Windows'
+  x64 emulation with its x64 git: window, git, `QWrite.exe mcp` and a Quarto
+  export all work.
+- *NSIS installer* (arm64, test build without the `.qmd` association and
+  shortcuts): 153 MB. Silent per-user install (`/S /D=…`) needs no admin and
+  writes only the HKCU uninstall entry; the installed app runs with its own
+  git; the silent uninstall removes the folder and the entry (it finishes in
+  the background a few seconds after the command returns) and leaves
+  `%APPDATA%\QWrite` (window profile, logs), as configured. **The install took
+  about 3 minutes** with only 605 files: probably extracting the 150 MB
+  archive plus Defender. To look at in phase 2 (compression level, or
+  shipping git as one archive unpacked on first run).
+- *Real Claude Code*: not done. A one-off `claude -p --mcp-config …
+  --strict-mcp-config` run (no change to the Claude config) is ready, but the
+  `claude` CLI on this machine is not signed in. The protocol path is proven
+  by the stdio test client.
+- *Still not tried*: Claude Desktop registration, a clean machine, the
+  `.qmd` file association (registering it may make QWrite the default opener:
+  check what electron-builder writes before shipping it).
 - *Spike shortcuts to replace in phase 1*: unsaved-edits close waits a fixed
   1.5 s after the page's `beforeunload` starts a flush; window close quits the
   app (no tray); exports open via the URL in the default browser.
 
 Try it: `cd packages/desktop && npm install && npm start` (dev), or
-`npm run pack` then `release/win-arm64-unpacked/QWrite.exe`.
+`npm run pack` (stages, fetches git, packs) then `release/win-arm64-unpacked/QWrite.exe`; `npm run dist` builds x64 and arm64 installers.
 
 ### 1. Minimal shell (3–5 days)
 

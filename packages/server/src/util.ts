@@ -24,10 +24,19 @@ export interface RunOptions {
   timeoutMs?: number;
 }
 
+/**
+ * The program to start for `cmd`: `QWRITE_GIT` / `QWRITE_QUARTO` / `QWRITE_PANDOC` when set (the
+ * desktop app points git at its bundled copy), else the name itself, found on PATH.
+ */
+export function programFor(cmd: string): string {
+  const env = { git: 'QWRITE_GIT', quarto: 'QWRITE_QUARTO', pandoc: 'QWRITE_PANDOC' }[cmd];
+  return (env && process.env[env]) || cmd;
+}
+
 /** Spawn a program without a shell and collect its output. Never rejects on non-zero exit. */
 export function run(cmd: string, args: string[], opts: RunOptions = {}): Promise<RunResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, {
+    const child = spawn(programFor(cmd), args, {
       cwd: opts.cwd,
       env: opts.env ?? process.env,
       windowsHide: true,

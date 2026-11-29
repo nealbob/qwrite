@@ -10,6 +10,14 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = app.getAppPath();
 const serverDir = path.join(appRoot, 'packages', 'server', 'dist');
 const PORT = Number(process.env.QWRITE_PORT || 4777);
+
+// Bundled git (dugite-native): resources/git when packaged, vendor/git-<arch> in dev (scripts/fetch-git.mjs).
+// QWRITE_USE_SYSTEM_GIT=1 keeps the git on PATH. The server reads QWRITE_GIT (util.ts programFor).
+const bundledGit = [
+  path.join(process.resourcesPath ?? '', 'git'),
+  path.join(here, '..', 'vendor', `git-${process.arch}`),
+].map((d) => path.join(d, 'cmd', process.platform === 'win32' ? 'git.exe' : 'git')).find((p) => fs.existsSync(p));
+if (bundledGit && !process.env.QWRITE_USE_SYSTEM_GIT && !process.env.QWRITE_GIT) process.env.QWRITE_GIT = bundledGit;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 
 // argv: packaged `QWrite.exe [args]`; dev `electron stage [args]`.
@@ -79,7 +87,7 @@ function startGui() {
     }
     const cli = path.join(serverDir, 'cli.js');
     const argv = [...(file ? [path.resolve(file)] : []), '--port', String(PORT), '--no-open', '--new'];
-    log('starting server', cli, argv.join(' '));
+    log('starting server', cli, argv.join(' '), 'git:', process.env.QWRITE_GIT ?? 'PATH');
     server = utilityProcess.fork(cli, argv, { stdio: 'pipe', serviceName: 'QWrite server', env: process.env });
     const out = fs.createWriteStream(path.join(logDir, 'server.log'), { flags: 'a' });
     server.stdout?.pipe(out);
