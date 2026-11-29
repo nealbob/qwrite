@@ -1,15 +1,17 @@
-// QWrite desktop, Electron main process (spike). Supervises the existing server: runs it in a
+// QWrite desktop, Electron main process. Supervises the existing server: runs it in a
 // utilityProcess on one port per machine (or attaches to a QWrite already there), shows it in a
-// window, and in `mcp` mode acts as the stdio MCP forwarder with no window.
-import { app, BrowserWindow, Menu, session, shell, utilityProcess } from 'electron';
+// window, keeps running in the tray when the window is closed so agents can keep working, and in
+// `mcp` mode hands off to the server's stdio MCP forwarder. See docs/ELECTRON_PLAN.md.
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, screen, session, shell, Tray, utilityProcess } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = app.getAppPath();
 const serverDir = path.join(appRoot, 'packages', 'server', 'dist');
 const PORT = Number(process.env.QWRITE_PORT || 4777);
+const ORIGIN = `http://127.0.0.1:${PORT}`;
 
 // Bundled git (dugite-native): resources/git when packaged, vendor/git-<arch> in dev (scripts/fetch-git.mjs).
 // QWRITE_USE_SYSTEM_GIT=1 keeps the git on PATH. The server reads QWRITE_GIT (util.ts programFor).
@@ -18,16 +20,16 @@ const bundledGit = [
   path.join(here, '..', 'vendor', `git-${process.arch}`),
 ].map((d) => path.join(d, 'cmd', process.platform === 'win32' ? 'git.exe' : 'git')).find((p) => fs.existsSync(p));
 if (bundledGit && !process.env.QWRITE_USE_SYSTEM_GIT && !process.env.QWRITE_GIT) process.env.QWRITE_GIT = bundledGit;
-const ORIGIN = `http://127.0.0.1:${PORT}`;
 
 // argv: packaged `QWrite.exe [args]`; dev `electron stage [args]`.
-const args = process.argv.slice(app.isPackaged ? 1 : 2).filter((a) => !a.startsWith('--') || a === '--mcp');
+const userArgs = (argv) => argv.slice(app.isPackaged ? 1 : 2);
+const args = userArgs(process.argv);
 const mcpMode = args[0] === 'mcp' || args[0] === '--mcp';
 
 const logDir = path.join(app.getPath('userData'), 'logs');
 fs.mkdirSync(logDir, { recursive: true });
 const logFile = path.join(logDir, mcpMode ? 'mcp.log' : 'main.log');
-const log = (...a) => fs.appendFileSync(logFile, `${new Date().toISOString()} ${a.join(' ')}\n`);
+const log = (...a) => fs.appendFileSync(logFile, `${new Date().toISOString()} ${a.map(String).join(' ')}\n`);
 
 async function probe(timeoutMs = 1500) {
   try {
@@ -39,18 +41,27 @@ async function probe(timeoutMs = 1500) {
   }
 }
 
-if (mcpMode) {
-  // `QWrite.exe mcp`: hand off at once to this same executable in plain-Node mode running the
-  // server's stdio forwarder (`cli.js mcp`), with our stdio inherited. Running the forwarder in this
-  // Electron main process does not work: Chromium starts its GPU and network processes, which clash
-  // with a running window's profile, and the process crashes before answering (spike finding).
+const post = (route, body = {}) =>
+  fetch(`${ORIGIN}${route}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify(body) });
+
+if (mcpMode) runMcp();
+else startGui();
+
+/**
+ * `QWrite.exe mcp`: hand off at once to this same executable in plain-Node mode running the server's
+ * stdio forwarder (`cli.js mcp`), with our stdio inherited. Running the forwarder in this Electron main
+ * process does not work: Chromium starts its GPU and network processes, which clash with a running
+ * window's profile, and the process crashes before answering (spike finding). If no QWrite is
+ * running, the forwarder starts this app in the tray (QWRITE_DESKTOP_EXE, server/src/launch.ts).
+ */
+async function runMcp() {
   app.disableHardwareAcceleration();
   app.setPath('userData', app.getPath('userData') + '-mcp');
   log('mcp mode, port', PORT);
   const { spawn } = await import('node:child_process');
   const child = spawn(process.execPath, [path.join(serverDir, 'cli.js'), 'mcp', '--port', String(PORT), ...args.slice(1)], {
     stdio: 'inherit',
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', QWRITE_DESKTOP_EXE: process.execPath },
     windowsHide: true,
   });
   child.on('exit', (code) => app.exit(code ?? 0));
@@ -58,8 +69,6 @@ if (mcpMode) {
     log('mcp child failed', e?.stack ?? e);
     app.exit(1);
   });
-} else {
-  startGui();
 }
 
 function startGui() {
@@ -67,55 +76,211 @@ function startGui() {
     app.quit();
     return;
   }
+  app.setAppUserModelId('org.qwrite.desktop');
+
+  /** @type {BrowserWindow | null} */
   let win = null;
+  /** @type {Tray | null} */
+  let tray = null;
+  /** The server we started (null when attached to a QWrite that was already running). */
   let server = null;
   let quitting = false;
+  let restarts = [];
+  let attachedWatch = null;
 
-  const fileArg = (argv) => argv.slice(app.isPackaged ? 1 : 2).find((a) => /\.(qmd|md)$/i.test(a));
+  // ---------------------------------------------------------------- small persisted state
+  const stateFile = path.join(app.getPath('userData'), 'desktop-state.json');
+  const readState = () => {
+    try {
+      return JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+    } catch {
+      return {};
+    }
+  };
+  const writeState = (patch) => {
+    try {
+      fs.writeFileSync(stateFile, JSON.stringify({ ...readState(), ...patch }, null, 2));
+    } catch (e) {
+      log('state write failed', e);
+    }
+  };
+
+  const fileArg = (argv) => userArgs(argv).find((a) => /\.(qmd|md)$/i.test(a));
+  const background = args.includes('--background');
 
   async function openFile(file) {
     if (!file) return;
-    await fetch(`${ORIGIN}/api/fs/open`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify({ path: path.resolve(file) }) }).catch((e) => log('open failed', e));
+    try {
+      const r = await post('/api/fs/open', { path: path.resolve(file) });
+      if (!r.ok) log('open failed', r.status, await r.text());
+    } catch (e) {
+      log('open failed', e);
+    }
   }
 
-  async function ensureServer(file) {
-    const running = await probe();
-    if (running) {
-      log('attaching to running QWrite pid', running.pid);
-      if (file) await openFile(file);
-      return;
-    }
+  // ---------------------------------------------------------------- server
+  function forkServer(file) {
     const cli = path.join(serverDir, 'cli.js');
     const argv = [...(file ? [path.resolve(file)] : []), '--port', String(PORT), '--no-open', '--new'];
     log('starting server', cli, argv.join(' '), 'git:', process.env.QWRITE_GIT ?? 'PATH');
-    server = utilityProcess.fork(cli, argv, { stdio: 'pipe', serviceName: 'QWrite server', env: process.env });
+    const child = utilityProcess.fork(cli, argv, { stdio: 'pipe', serviceName: 'QWrite server', env: process.env });
     const out = fs.createWriteStream(path.join(logDir, 'server.log'), { flags: 'a' });
-    server.stdout?.pipe(out);
-    server.stderr?.pipe(out);
-    server.on('exit', (code) => {
+    child.stdout?.pipe(out);
+    child.stderr?.pipe(out);
+    child.on('exit', (code) => {
       log('server exited', code);
-      server = null;
-      // File > Quit QWrite (POST /api/quit) ends the server: end the app with it.
-      if (!quitting) app.quit();
+      if (server === child) server = null;
+      if (quitting) return;
+      // Exit 0 is a deliberate stop (File > Quit in a browser tab, `qwrite stop`): end the app too.
+      if (code === 0) return void quitNow();
+      // A crash: start it again (at most 3 times a minute), on the document it had open.
+      const now = Date.now();
+      restarts = restarts.filter((t) => now - t < 60000).concat(now);
+      if (restarts.length > 3) {
+        dialog.showErrorBox('QWrite stopped', `The QWrite server keeps stopping (exit code ${code}). See the logs in ${logDir}.`);
+        return void quitNow();
+      }
+      void (async () => {
+        try {
+          await waitForServer(forkServer(readState().document ?? null));
+          win?.webContents.reload();
+        } catch (e) {
+          log('restart failed', e);
+        }
+      })();
     });
-    const end = Date.now() + 20000;
+    server = child;
+    return child;
+  }
+
+  async function waitForServer(child, timeoutMs = 20000) {
+    let exited = false;
+    child?.once?.('exit', () => (exited = true));
+    const end = Date.now() + timeoutMs;
     while (Date.now() < end) {
       if (await probe(800)) return;
+      if (exited) throw new Error('the QWrite server stopped while starting; see the logs');
       await new Promise((r) => setTimeout(r, 200));
     }
     throw new Error(`QWrite server did not start on port ${PORT}`);
   }
 
-  function createWindow() {
+  async function ensureServer(file) {
+    const running = await probe();
+    if (running) {
+      // A QWrite started from the command line (or an older desktop run): use it.
+      log('attaching to running QWrite pid', running.pid);
+      if (file) await openFile(file);
+      watchAttached();
+      return;
+    }
+    await waitForServer(forkServer(file));
+  }
+
+  /** When attached to a server we did not start, end with it (it was stopped deliberately). */
+  function watchAttached() {
+    attachedWatch = setInterval(async () => {
+      if (quitting || server) return;
+      if (!(await probe(1500)) && !(await probe(1500))) {
+        log('attached QWrite went away');
+        quitNow();
+      }
+    }, 5000);
+  }
+
+  // Remember the open document, so a crashed server restarts on it.
+  setInterval(async () => {
+    const h = await probe(1000);
+    if (h) {
+      if (h.document !== readState().document) writeState({ document: h.document });
+      tray?.setToolTip(h.document ? `QWrite: ${path.basename(h.document)}` : 'QWrite');
+    }
+  }, 5000).unref?.();
+
+  // ---------------------------------------------------------------- saving before hide / quit
+  let flushWaiters = [];
+  ipcMain.on('qwrite:flushed', () => {
+    for (const w of flushWaiters) w();
+    flushWaiters = [];
+  });
+  /** Asks the page to save pending edits and waits for it (at most 8 s). */
+  function flushPage() {
+    if (!win || win.isDestroyed()) return Promise.resolve();
+    return new Promise((resolve) => {
+      const t = setTimeout(() => {
+        log('flush timed out');
+        resolve();
+      }, 8000);
+      flushWaiters.push(() => {
+        clearTimeout(t);
+        resolve();
+      });
+      win.webContents.send('qwrite:flush');
+    });
+  }
+
+  /** Quit everything: save, stop the server (ours, or the one we attached to), close. */
+  async function quitAll() {
+    if (quitting) return;
+    await flushPage();
+    quitting = true;
+    try {
+      await post('/api/quit');
+    } catch {
+      /* already gone */
+    }
+    if (server) {
+      const s = server;
+      await new Promise((r) => {
+        const t = setTimeout(() => {
+          s.kill();
+          r();
+        }, 5000);
+        s.once('exit', () => {
+          clearTimeout(t);
+          r();
+        });
+      });
+    }
+    quitNow();
+  }
+
+  function quitNow() {
+    quitting = true;
+    clearInterval(attachedWatch);
+    server?.kill();
+    app.exit(0);
+  }
+
+  // ---------------------------------------------------------------- window
+  function windowBounds() {
+    const b = readState().bounds;
+    if (!b) return { width: 1280, height: 900 };
+    const area = screen.getDisplayMatching(b).workArea;
+    const visible = b.x < area.x + area.width - 100 && b.y < area.y + area.height - 100 && b.x + b.width > area.x + 100 && b.y > area.y - 20;
+    return visible ? b : { width: b.width, height: b.height };
+  }
+
+  function showWindow() {
+    if (win && !win.isDestroyed()) {
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+      return;
+    }
+    const b = windowBounds();
     win = new BrowserWindow({
-      width: 1280,
-      height: 900,
+      ...b,
       title: 'QWrite',
+      show: false,
       autoHideMenuBar: true,
+      icon: iconPath(),
       webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: path.join(here, 'preload.cjs') },
     });
+    if (readState().maximized) win.maximize();
+    win.once('ready-to-show', () => win?.show());
     const wc = win.webContents;
-    // New windows: everything goes to the default browser / app (exports open in Word etc. via the URL).
+    // New windows: everything goes to the default browser.
     wc.setWindowOpenHandler(({ url }) => {
       if (/^https?:/i.test(url)) void shell.openExternal(url);
       return { action: 'deny' };
@@ -126,28 +291,89 @@ function startGui() {
         if (/^https?:/i.test(url)) void shell.openExternal(url);
       }
     });
-    // The page's beforeunload refuses to unload while edits are unsaved (after starting a flush).
-    // Electron shows no prompt and silently keeps the window open, so give the flush a moment, then close.
-    wc.on('will-prevent-unload', (e) => {
-      log('unload prevented (unsaved edits): closing after flush');
-      setTimeout(() => win && !win.isDestroyed() && win.destroy(), 1500);
+    // The page saves through qwrite:flush before we unload it; never let beforeunload block a quit.
+    wc.on('will-prevent-unload', (e) => e.preventDefault());
+
+    const saveBounds = () => {
+      if (!win || win.isDestroyed() || win.isMinimized()) return;
+      writeState(win.isMaximized() ? { maximized: true } : { maximized: false, bounds: win.getBounds() });
+    };
+    let t = null;
+    const later = () => {
+      clearTimeout(t);
+      t = setTimeout(saveBounds, 500);
+    };
+    win.on('resize', later);
+    win.on('move', later);
+    // Closing the window keeps QWrite running in the tray, so agents can keep working.
+    win.on('close', (e) => {
+      if (quitting) return;
+      e.preventDefault();
+      saveBounds();
+      void flushPage().then(() => win?.hide());
+      if (!readState().trayNoticeShown && tray) {
+        writeState({ trayNoticeShown: true });
+        tray.displayBalloon?.({
+          title: 'QWrite is still running',
+          content: 'AI agents can keep working on your document. Open QWrite or quit it from this icon.',
+          iconType: 'info',
+        });
+      }
     });
     win.on('closed', () => (win = null));
     void win.loadURL(`${ORIGIN}/`);
   }
 
-  app.on('second-instance', (_e, argv) => {
-    void openFile(fileArg(argv));
-    if (win) {
-      if (win.isMinimized()) win.restore();
-      win.focus();
-    } else createWindow();
-  });
+  // ---------------------------------------------------------------- tray
+  function iconPath() {
+    return path.join(appRoot, 'packages', 'web', 'dist', 'favicon.png');
+  }
+  function createTray() {
+    const img = nativeImage.createFromPath(iconPath());
+    tray = new Tray(img.isEmpty() ? nativeImage.createEmpty() : img.resize({ width: 16, height: 16 }));
+    tray.setToolTip('QWrite');
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: 'Open QWrite', click: showWindow },
+        { type: 'separator' },
+        { label: 'Quit QWrite', click: () => void quitAll() },
+      ]),
+    );
+    tray.on('click', showWindow);
+    tray.on('double-click', showWindow);
+  }
 
-  app.on('window-all-closed', () => app.quit()); // spike: no tray yet
-  app.on('before-quit', () => {
-    quitting = true;
-    server?.kill();
+  // ---------------------------------------------------------------- bridge (preload.cjs)
+  ipcMain.handle('qwrite:pick', async (e, opts) => {
+    const parent = BrowserWindow.fromWebContents(e.sender) ?? undefined;
+    const o = { title: opts?.title, defaultPath: opts?.defaultPath, filters: opts?.filters };
+    if (opts?.kind === 'save') {
+      const r = await dialog.showSaveDialog(parent, o);
+      return r.canceled ? null : (r.filePath ?? null);
+    }
+    const r = await dialog.showOpenDialog(parent, { ...o, properties: [opts?.kind === 'folder' ? 'openDirectory' : 'openFile'] });
+    return r.canceled ? null : (r.filePaths[0] ?? null);
+  });
+  ipcMain.handle('qwrite:openPath', async (_e, p) => {
+    const err = await shell.openPath(String(p));
+    if (err) throw new Error(err);
+  });
+  ipcMain.on('qwrite:quit', () => void quitAll());
+
+  // ---------------------------------------------------------------- lifecycle
+  app.on('second-instance', (_e, argv) => {
+    const file = fileArg(argv);
+    void openFile(file);
+    // A second `--background` start (an agent) does not pop the window up.
+    if (file || !userArgs(argv).includes('--background')) showWindow();
+  });
+  // Windows are hidden, never closed, except when quitting: stay alive in the tray.
+  app.on('window-all-closed', () => {});
+  app.on('before-quit', (e) => {
+    // Logoff / shutdown / an OS quit: save and stop the server first.
+    if (quitting) return;
+    e.preventDefault();
+    void quitAll();
   });
 
   app.whenReady().then(async () => {
@@ -155,14 +381,14 @@ function startGui() {
     session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => {
       cb(wc.getURL().startsWith(ORIGIN + '/') && (permission === 'clipboard-read' || permission === 'clipboard-sanitized-write'));
     });
+    createTray();
     try {
       await ensureServer(fileArg(process.argv));
-      createWindow();
+      if (!background) showWindow();
     } catch (e) {
       log('start failed', e?.stack ?? e);
-      const { dialog } = await import('electron');
       dialog.showErrorBox('QWrite could not start', String(e?.message ?? e));
-      app.quit();
+      quitNow();
     }
   });
 }

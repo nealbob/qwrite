@@ -25,6 +25,7 @@ import { openGitDialog, startSync } from '../git/store';
 import { openSettings } from './settingsUi';
 import { openStats } from '../stats/store';
 import { openTemplateEditor } from './TemplateEditor';
+import { desktop } from '../desktop';
 import { AlignCenter, AlignLeft, AlignRight, Bold, ChevronDown, ChevronRight, Code, Italic, Link, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Redo2, Strikethrough, Subscript, Superscript, TextQuote, Underline, Undo2 } from 'lucide-react';
 
 function Menu({ label, title, children, disabled }: { label: React.ReactNode; title?: string; disabled?: boolean; children: (close: () => void) => React.ReactNode }) {
@@ -157,7 +158,9 @@ function FileMenu() {
     try {
       await c.flush();
       const res = await api.exportDoc({ format, trackChanges });
-      if (res.ok && res.url) window.open(res.url, '_blank', 'noopener');
+      // Desktop app: open the file itself (a .docx in Word, a PDF in its viewer); browser: the download URL.
+      if (res.ok && desktop && res.outputPath) await desktop.openPath(res.outputPath);
+      else if (res.ok && res.url) window.open(res.url, '_blank', 'noopener');
       else c.store.set({ dialog: 'exportLog', exportLog: res.log || 'Export failed.' });
     } catch (e) {
       c.store.set({ dialog: 'exportLog', exportLog: e instanceof Error ? e.message : String(e) });

@@ -218,6 +218,33 @@ Try it: `cd packages/desktop && npm install && npm start` (dev), or
 Done when: you use the desktop app instead of the browser for a week of real
 writing.
 
+**Status (2026-11-29): built, on `spike/electron`; the week of real use is next.**
+
+- *Tray and closing*: closing the window saves, hides it and keeps QWrite in
+  the tray (a one-time balloon says so); tray click or a second launch shows
+  it again; Tray > Quit / File > Quit save, stop the server and exit. A
+  deliberate server stop (exit 0: `/api/quit`, `qwrite stop`) ends the app; a
+  crash restarts the server on the same document (at most 3 times a minute).
+- *Save before hide / quit*: main sends `qwrite:flush`, the page runs
+  `controller.flush()` and answers (8 s limit); the page's `beforeunload`
+  guard is off in the desktop app. Tested: text typed through the debug port
+  and the app quit at once (no autosave possible) was on disk.
+- *Agent first*: `QWrite.exe mcp` passes `QWRITE_DESKTOP_EXE`; the server's
+  `startDetached` then starts `QWrite.exe --background` (tray, no window)
+  instead of a bare server. Tested. It starts on the start screen; reopening
+  the last document there might be friendlier.
+- *Bridge* (`preload.cjs`, typed in `web/src/desktop.ts`): `pick` (native
+  open / save / folder dialogs: the in-app `FileDialog` runs them instead of
+  its chooser), `openPath` (exports open in their default app: a .docx in
+  Word), `quit`, `onFlushRequest`. Browser mode unchanged.
+- *Window*: size, position and maximised state remembered (kept on screen);
+  title = document name (`document.title`, also in browser tabs).
+- *Not tested by me*: the native dialogs and an export opening in Word (they
+  need someone at the window), Tray > Quit by mouse (the same `quitAll` as
+  the tested path).
+- *Noise*: a second launch prints Chromium cache warnings before the
+  single-instance lock hands over; harmless, no console in normal use.
+
 ### 2. Installable (about a week)
 
 - `tools.ts`: find git (bundled) and Quarto (decision 6); pass them to the

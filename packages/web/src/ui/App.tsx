@@ -20,6 +20,8 @@ import { SettingsDialog } from './SettingsDialog';
 import { StatsDialog } from '../stats/StatsDialog';
 import { initGit } from '../git/store';
 import { initMemory } from '../memory/store';
+import { desktop } from '../desktop';
+import { useStore } from '../state/store';
 
 function Desk({ editor }: { editor: ReturnType<typeof useEditor> }) {
   const mode = useAppState((s) => s.mode);
@@ -61,6 +63,12 @@ export function App({ controller, extraTabs }: { controller: DocController; extr
     if (editor) controller.attachEditor(editor);
   }, [editor, controller]);
 
+  // Window / tab title: the document's file name.
+  const docName = useStore(controller.store, (s) => s.payload?.name);
+  useEffect(() => {
+    document.title = docName ? `${docName} — QWrite` : 'QWrite';
+  }, [docName]);
+
   useEffect(() => initGit(controller), [controller]);
   useEffect(() => initMemory(controller), [controller]);
 
@@ -80,7 +88,11 @@ export function App({ controller, extraTabs }: { controller: DocController; extr
         void controller.flush().catch(() => {});
       }
     };
+    // Desktop app: it asks for a save before hiding the window or quitting, and waits for it; a
+    // prevented unload there would only block quitting (Electron shows no prompt).
+    desktop?.onFlushRequest(() => controller.flush().catch(() => {}));
     const onUnload = (e: BeforeUnloadEvent) => {
+      if (desktop) return;
       const s = controller.store.get().saveState;
       if (s === 'unsaved' || s === 'saving' || s === 'error') {
         void controller.flush().catch(() => {});

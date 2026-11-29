@@ -4,6 +4,7 @@ import { api } from '../api';
 import { useAppState, useController } from '../ui/context';
 import { fileUrl } from '../editor/schema';
 import { closeFileDialog, fileUi, openFileDialog, openPath, relativeTo, useFileUi, type FileDialogMode } from './store';
+import { desktop } from '../desktop';
 
 const TITLES: Record<FileDialogMode, string> = { open: 'Open document', new: 'New document', saveas: 'Save a copy as', folder: 'Choose a folder', image: 'Choose an image', save: 'Save' };
 
@@ -11,12 +12,59 @@ const sepOf = (p: string) => (p.includes('\\') || /^[A-Za-z]:/.test(p) ? '\\' : 
 const dirname = (p: string) => p.replace(/[\\/][^\\/]*$/, '') || p;
 const join = (dir: string, name: string) => (dir.endsWith('/') || dir.endsWith('\\') ? dir + name : dir + sepOf(dir) + name);
 
-/** The in-app file chooser (a browser page has no native file paths). */
+/** The in-app file chooser (a browser page has no native file paths); in the desktop app, the native dialogs. */
 export function FileDialog() {
   const mode = useFileUi((s) => s.dialog);
   const startDir = useFileUi((s) => s.startDir);
   if (!mode) return null;
+  if (desktop) return <NativeChooser key={`${mode}:${startDir ?? ''}`} mode={mode} />;
   return <Chooser key={`${mode}:${startDir ?? ''}`} mode={mode} />;
+}
+
+const DOCS = [{ name: 'Quarto and Markdown', extensions: ['qmd', 'md'] }];
+const IMAGES = [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'pdf'] }];
+
+/** Runs the native dialog for `mode` once, then does what the in-app chooser's submit does. */
+function NativeChooser({ mode }: { mode: FileDialogMode }) {
+  const c = useController();
+  const current = useAppState((s) => s.payload);
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      const ui = fileUi.get();
+      const docDir = current?.path ? dirname(current.path) : '';
+      const startIn = ui.startDir ?? docDir;
+      const suggested =
+        mode === 'new' ? 'untitled.qmd' : mode === 'saveas' ? (current?.name ?? 'document.qmd').replace(/(\.[^.]+)$/, ' copy$1') : mode === 'save' ? (ui.defaultName ?? '') : '';
+      const kind = mode === 'folder' ? 'folder' : mode === 'open' || mode === 'image' ? 'open' : 'save';
+      const filters = mode === 'image' ? IMAGES : mode === 'save' && ui.filter === 'html' ? [{ name: 'HTML', extensions: ['html'] }] : mode === 'folder' ? undefined : DOCS;
+      try {
+        const target = await desktop!.pick({ kind, title: (mode === 'save' && ui.title) || TITLES[mode], defaultPath: startIn && suggested ? join(startIn, suggested) : startIn || suggested || undefined, filters });
+        if (!alive) return;
+        closeFileDialog();
+        if (!target) return;
+        // The native save dialog has already asked before replacing a file.
+        if (mode === 'folder') ui.onFolder?.(target);
+        else if (mode === 'image') ui.onFile?.(docDir ? relativeTo(docDir, target) : target.replace(/\\/g, '/'));
+        else if (mode === 'save') await ui.onSave?.(target, true);
+        else if (mode === 'open') await openPath(c, target);
+        else if (mode === 'new') {
+          await c.flush().catch(() => {});
+          await api.fsNew(/\.(qmd|md)$/i.test(target) ? target : `${target}.qmd`);
+        } else {
+          await c.flush().catch(() => {});
+          await api.fsSaveAs(target, true);
+        }
+      } catch (e) {
+        closeFileDialog();
+        c.toast(msg(e));
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return null;
 }
 
 function Chooser({ mode }: { mode: FileDialogMode }) {

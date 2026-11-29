@@ -2,6 +2,7 @@
 import { api } from '../api';
 import type { DocController } from '../editor/controller';
 import { Store, useStore } from '../state/store';
+import { desktop } from '../desktop';
 
 export type FileDialogMode = 'open' | 'new' | 'saveas' | 'folder' | 'image' | 'save';
 
@@ -57,6 +58,8 @@ export async function closeDocument(c: DocController): Promise<void> {
 /** Stops the local QWrite app (it may be running without a console: started from the shortcut or by an MCP client). */
 export async function quitApp(c: DocController): Promise<void> {
   await c.flush().catch(() => {});
+  // Desktop app: quit everything (window, tray, server) through the app, not just the server.
+  if (desktop) return desktop.quit();
   try {
     await api.quit();
     c.toast('QWrite has stopped. You can close this tab.');

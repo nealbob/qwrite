@@ -101,9 +101,20 @@ export async function stopApp(port: number, timeoutMs = 10000): Promise<boolean>
  * answers. Resolves with its health, or throws when it does not come up.
  */
 export async function startDetached(port: number, file: string | null, timeoutMs = 20000): Promise<Health> {
-  const cli = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './cli.ts' : './cli.js', import.meta.url));
-  const args = [...process.execArgv, cli, ...(file ? [file] : []), '--port', String(port), '--no-open', '--new'];
-  const child = spawn(process.execPath, args, { detached: true, stdio: 'ignore', windowsHide: true });
+  // Inside the desktop app (`QWrite.exe mcp` sets QWRITE_DESKTOP_EXE), start the app itself in the
+  // tray, without a window, rather than a bare server: one kind of running QWrite.
+  const desktopExe = process.env.QWRITE_DESKTOP_EXE;
+  let child;
+  if (desktopExe) {
+    const env: NodeJS.ProcessEnv = { ...process.env, QWRITE_PORT: String(port) };
+    delete env.ELECTRON_RUN_AS_NODE;
+    delete env.QWRITE_DESKTOP_EXE;
+    child = spawn(desktopExe, ['--background', ...(file ? [file] : [])], { detached: true, stdio: 'ignore', windowsHide: true, env });
+  } else {
+    const cli = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './cli.ts' : './cli.js', import.meta.url));
+    const args = [...process.execArgv, cli, ...(file ? [file] : []), '--port', String(port), '--no-open', '--new'];
+    child = spawn(process.execPath, args, { detached: true, stdio: 'ignore', windowsHide: true });
+  }
   let failed: string | null = null;
   child.once('error', (e) => (failed = e.message));
   child.once('exit', (code) => (failed = `the QWrite app exited at once (code ${code})`));
