@@ -61,11 +61,9 @@ Recommendations first; the ones marked **(you)** need your call.
 2. **One document at a time in v1** (as the server is now). Several windows /
    documents is a later phase (below) because it changes the server and every
    MCP tool.
-3. **Closing the window (you).** Recommended: the window closes, the app stays
-   in the tray so agents can keep working, and the first time it says so. Tray >
-   Quit stops everything. Alternative: quit on close unless a `qwrite mcp`
-   forwarder is connected (those are live processes, so the server can count
-   them; HTTP MCP clients cannot be counted).
+3. **Closing the window: decided (2026-11-29), stay in the tray.** The window
+   closes, the app stays in the tray so agents can keep working, and the first
+   time it says so. Tray > Quit stops everything.
 4. **When an agent starts first.** `QWrite.exe mcp` starts the app *in the tray,
    without a window* if it is not running (as `startDetached` does today), and
    `open_document` / the tray opens a window when needed.
@@ -80,17 +78,17 @@ Recommendations first; the ones marked **(you)** need your call.
    R users have Quarto only that way). Not found: a first-run screen with the
    download link and a "Locate…" button. Quarto includes Pandoc, which covers
    `pandoc.ts`.
-7. **Platforms (you).** Recommended: Windows first (your machine, and the
-   biggest group of academics who are not on Overleaf), macOS in the release
-   phase. Linux: an AppImage later if anyone asks.
+7. **Platforms: decided (2026-11-29), Windows first** (x64 and arm64), macOS
+   in the release phase. Linux: an AppImage later if anyone asks.
 8. **Packaging: electron-builder** (NSIS installer on Windows, dmg on macOS,
    `electron-updater` with GitHub Releases). Simpler than Electron Forge for
    auto-update.
 9. **Menus: keep the in-app menus.** Add only a minimal native menu: on macOS
    the app and Edit menus are required for Cmd+C/V/Z to work at all. Native
    File menu later if it feels missing.
-10. **Distribution (you).** GitHub Releases needs the repository (or a releases
-    repository) to be public. Decide before the release phase.
+10. **Distribution: open.** GitHub Releases needs the repository (or a releases
+    repository) to be public. Not needed until the release phase; test builds
+    can be shared as files meanwhile.
 
 ## Changes outside `packages/desktop`
 
@@ -183,10 +181,11 @@ with a scratch `QWRITE_HOME` so the real app on 4777 was untouched.
   about 3 minutes** with only 605 files: probably extracting the 150 MB
   archive plus Defender. To look at in phase 2 (compression level, or
   shipping git as one archive unpacked on first run).
-- *Real Claude Code*: not done. A one-off `claude -p --mcp-config …
-  --strict-mcp-config` run (no change to the Claude config) is ready, but the
-  `claude` CLI on this machine is not signed in. The protocol path is proven
-  by the stdio test client.
+- *Real Claude Code*: works. A one-off `claude -p --mcp-config …
+  --strict-mcp-config` run (no change to the Claude config) with
+  `"command": "…/QWrite.exe", "args": ["mcp"]` read the document and made
+  the edit through the packaged app; QWrite credited it to "Claude Code"
+  automatically (from the client's name). Phase 0 is complete.
 - *Still not tried*: Claude Desktop registration, a clean machine, the
   `.qmd` file association (registering it may make QWrite the default opener:
   check what electron-builder writes before shipping it).
