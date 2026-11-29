@@ -363,7 +363,8 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
     <div className="qw-toolbar">
       <div className="qw-titlebar">
         <div className="qw-title-left">
-          <img className="qw-app-mark" src="./favicon.png" alt="" aria-hidden />
+          {/* The desktop window's own title bar already shows the icon. */}
+          {!desktop && <img className="qw-app-mark" src="./favicon.png" alt="" aria-hidden />}
           <div className="qw-tb-menus">
             <FileMenu />
             <ViewMenu />

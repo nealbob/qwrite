@@ -36,7 +36,8 @@
       }
     ],
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "icon": "../../assets/qwrite.ico"
     },
     "nsis": {
       "oneClick": false,
