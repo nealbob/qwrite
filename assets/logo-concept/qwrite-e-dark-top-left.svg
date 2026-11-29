@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs><clipPath id="r"><rect x="8" y="8" width="240" height="240" rx="44"/></clipPath></defs>
+  <g clip-path="url(#r)">
+    <rect x="0" y="0" width="128" height="128" fill="#132f63"/>
+    <rect x="128" y="0" width="128" height="128" fill="#224c95"/>
+    <rect x="0" y="128" width="128" height="128" fill="#3163b4"/>
+    <rect x="128" y="128" width="128" height="128" fill="#5791e2"/>
+  </g>
+  <text x="128" y="122" dy="0.35em" text-anchor="middle" font-family="'Palatino Linotype', Palatino, 'Book Antiqua', serif" font-weight="bold" font-size="176" fill="#ffffff">Q</text>
+</svg>
