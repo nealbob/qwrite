@@ -854,7 +854,9 @@ override on the start version's sha (`POST /api/attribute`), which never makes a
 Agents avoid the problem with the MCP tool `create_document {path, text, rationale}`: it creates an
 empty file, opens it (the history starts empty) and records `text` as a version by the AI author,
 a tracked change for the human to review (the skill tells agents never to write new documents with
-their own file tools).
+their own file tools). With `template` the folder is prepared as File > New from template does
+(`prepareFromTemplate`: template installed, pictures copied) and `text` may be left out: the
+starter document is then the AI's first version.
 
 The server adds review outcomes per author (`.qwrite/review-log.jsonl`), comment entries (open and
 resolved), words per section by author and the authorship map (runs of authors per top-level
@@ -1102,6 +1104,52 @@ File > New from template… show the templates with a starter as cards
 (paper shape, cover colours, heading colour and font), then the file dialog
 in `new` mode with the template.
 
+**My templates and Save as template** (phase 1c). Templates are found in the
+document's project `_extensions/`, then **My templates**
+(`~/.qwrite/templates/<name>/`, `$QWRITE_HOME` replacing the home folder;
+`libraryDir`), then the bundled ones (`sourceTemplateDir`); `TemplateInfo.source`
+is `project`, `library` or `bundled`. *Use template* and *New from template*
+install from My templates as from the bundled folder. File > Save as
+template… (`web/src/files/SaveAsTemplate.tsx`, `POST /api/template/save-as`,
+`server/src/saveTemplate.ts`) makes a template there from the open document, a
+snapshot (no document changes):
+
+- spec: the spec of the qwrite template the document uses (or the Template
+  tab's unsaved changes to it, sent as `spec`), with the document's own
+  settings folded in (`settingsFromMeta`: `papersize`, `margin`, `mainfont`,
+  `monofont`, `fontsize`, `linestretch`, `number-sections`, at the top level
+  or under the template's formats) and its cover block's attributes (into
+  `cover:`); `name`, `title`, `description` set; the source's comments kept,
+  except beside values that changed; refused when it would have errors;
+- `template.qmd`: the text without comments, `format:` renamed to the new
+  template's formats (`formatWithTemplate`) and the folded-in keys removed,
+  the cover fence without its attributes (`stripCoverAttrs`); with
+  `keepText: false` only headings (each with "Write this section here."),
+  cover, imprint, contents, references and page breaks (`headingsOnly`);
+- `assets/`: the pictures, bibliographies and CSL file it refers to
+  (`referencedFiles`), with the links rewritten.
+
+A name used by a bundled template is refused; one already in My templates
+needs `replace` (the dialog asks).
+
+**Cover overrides**: attributes on the cover block override the template's
+`cover:` for one document: `image`, `background` (or `none`), `color`,
+`align`, `top`, `title-size`, `subtitle-size`, `note-size` (core
+`COVER_ATTRS`, `coverWithAttrs`; a `title` attribute would be an HTML
+tooltip, hence `-size`). Typst: the filter passes them to `qw-cover` /
+`qw-cover-title` etc., whose parameters default to the template's values.
+HTML: CSS variables (`--qw-cover-bg` …) in the div's style and a
+`qw-cover-bleed` / `qw-cover-fullwidth` class, the template's values being
+the variables' fallbacks. Word: qwrite's export reads the fence
+(`coverDivAttrs`) and rewrites the cover styles in the exported file from
+the effective cover (`docxCoverStyles(spec, { cover, exported })`, whole
+styles replaced: `coverStylesXml`); a plain `quarto render` to Word ignores
+them. The page view: `CoverView` (`editor/nodeviews/CoverView.tsx`) sets
+`--cv-*` variables and `data-image` from the attributes, and its *Cover
+settings* panel edits them. A picture across the text width is at most 9 cm
+high in every format, so a tall one leaves room for the title. The Template
+tab has a *Cover page* section for the template's own `cover:`.
+
 **Right-aligned text**: `[text]{.right}` puts text at the right margin, for a
 CV's dates (`### Senior Economist [2015 – present]{.right}`) or a letter's
 date line (`server/src/rightAlign.ts`). Markdown has no tab stops, so a Lua
@@ -1193,8 +1241,8 @@ templates/<name>`) or has errors or warnings.
 
 Limitations: one header/footer for all pages (no odd/even variants; the first
 page differs only in a template with a cover, which has none there); page
-numbering runs through the cover (it is page 1); the Template editor has no
-fields for `cover:` yet (edit the YAML); caption label styling is Typst only; heading weight in the preview
+numbering runs through the cover (it is page 1); cover overrides reach Word
+only through qwrite's export; caption label styling is Typst only; heading weight in the preview
 is that of level 1 (italics from the first italic level); Typst font names
 must be installed (Typst falls back with a warning); `article.with` assumes
 Quarto's default Typst template (a custom `typst-template.typ` without

@@ -37,6 +37,13 @@ app; you edit through the MCP tools or by editing the file directly.
   `create_document` starts the history empty and records your draft under
   your name, as a tracked change for the human to review. To start from an
   existing file, use `open_document` and `propose_edit` instead.
+  For a report, policy brief, preprint, working paper, CV or letter, pass
+  `template` (`report`, `brief`, `preprint`, `working-paper`, `cv`,
+  `cv-modern`, `letter`, `letter-modern`, or one the human saved to My
+  templates): QWrite installs the template and copies its pictures. Without
+  `text` you get the template's starter document to fill in; with `text`,
+  keep its `format:` on the template's formats (`<name>-docx`, `<name>-typst`,
+  `<name>-html`) and keep its `::: {.cover}` block if it has one.
 - **Do not execute or alter code chunks** (```` ```{r} ````, ```` ```{python} ````,
   `#|` options) unless asked. Never run the document's code.
 

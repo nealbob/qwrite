@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import YAML from 'yaml';
 import { normalizeTemplateSpec } from '@qwrite/core';
-import { applyDocxCover, COVER_FILTER, coverCss, coverDocumentXml, coverStylesXml, docxCoverStyles, solidPng, typstCoverDefs, usesCover } from '../src/cover.js';
+import { applyDocxCover, COVER_FILTER, coverCss, coverDivAttrs, coverDocumentXml, coverStylesXml, docxCoverStyles, solidPng, typstCoverDefs, usesCover } from '../src/cover.js';
 import { BUNDLED_DIR, extensionYml, listTemplates, newDocumentFromTemplate, patchDocumentXml, patchStylesXml, STARTER_FILE, typstPagePartial } from '../src/template.js';
 import { readZip, writeZip, zipEntry } from '../src/tableNote.js';
 import { rmDir } from './helpers.js';
@@ -37,14 +37,17 @@ describe('cover generators', () => {
 
   it('Typst: a page of its own with the picture as its background, and no title block when there is a cover', () => {
     const t = typstCoverDefs(s);
-    expect(t).toContain('#let qw-cover(img: none, body) = page(header: none, footer: none, fill: rgb("#1F3A5F"), background: if img != none { image(img, width: 100%, height: 100%, fit: "cover") }');
-    // 9 cm from the page's top edge, less the 2.5 cm top margin.
-    expect(t).toContain('#pad(top: 184.25pt)[');
-    expect(t).toContain('#set text(fill: rgb("#FFFFFF"))');
+    // The template's cover as defaults a document's cover block can override.
+    expect(t).toContain('#let qw-cover(img: none, bleed: true, fill: rgb("#1F3A5F"), color: rgb("#FFFFFF"), pos: left, from-top: 255.12pt, body) = page(');
+    expect(t).toContain('background: if bleed and img != none { image(img, width: 100%, height: 100%, fit: "cover") } else { none },');
+    // From the page's top edge, less the 2.5 cm top margin.
+    expect(t).toContain('#pad(top: calc.max(0pt, from-top - 70.87pt))[');
+    expect(t).toContain('#set text(fill: color) if color != none');
+    expect(t).toMatch(/#let qw-cover-title\(size: [\d.]+pt, fill: rgb\("#FFFFFF"\), body\)/);
     expect(t).toContain('#let qw-imprint(body)');
     const fw = typstCoverDefs(spec({ image: 'full-width' }));
-    expect(fw).toContain('background: none');
-    expect(fw).toContain('#if img != none { image(img, width: 100%)');
+    expect(fw).toContain('bleed: false, fill: none, color: none');
+    expect(fw).toContain('#if not bleed and img != none { layout(size => { let im = image(img, width: size.width); if measure(im).height > 9cm { image(img, height: 9cm) }');
     expect(typstPagePartial(s)).toContain('$if(qwrite-cover)$');
   });
 
@@ -68,8 +71,10 @@ describe('cover generators', () => {
   it('HTML: hides the title block and styles the cover', () => {
     const css = coverCss(s);
     expect(css).toContain('body:has(.cover) #title-block-header { display: none; }');
-    expect(css).toContain('background: #1F3A5F;');
-    expect(css).toContain('object-fit: cover');
+    expect(css).toContain('background: var(--qw-cover-bg, #1F3A5F);');
+    // The template's image placement is the default; a cover block's class switches it.
+    expect(css).toContain('.cover:not(.qw-cover-fullwidth) img.qw-cover-image { position: absolute;');
+    expect(css).toContain('.cover.qw-cover-fullwidth img.qw-cover-image { display: inline-block;');
   });
 
   it('every template runs the cover filter after Quarto', () => {
@@ -117,34 +122,53 @@ describe('Word export: the cover pass', () => {
     expect(r.xml.indexOf('<wp:anchor')).toBeLessThan(r.xml.indexOf('CoverTitle'));
   });
 
-  it('does nothing without a cover, or for a cover Word can draw itself', () => {
-    expect(coverDocumentXml(`<w:document xmlns:w="${W}"><w:body><w:p /></w:body></w:document>`, cover, page)).toBeNull();
-    const plain = writeZip([zipEntry('word/document.xml', Buffer.from(docXml))]);
-    expect(applyDocxCover(plain, { ...cover, image: 'full-width', background: null }, page)).toBeNull();
-  });
-
-  it('adds the background picture and colours the cover text', () => {
-    const docx = writeZip([
+  const tspec = normalizeTemplateSpec({ name: 't', page: { paper: 'a4', margins: '2.5cm' }, colors: { heading: '#1F3A5F' }, cover: { image: 'full-bleed', background: '#1F3A5F', color: '#FFFFFF' } }).spec;
+  const files = (extra: Array<[string, string]> = []) =>
+    writeZip([
       zipEntry('[Content_Types].xml', Buffer.from('<Types><Default Extension="xml" ContentType="application/xml" /></Types>')),
       zipEntry('word/document.xml', Buffer.from(docXml)),
       zipEntry('word/_rels/document.xml.rels', Buffer.from('<Relationships></Relationships>')),
-      zipEntry('word/styles.xml', Buffer.from('<w:styles><w:style w:type="paragraph" w:styleId="CoverTitle"><w:name w:val="Cover Title" /><w:rPr><w:b /><w:color w:val="1F3A5F" /><w:sz w:val="68" /></w:rPr></w:style></w:styles>')),
+      ...extra.map(([n, t]) => zipEntry(n, Buffer.from(t))),
     ]);
-    const out = Object.fromEntries(readZip(applyDocxCover(docx, cover, page)!).map((e) => [e.name, e.data()]));
+
+  it('does nothing to a file without a cover', () => {
+    expect(coverDocumentXml(`<w:document xmlns:w="${W}"><w:body><w:p /></w:body></w:document>`, cover, page)).toBeNull();
+    const none = writeZip([zipEntry('word/document.xml', Buffer.from(`<w:document xmlns:w="${W}"><w:body><w:p /></w:body></w:document>`))]);
+    expect(applyDocxCover(none, tspec, cover)).toBeNull();
+  });
+
+  it('adds the background picture and gives the cover styles the cover colour', () => {
+    const docx = files([['word/styles.xml', '<w:styles><w:style w:type="paragraph" w:styleId="CoverTitle"><w:name w:val="Cover Title" /><w:rPr><w:b /><w:color w:val="1F3A5F" /><w:sz w:val="68" /></w:rPr></w:style></w:styles>']]);
+    const out = Object.fromEntries(readZip(applyDocxCover(docx, tspec, cover)!).map((e) => [e.name, e.data()]));
     expect(out['word/media/qwcover-background.png'].subarray(1, 4).toString()).toBe('PNG');
     expect(out['word/_rels/document.xml.rels'].toString()).toContain('Target="media/qwcover-background.png"');
     expect(out['[Content_Types].xml'].toString()).toContain('<Default Extension="png" ContentType="image/png" />');
-    expect(out['word/styles.xml'].toString()).toContain('<w:b /><w:color w:val="FFFFFF" /><w:sz w:val="68" />');
+    const styles = out['word/styles.xml'].toString();
+    expect(styles.match(/w:styleId="CoverTitle"/g)).toHaveLength(1);
+    expect(styles).toMatch(/w:styleId="CoverTitle"[\s\S]*?<w:color w:val="FFFFFF" \/><w:sz w:val="68" \/>/);
+    expect(styles).toContain('w:styleId="CoverText"');
   });
 
-  it('recolours only the cover styles', () => {
-    const st = '<w:style w:styleId="CoverNote"><w:rPr><w:sz w:val="22" /></w:rPr></w:style><w:style w:styleId="BodyText"><w:rPr><w:sz w:val="22" /></w:rPr></w:style>';
-    expect(coverStylesXml(st, '#FFFFFF')).toBe('<w:style w:styleId="CoverNote"><w:rPr><w:color w:val="FFFFFF" /><w:sz w:val="22" /></w:rPr></w:style><w:style w:styleId="BodyText"><w:rPr><w:sz w:val="22" /></w:rPr></w:style>');
-    // As Pandoc writes them: an empty rPr is `<w:rPr />`, and the next style must keep its own colours.
-    const pandoc = '<w:style w:customStyle="1" w:styleId="CoverText" w:type="paragraph"><w:name w:val="Cover Text" /><w:rPr /></w:style><w:style w:customStyle="1" w:styleId="Imprint" w:type="paragraph"><w:rPr><w:sz w:val="17" /></w:rPr></w:style>';
-    expect(coverStylesXml(pandoc, '#FFFFFF')).toBe(
-      '<w:style w:customStyle="1" w:styleId="CoverText" w:type="paragraph"><w:name w:val="Cover Text" /><w:rPr><w:color w:val="FFFFFF" /></w:rPr></w:style><w:style w:customStyle="1" w:styleId="Imprint" w:type="paragraph"><w:rPr><w:sz w:val="17" /></w:rPr></w:style>',
+  it("applies a document's cover overrides: sizes, alignment and a full-width picture kept in the text", () => {
+    const own = { ...cover, image: 'full-width' as const, background: null, color: '#7A1F1F', align: 'center' as const, sizes: { title: 40, subtitle: 17, note: 11 } };
+    const out = Object.fromEntries(readZip(applyDocxCover(files([['word/styles.xml', '<w:styles></w:styles>']]), tspec, own)!).map((e) => [e.name, e.data().toString()]));
+    expect(out['word/document.xml']).toContain('<wp:inline>');
+    expect(out['word/document.xml']).not.toContain('<wp:anchor');
+    expect(out['word/styles.xml']).toMatch(/w:styleId="CoverTitle"[\s\S]*?<w:jc w:val="center" \/>[\s\S]*?<w:color w:val="7A1F1F" \/><w:sz w:val="80" \/>/);
+  });
+
+  it('replaces each cover style whole, as Pandoc writes them', () => {
+    const pandoc = '<w:styles><w:style w:customStyle="1" w:styleId="CoverText" w:type="paragraph"><w:name w:val="Cover Text" /><w:rPr /></w:style><w:style w:customStyle="1" w:styleId="Imprint" w:type="paragraph"><w:rPr><w:sz w:val="17" /></w:rPr></w:style></w:styles>';
+    const out = coverStylesXml(pandoc, { CoverText: '<w:style w:styleId="CoverText">NEW</w:style>', CoverNote: '<w:style w:styleId="CoverNote">ADDED</w:style>' });
+    expect(out).toBe(
+      '<w:styles><w:style w:styleId="CoverText">NEW</w:style><w:style w:customStyle="1" w:styleId="Imprint" w:type="paragraph"><w:rPr><w:sz w:val="17" /></w:rPr></w:style><w:style w:styleId="CoverNote">ADDED</w:style></w:styles>',
     );
+  });
+
+  it("reads the cover block's attributes from the markdown", () => {
+    expect(coverDivAttrs('# x\n\n::: {.cover background="#7A1F1F" image=full-width top=\'8cm\'}\nT\n:::\n')).toEqual({ background: '#7A1F1F', image: 'full-width', top: '8cm' });
+    expect(coverDivAttrs('::: {.cover}\nT\n:::\n')).toEqual({});
+    expect(coverDivAttrs('::: {.cover-title}\nT\n:::\n')).toBeNull();
   });
 
   it('makes a valid one-colour PNG', () => {
@@ -155,7 +179,14 @@ describe('Word export: the cover pass', () => {
 
 describe('starter documents', () => {
   const tmp = fsSync.mkdtempSync(path.join(os.tmpdir(), 'qw-starter-'));
-  afterAll(() => rmDir(tmp));
+  // Not this computer's own My templates.
+  const home = process.env.QWRITE_HOME;
+  process.env.QWRITE_HOME = tmp;
+  afterAll(() => {
+    if (home === undefined) delete process.env.QWRITE_HOME;
+    else process.env.QWRITE_HOME = home;
+    rmDir(tmp);
+  });
 
   it('the bundled templates with a starter are listed as such', async () => {
     const list = await listTemplates(tmp);

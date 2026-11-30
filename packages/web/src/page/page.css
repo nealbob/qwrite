@@ -185,18 +185,41 @@
 .qw-pv.qw-cover-on .qw-cover .cover-note { font-size: var(--cv-note); }
 .qw-pv.qw-cover-on .qw-cover p:has(> .cover-title) { line-height: 1.15; margin-bottom: 0.35em; }
 .qw-pv.qw-cover-on .qw-cover .qw-shortcode.qw-field { background: none; border: 0; padding: 0; color: inherit; font: inherit; }
-.qw-pv.qw-cover-on .qw-cover-body img:not(.ProseMirror-separator) { display: block; max-width: 100%; margin: 0 0 1.5em; }
-/* Full-bleed: the picture is placed against the whole sheet; the text paragraphs stack above it. */
-.qw-pv.qw-cover-bleed .qw-cover-body :has(img:not(.ProseMirror-separator)) { position: static !important; }
-.qw-pv.qw-cover-bleed .qw-cover-body p:not(:has(img:not(.ProseMirror-separator))) { position: relative; z-index: 1; }
+/* Across the text width: no more than 9 cm high (as exported), aligned with the text. */
+.qw-pv.qw-cover-on .qw-cover-body img:not(.ProseMirror-separator) { display: inline-block; max-width: 100%; max-height: 9cm; width: auto; margin: 0 0 1.5em; }
+/* Full-bleed (the template's setting, or the cover block's `image="full-bleed"`): the picture is placed against
+   the whole sheet; the text paragraphs stack above it. */
+.qw-pv.qw-cover-bleed .qw-cover:not([data-image="full-width"]) .qw-cover-body :has(img:not(.ProseMirror-separator)),
+.qw-pv.qw-cover-on .qw-cover[data-image="full-bleed"] .qw-cover-body :has(img:not(.ProseMirror-separator)) { position: static !important; }
+.qw-pv.qw-cover-bleed .qw-cover:not([data-image="full-width"]) .qw-cover-body p:not(:has(img:not(.ProseMirror-separator))),
+.qw-pv.qw-cover-on .qw-cover[data-image="full-bleed"] .qw-cover-body p:not(:has(img:not(.ProseMirror-separator))) { position: relative; z-index: 1; }
 /* The page break after the cover: its bottom margin shows the cover, with no page number (as exported). */
 .qw-pv.qw-cover-on .react-renderer:has(> .qw-cover) + .qw-pgbreak .qw-pgb-end { background: transparent; }
 .qw-pv.qw-cover-on .react-renderer:has(> .qw-cover) + .qw-pgbreak .qw-pgb-num { visibility: hidden; }
-.qw-pv.qw-cover-bleed .qw-cover-body img:not(.ProseMirror-separator) {
+.qw-pv.qw-cover-bleed .qw-cover:not([data-image="full-width"]) .qw-cover-body img:not(.ProseMirror-separator),
+.qw-pv.qw-cover-on .qw-cover[data-image="full-bleed"] .qw-cover-body img:not(.ProseMirror-separator) {
   position: absolute; z-index: 0; margin: 0;
   top: calc(var(--pv-mt) * -1); left: calc(var(--pv-ml) * -1);
-  width: var(--pv-w); height: var(--pv-h); max-width: none; object-fit: cover;
+  width: var(--pv-w); height: var(--pv-h); max-width: none; max-height: none; object-fit: cover;
 }
+/* "Cover settings": a button on the cover (on hover) and its panel. */
+.qw-cover-btn { display: none; }
+.qw-pv.qw-cover-on .qw-cover-btn {
+  display: block; position: absolute; z-index: 3; top: calc(var(--pv-mt) * -1 + 8px); right: calc(var(--pv-mr) * -1 + 8px);
+  font: 12px var(--qw-sans); padding: 3px 9px; border: 1px solid rgba(0, 0, 0, 0.2); border-radius: 4px; background: rgba(255, 255, 255, 0.92); color: #333; cursor: pointer;
+  opacity: 0; transition: opacity 0.15s;
+}
+.qw-pv.qw-cover-on .qw-cover:hover .qw-cover-btn, .qw-pv.qw-cover-on .qw-cover-btn:focus-visible { opacity: 1; }
+.qw-cover-settings {
+  position: absolute; z-index: 4; top: calc(var(--pv-mt) * -1 + 40px); right: calc(var(--pv-mr) * -1 + 8px); width: 300px;
+  display: flex; flex-direction: column; gap: 8px; padding: 12px; text-align: left; text-indent: 0;
+  font: 13px var(--qw-sans); color: var(--qw-text, #222); background: #fff; border: 1px solid var(--qw-line); border-radius: 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+}
+.qw-cover-settings label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.qw-cover-settings label > select, .qw-cover-settings label > .qw-cover-field { max-width: 170px; }
+.qw-cover-settings-head { display: flex; flex-direction: column; gap: 2px; }
+.qw-cover-field { display: inline-flex; align-items: center; gap: 6px; }
+
 /* With a cover, the cover shows the title: the default title block is not printed (as in the exports). */
 .qw-page.qw-cover-on:has(.qw-cover) .qw-titleblock,
 .qw-page.qw-cover-on:has(.qw-cover) .qw-title-add { display: none; }

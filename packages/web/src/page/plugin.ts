@@ -379,7 +379,10 @@ export function pagePlugin(c: DocController): Plugin<PState> {
         // The margin above a list item is cancelled by the break's own box (negative margin), so nothing is subtracted.
         const fillOf = (b: PageBreak) => Math.max(0, b.fill - (b.line !== undefined || liAt.has(b.index) ? 0 : (mbs[b.index - 1] ?? 0)));
         const sig = pmBreaks.map((b) => `${offsetOf(b)}:${b.page}:${Math.round(fillOf(b))}${liAt.has(b.index) ? 'i' + Math.round(liAt.get(b.index)!.off) : ''}`).join('|');
-        if (sig !== (pageKey.getState(view.state)?.sig ?? '')) {
+        // Also when a break was lost in mapping (a node replaced whole, such as a div whose attributes
+        // changed, takes the break at its end with it) though the computed breaks are the same.
+        const kept = pageKey.getState(view.state)?.breaks.find().length ?? 0;
+        if (sig !== (pageKey.getState(view.state)?.sig ?? '') || kept !== pmBreaks.length) {
           const decos = pmBreaks.map((b) => {
             const fill = fillOf(b);
             const li = liAt.get(b.index);

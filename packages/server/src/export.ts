@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
+  coverWithAttrs,
+  defaultCover,
   parseComments,
   splitBlocks,
   stripComments,
@@ -16,7 +18,7 @@ import { isTypstFormat, TYPST_LABEL_FILTER, usesTables, usesUnnumberedIds } from
 import { unwrapDocxFloatTables } from './docxFloats.js';
 import { TABLE_HEADER_FILTER, wantsTableHeaderFilter } from './tableHeader.js';
 import { formatKeys, OUTPUTS, refreshUsedTemplates, templateProvidesFilters, templateSpecFor } from './template.js';
-import { applyDocxCover, usesCover } from './cover.js';
+import { applyDocxCover, coverDivAttrs, usesCover } from './cover.js';
 import { RIGHT_ALIGN_FILTER, usesAlignment } from './rightAlign.js';
 import { CodeService, hasRunnableCode, pinKernel, quartoEnv } from './code.js';
 import type { CodeInfo } from '@qwrite/core';
@@ -335,8 +337,13 @@ ${source}`;
       // The cover's full-bleed picture, background and text colour: what a reference document cannot give.
       try {
         const spec = await templateSpecFor(this.doc.dir, formatKey);
-        const next = spec?.cover ? applyDocxCover(await fs.readFile(outPath), spec.cover, spec.page) : null;
-        if (next) await fs.writeFile(outPath, next);
+        if (spec) {
+          // The template's cover, with this document's cover block overrides.
+          const eff = coverWithAttrs(spec.cover ?? defaultCover(spec), coverDivAttrs(source) ?? {}, (spec.page.heightMm / 25.4) * 72);
+          if (eff.errors.length) notes.push(`QWrite: cover settings ignored: ${eff.errors.join('; ')}.`);
+          const next = applyDocxCover(await fs.readFile(outPath), spec, eff.cover);
+          if (next) await fs.writeFile(outPath, next);
+        }
       } catch (e) {
         notes.push(`QWrite: could not draw the cover picture and background in the Word file (${(e as Error).message}); the cover is as Quarto wrote it.`);
       }

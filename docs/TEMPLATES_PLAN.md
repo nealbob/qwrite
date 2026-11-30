@@ -7,11 +7,17 @@ Status: first cut built (2026-11-30), see "Progress". Date: 2026-11-30.
 First cut, 2026-11-30 (details in docs/ARCHITECTURE.md, "Templates"):
 
 - **Phase 1, done:** `template.qmd` + `assets/` per template, `POST /api/fs/new
-  { template }`, File > New from template. MCP `create_document` does not take
-  a template yet.
+  { template }`, File > New from template, MCP `create_document { template }`
+  (added with phase 1c).
+- **Phase 1c, done (2026-12-01):** My templates (`~/.qwrite/templates`), File >
+  Save as template… (spec folded from the template, the Template tab's
+  unsaved changes, front-matter settings and cover attributes; starter with
+  text or headings only; assets copied), cover block attributes as
+  per-document overrides in every format and the page view (Cover settings
+  panel), cover fields in the Template tab.
 - **Phase 1b, partly:** template cards on the start screen and in a dialog,
-  drawn from the spec. Not yet: the Open tab, document thumbnails, My
-  templates.
+  drawn from the spec, My templates among them. Not yet: the Open tab and
+  document thumbnails.
 - **Phase 3, done:** `cover:` in the spec, `.cover` / `.imprint` /
   `.toc-here` in Typst, Word, HTML and the page view. The Template editor has
   no cover fields yet.
@@ -22,8 +28,7 @@ First cut, 2026-11-30 (details in docs/ARCHITECTURE.md, "Templates"):
   `cv-modern`, `letter`, `letter-modern`, `report`, `brief`, `preprint`,
   `working-paper`, each with a starter document; generated cover art
   (`scripts/make-cover-art.mjs`).
-- Phases 1c, 2, 5, 6 and 7: not started. Next: phase 1c (making templates
-  from documents), then the proof pane.
+- Phases 2, 5, 6 and 7: not started. Next: the proof pane (phase 5).
 
 ## Goal
 

@@ -105,7 +105,34 @@ local function styled(style, inlines)
   return pandoc.Div({ pandoc.Para(inlines) }, pandoc.Attr('', {}, { ['custom-style'] = style }))
 end
 
+-- The cover block's own settings, overriding the template's for this document (bad values are ignored):
+-- ::: {.cover background="#7A1F1F" image="full-width" color="#FFFFFF" align="center" top="8cm" title-size="40"}
+local function hexcolor(v)
+  v = (v or ''):gsub('^#', '')
+  if v:match('^%x%x%x%x%x%x$') then return '#' .. v:upper() end
+  if v:match('^%x%x%x$') then return '#' .. (v:gsub('.', '%0%0')):upper() end
+  return nil
+end
+
+local function overrides(d)
+  local a = d.attributes
+  local o = {}
+  if a.image == 'full-bleed' or a.image == 'full-width' then o.image = a.image end
+  if a.background == 'none' then o.background = 'none' elseif hexcolor(a.background) then o.background = hexcolor(a.background) end
+  if hexcolor(a.color) then o.color = hexcolor(a.color) end
+  if a.align == 'left' or a.align == 'center' or a.align == 'right' then o.align = a.align end
+  local num, unit = (a.top or ''):match('^%s*(%d*%.?%d+)%s*(%a%a)%s*$')
+  if num and (unit == 'cm' or unit == 'mm' or unit == 'in' or unit == 'pt') then o.top = num .. unit end
+  for _, k in ipairs({ 'title', 'subtitle', 'note' }) do
+    local v = a[k .. '-size']
+    local n = v and tonumber((v:gsub('%s*pt%s*$', '')))
+    if n and n >= 4 and n <= 144 then o[k] = n end
+  end
+  return o
+end
+
 local function cover_typst(d)
+  local o = overrides(d)
   local img
   local out = pandoc.List()
   for _, b in ipairs(d.content) do
@@ -115,7 +142,12 @@ local function cover_typst(d)
     else
       local cls, span = only_span(b)
       if cls then
-        local inl = pandoc.List({ pandoc.RawInline('typst', '#qw-' .. cls .. '[') })
+        local key = cls:gsub('^cover%-', '')
+        local args = {}
+        if o[key] then args[#args + 1] = 'size: ' .. o[key] .. 'pt' end
+        if key == 'title' and o.color then args[#args + 1] = 'fill: rgb("' .. o.color .. '")' end
+        local call = '#qw-' .. cls .. (#args > 0 and ('(' .. table.concat(args, ', ') .. ')') or '') .. '['
+        local inl = pandoc.List({ pandoc.RawInline('typst', call) })
         inl:extend(span.content)
         inl:insert(pandoc.RawInline('typst', ']'))
         out:insert(pandoc.Para(inl))
@@ -124,7 +156,13 @@ local function cover_typst(d)
       end
     end
   end
-  local res = pandoc.List({ pandoc.RawBlock('typst', '#qw-cover(img: ' .. (img and tstr(img) or 'none') .. ')[') })
+  local args = { 'img: ' .. (img and tstr(img) or 'none') }
+  if o.image then args[#args + 1] = 'bleed: ' .. tostring(o.image == 'full-bleed') end
+  if o.background then args[#args + 1] = 'fill: ' .. (o.background == 'none' and 'none' or ('rgb("' .. o.background .. '")')) end
+  if o.color then args[#args + 1] = 'color: rgb("' .. o.color .. '")' end
+  if o.align then args[#args + 1] = 'pos: ' .. o.align end
+  if o.top then args[#args + 1] = 'from-top: ' .. o.top end
+  local res = pandoc.List({ pandoc.RawBlock('typst', '#qw-cover(' .. table.concat(args, ', ') .. ')[') })
   res:extend(out)
   res:insert(pandoc.RawBlock('typst', ']'))
   return res
@@ -157,6 +195,18 @@ local function cover_docx(d)
 end
 
 local function cover_html(d)
+  local o = overrides(d)
+  local vars = {}
+  if o.background then vars[#vars + 1] = '--qw-cover-bg: ' .. (o.background == 'none' and 'transparent' or o.background) end
+  if o.color then vars[#vars + 1] = '--qw-cover-color: ' .. o.color .. '; --qw-cover-title-color: ' .. o.color end
+  if o.align then vars[#vars + 1] = '--qw-cover-align: ' .. o.align end
+  if o.top then vars[#vars + 1] = '--qw-cover-top: ' .. o.top end
+  for _, k in ipairs({ 'title', 'subtitle', 'note' }) do
+    if o[k] then vars[#vars + 1] = '--qw-cover-' .. k .. ': ' .. o[k] .. 'pt' end
+  end
+  if #vars > 0 then d.attributes.style = table.concat(vars, '; ') end
+  if o.image then d.classes:insert(o.image == 'full-bleed' and 'qw-cover-bleed' or 'qw-cover-fullwidth') end
+  for _, k in ipairs({ 'image', 'background', 'color', 'align', 'top', 'title-size', 'subtitle-size', 'note-size' }) do d.attributes[k] = nil end
   local first = true
   local content = pandoc.List()
   local picture
@@ -265,26 +315,30 @@ const tstr = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
 export function typstCoverDefs(spec: TemplateSpec): string {
   const c = coverOf(spec);
   const m = spec.page.margins;
-  const fill = c.background ? `rgb("${c.background}")` : 'none';
-  const bg = c.image === 'full-bleed' ? 'if img != none { image(img, width: 100%, height: 100%, fit: "cover") } else { none }' : 'none';
   // qwrite-before.typ is included as is (not a Pandoc template), so `$` needs no escaping here.
   const head = tstr(spec.fonts.heading);
   const titleColor = c.color ?? spec.colors.heading;
-  // The page keeps its margins (so footnotes on the cover sit where they do on other pages): the fill and a
-  // full-bleed background cover the whole page anyway; the text starts `top` below the page's top edge.
+  // The template's cover as defaults; a document's cover block overrides them (the filter passes its
+  // attributes). The page keeps its margins (so footnotes on the cover sit where they do on other pages): the
+  // fill and a full-bleed background cover the whole page anyway; the text starts `from-top` below the
+  // page's top edge.
   const lines = [
-    `#let qw-cover(img: none, body) = page(header: none, footer: none, fill: ${fill}, background: ${bg})[`,
-    ...(c.color ? [`  #set text(fill: rgb("${c.color}"))`] : []),
+    `#let qw-cover(img: none, bleed: ${c.image === 'full-bleed'}, fill: ${c.background ? `rgb("${c.background}")` : 'none'}, color: ${c.color ? `rgb("${c.color}")` : 'none'}, pos: ${c.align}, from-top: ${ptStr(c.topPt)}, body) = page(`,
+    '  header: none, footer: none, fill: fill,',
+    '  background: if bleed and img != none { image(img, width: 100%, height: 100%, fit: "cover") } else { none },',
+    ')[',
+    '  #set text(fill: color) if color != none',
     '  #set par(first-line-indent: 0pt, justify: false)',
-    `  #pad(top: ${ptStr(Math.max(0, c.topPt - m.top))})[`,
-    `    #set align(${c.align})`,
-    ...(c.image === 'full-width' ? ['    #if img != none { image(img, width: 100%); v(1.5em) }'] : []),
+    `  #pad(top: calc.max(0pt, from-top - ${ptStr(m.top)}))[`,
+    '    #set align(pos)',
+    // At text width, but no more than 9 cm high (as in Word), so a tall picture leaves room for the title.
+    '    #if not bleed and img != none { layout(size => { let im = image(img, width: size.width); if measure(im).height > 9cm { image(img, height: 9cm) } else { im } }); v(1.5em) }',
     '    #body',
     '  ]',
     ']',
-    `#let qw-cover-title(body) = text(font: (${head},), size: ${ptStr(c.sizes.title)}, weight: "bold", fill: rgb("${titleColor}"), body)`,
-    `#let qw-cover-subtitle(body) = text(font: (${head},), size: ${ptStr(c.sizes.subtitle)}, body)`,
-    `#let qw-cover-note(body) = text(size: ${ptStr(c.sizes.note)}, body)`,
+    `#let qw-cover-title(size: ${ptStr(c.sizes.title)}, fill: rgb("${titleColor}"), body) = text(font: (${head},), size: size, weight: "bold", fill: fill, body)`,
+    `#let qw-cover-subtitle(size: ${ptStr(c.sizes.subtitle)}, body) = text(font: (${head},), size: size, body)`,
+    `#let qw-cover-note(size: ${ptStr(c.sizes.note)}, body) = text(size: size, body)`,
     // The imprint sits at the foot of its page (the space above it fills the rest of the page).
     `#let qw-imprint(body) = { v(1fr); set text(size: ${ptStr(spec.sizes.footnote)}); set par(first-line-indent: 0pt, justify: false); body }`,
   ];
@@ -316,11 +370,14 @@ function wordCoverColor(c: TemplateCover): string | null {
 /** Word's title-block styles (Pandoc's), hidden in a template with a cover: the cover shows the title. */
 export const WORD_TITLE_BLOCK_STYLES = ['Title', 'Subtitle', 'Author', 'Date', 'AbstractTitle', 'Abstract'];
 
-/** Cover paragraph styles, by style id. */
-export function docxCoverStyles(spec: TemplateSpec): Record<string, string> {
-  const c = coverOf(spec);
+/**
+ * Cover paragraph styles, by style id: for the template's reference.docx, or (`exported`) for one exported
+ * file, whose cover qwrite draws itself, so the cover colour is used as it is.
+ */
+export function docxCoverStyles(spec: TemplateSpec, o: { cover?: TemplateCover; exported?: boolean } = {}): Record<string, string> {
+  const c = o.cover ?? coverOf(spec);
   const jc = c.align === 'center' ? 'center' : c.align === 'right' ? 'right' : 'left';
-  const color = wordCoverColor(c);
+  const color = o.exported ? c.color : wordCoverColor(c);
   const textColor = color ? `<w:color w:val="${hex(color)}" />` : '';
   const titleColor = `<w:color w:val="${hex(color ?? spec.colors.heading)}" />`;
   const single = 'w:line="240" w:lineRule="auto"';
@@ -347,22 +404,23 @@ export function docxCoverStyles(spec: TemplateSpec): Record<string, string> {
 export function coverCss(spec: TemplateSpec): string {
   const c = coverOf(spec);
   const em = (pt: number) => `${num(pt / spec.sizes.body)}em`;
+  // The template's values are the fallbacks of CSS variables a document's cover block sets (the filter
+  // writes them into the div's style), and its `image` becomes a class.
+  const bleed = c.image === 'full-bleed' ? '.cover:not(.qw-cover-fullwidth)' : '.cover.qw-cover-bleed';
+  const fullWidth = c.image === 'full-bleed' ? '.cover.qw-cover-fullwidth' : '.cover:not(.qw-cover-bleed)';
   const out = [
     // With a cover, the cover shows the title: Quarto's title block is not printed.
     'body:has(.cover) #title-block-header { display: none; }',
-    `.cover { position: relative; overflow: hidden; box-sizing: border-box; min-height: 90vh; margin: 0 0 3em; padding: ${em(Math.max(24, c.topPt * 0.6))} 2em 2em; text-align: ${c.align};${c.background ? ` background: ${c.background};` : ''}${c.color ? ` color: ${c.color};` : ''} }`,
+    `.cover { position: relative; overflow: hidden; box-sizing: border-box; min-height: 90vh; margin: 0 0 3em; padding: calc(var(--qw-cover-top, ${ptStr(Math.max(40, c.topPt))}) * 0.6) 2em 2em; text-align: var(--qw-cover-align, ${c.align}); background: var(--qw-cover-bg, ${c.background ?? 'transparent'}); color: var(--qw-cover-color, ${c.color ?? 'inherit'}); }`,
     '.cover > * { position: relative; z-index: 1; }',
     '.cover p { text-indent: 0; }',
-    `.cover-title { display: block; font-family: inherit; font-size: ${em(c.sizes.title)}; font-weight: 700; line-height: 1.15;${c.color ? '' : ` color: ${spec.colors.heading};`} }`,
-    `.cover-subtitle { display: block; font-size: ${em(c.sizes.subtitle)}; line-height: 1.25; }`,
-    `.cover-note { display: block; font-size: ${em(c.sizes.note)}; }`,
+    `.cover-title { display: block; font-family: inherit; font-size: var(--qw-cover-title, ${em(c.sizes.title)}); font-weight: 700; line-height: 1.15; color: var(--qw-cover-title-color, ${c.color ?? spec.colors.heading}); }`,
+    `.cover-subtitle { display: block; font-size: var(--qw-cover-subtitle, ${em(c.sizes.subtitle)}); line-height: 1.25; }`,
+    `.cover-note { display: block; font-size: var(--qw-cover-note, ${em(c.sizes.note)}); }`,
+    `${bleed} > :has(img.qw-cover-image) { position: static; margin: 0; }`,
+    `${bleed} img.qw-cover-image { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover; z-index: 0; }`,
+    `${fullWidth} img.qw-cover-image { display: inline-block; width: auto; height: auto; max-width: 100%; max-height: 9cm; margin-bottom: 1.5em; }`,
   ];
-  if (c.image === 'full-bleed') {
-    out.push(
-      '.cover > :has(img.qw-cover-image) { position: static; margin: 0; }',
-      '.cover img.qw-cover-image { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover; z-index: 0; }',
-    );
-  } else out.push('.cover img.qw-cover-image { display: block; width: 100%; height: auto; margin-bottom: 1.5em; }');
   out.push(
     `.imprint { font-size: ${em(spec.sizes.footnote)}; margin: 2em 0; }`,
     '.imprint p { text-indent: 0; text-align: left; }',
@@ -504,37 +562,35 @@ export function coverDocumentXml(xml: string, cover: TemplateCover, page: { widt
   return { xml: out, background: !!cover.background };
 }
 
-/** styles.xml with the cover styles in the cover colour. */
-export function coverStylesXml(styles: string, color: string): string {
-  const col = `<w:color w:val="${hex(color)}" />`;
+/**
+ * styles.xml with the cover styles as `next` gives them, each replacing the whole style of that id (Pandoc
+ * rewrites the file, so attribute order and empty elements differ from the reference document's).
+ */
+export function coverStylesXml(styles: string, next: Record<string, string>): string {
   let out = styles;
-  for (const id of ['CoverTitle', 'CoverSubtitle', 'CoverNote', 'CoverText']) {
-    // Within that one style only (Pandoc rewrites the file: attribute order changes, an empty rPr becomes `<w:rPr />`).
-    out = out.replace(new RegExp(`<w:style\\b[^>]*w:styleId="${id}"[^>]*>[\\s\\S]*?</w:style>`), (st) => {
-      const full = /<w:rPr>([\s\S]*?)<\/w:rPr>/.exec(st);
-      if (!full) return /<w:rPr\s*\/>/.test(st) ? st.replace(/<w:rPr\s*\/>/, `<w:rPr>${col}</w:rPr>`) : st.replace('</w:style>', `<w:rPr>${col}</w:rPr></w:style>`);
-      const kept = full[1].replace(/<w:color\b[^>]*\/>/g, '');
-      // rPr children in schema order: rFonts, b, ..., color, ..., sz.
-      const at = kept.search(/<w:sz\b|<w:szCs\b/);
-      return st.replace(full[0], `<w:rPr>${at < 0 ? kept + col : kept.slice(0, at) + col + kept.slice(at)}</w:rPr>`);
-    });
+  for (const [id, xml] of Object.entries(next)) {
+    const re = new RegExp(`<w:style\\b[^>]*w:styleId="${id}"[^>]*>[\\s\\S]*?</w:style>`);
+    out = re.test(out) ? out.replace(re, () => xml) : out.replace('</w:styles>', () => xml + '</w:styles>');
   }
   return out;
 }
 
 /**
- * The cover in a Word file from a qwrite template: picture full-bleed, background, cover text colour.
- * Null when the file has no cover or the cover needs nothing a reference document cannot give.
+ * The cover in a Word file from a qwrite template, as `cover` (the template's, with the document's cover
+ * block overrides) says: picture full-bleed, background, and the cover styles (sizes, alignment, position,
+ * colour). Null when the file has no cover.
  */
-export function applyDocxCover(docx: Buffer, cover: TemplateCover, page: { widthMm: number; heightMm: number }): Buffer | null {
-  if (!cover.background && cover.image !== 'full-bleed') return null;
+export function applyDocxCover(docx: Buffer, spec: TemplateSpec, cover: TemplateCover): Buffer | null {
   const entries = readZip(docx);
   const doc = entries.find((e) => e.name === 'word/document.xml');
   if (!doc) return null;
-  const done = coverDocumentXml(doc.data().toString('utf8'), cover, page);
-  if (!done) return null;
-  doc.replace(Buffer.from(done.xml, 'utf8'));
-  if (done.background) {
+  const xml = doc.data().toString('utf8');
+  if (!xml.includes('_qwcover_start')) return null;
+  const done = cover.background || cover.image === 'full-bleed' ? coverDocumentXml(xml, cover, spec.page) : null;
+  if (done) doc.replace(Buffer.from(done.xml, 'utf8'));
+  const st = entries.find((e) => e.name === 'word/styles.xml');
+  if (st) st.replace(Buffer.from(coverStylesXml(st.data().toString('utf8'), docxCoverStyles(spec, { cover, exported: !!done })), 'utf8'));
+  if (done?.background) {
     const rels = entries.find((e) => e.name === 'word/_rels/document.xml.rels');
     const types = entries.find((e) => e.name === '[Content_Types].xml');
     if (!rels || !types) return null;
@@ -548,9 +604,20 @@ export function applyDocxCover(docx: Buffer, cover: TemplateCover, page: { width
     if (!/<Default Extension="png"/i.test(t)) types.replace(Buffer.from(t.replace('</Types>', '<Default Extension="png" ContentType="image/png" /></Types>'), 'utf8'));
     entries.push(zipEntry(`word/${BG_FILE}`, solidPng(cover.background!)));
   }
-  if (cover.color) {
-    const st = entries.find((e) => e.name === 'word/styles.xml');
-    if (st) st.replace(Buffer.from(coverStylesXml(st.data().toString('utf8'), cover.color), 'utf8'));
-  }
   return writeZip(entries);
+}
+
+/**
+ * The attributes on the first top-level `::: {.cover ...}` fence of a markdown text (`key="value"` or
+ * `key=value`), or null when there is no cover div.
+ */
+export function coverDivAttrs(md: string): Record<string, string> | null {
+  const re = /^[ \t]*:{3,}[ \t]*\{([^}\n]*)\}[ \t]*$/gm;
+  for (let x = re.exec(md); x; x = re.exec(md)) {
+    if (!/(^|\s)\.cover(\s|$)/.test(x[1])) continue;
+    const out: Record<string, string> = {};
+    for (const a of x[1].matchAll(/([A-Za-z][\w-]*)=(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+))/g)) out[a[1]] = a[2] ?? a[3] ?? a[4] ?? '';
+    return out;
+  }
+  return usesCover(md) ? {} : null;
 }

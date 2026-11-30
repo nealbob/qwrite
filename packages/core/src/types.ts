@@ -719,7 +719,8 @@ export interface TemplateInfo {
   name: string;
   title: string;
   description: string;
-  source: 'project' | 'bundled';
+  /** In the document's folder (or above), in My templates (`~/.qwrite/templates`), or bundled with qwrite. */
+  source: 'project' | 'library' | 'bundled';
   /** Folder holding qwrite-template.yml (absolute). */
   dir: string;
   /** The template has a starter document (`template.qmd`) for File > New from template. */

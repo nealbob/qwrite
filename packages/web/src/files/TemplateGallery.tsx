@@ -93,6 +93,7 @@ export function TemplateCards({ onChosen }: { onChosen?: () => void }) {
             <CardPage t={t} />
             <span className="qw-tg-name">{t.title}</span>
             {t.source === 'project' && <span className="qw-tg-src">this folder</span>}
+            {t.source === 'library' && <span className="qw-tg-src">My templates</span>}
           </button>
         </li>
       ))}

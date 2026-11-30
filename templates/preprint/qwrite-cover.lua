@@ -53,7 +53,34 @@ local function styled(style, inlines)
   return pandoc.Div({ pandoc.Para(inlines) }, pandoc.Attr('', {}, { ['custom-style'] = style }))
 end
 
+-- The cover block's own settings, overriding the template's for this document (bad values are ignored):
+-- ::: {.cover background="#7A1F1F" image="full-width" color="#FFFFFF" align="center" top="8cm" title-size="40"}
+local function hexcolor(v)
+  v = (v or ''):gsub('^#', '')
+  if v:match('^%x%x%x%x%x%x$') then return '#' .. v:upper() end
+  if v:match('^%x%x%x$') then return '#' .. (v:gsub('.', '%0%0')):upper() end
+  return nil
+end
+
+local function overrides(d)
+  local a = d.attributes
+  local o = {}
+  if a.image == 'full-bleed' or a.image == 'full-width' then o.image = a.image end
+  if a.background == 'none' then o.background = 'none' elseif hexcolor(a.background) then o.background = hexcolor(a.background) end
+  if hexcolor(a.color) then o.color = hexcolor(a.color) end
+  if a.align == 'left' or a.align == 'center' or a.align == 'right' then o.align = a.align end
+  local num, unit = (a.top or ''):match('^%s*(%d*%.?%d+)%s*(%a%a)%s*$')
+  if num and (unit == 'cm' or unit == 'mm' or unit == 'in' or unit == 'pt') then o.top = num .. unit end
+  for _, k in ipairs({ 'title', 'subtitle', 'note' }) do
+    local v = a[k .. '-size']
+    local n = v and tonumber((v:gsub('%s*pt%s*$', '')))
+    if n and n >= 4 and n <= 144 then o[k] = n end
+  end
+  return o
+end
+
 local function cover_typst(d)
+  local o = overrides(d)
   local img
   local out = pandoc.List()
   for _, b in ipairs(d.content) do
@@ -63,7 +90,12 @@ local function cover_typst(d)
     else
       local cls, span = only_span(b)
       if cls then
-        local inl = pandoc.List({ pandoc.RawInline('typst', '#qw-' .. cls .. '[') })
+        local key = cls:gsub('^cover%-', '')
+        local args = {}
+        if o[key] then args[#args + 1] = 'size: ' .. o[key] .. 'pt' end
+        if key == 'title' and o.color then args[#args + 1] = 'fill: rgb("' .. o.color .. '")' end
+        local call = '#qw-' .. cls .. (#args > 0 and ('(' .. table.concat(args, ', ') .. ')') or '') .. '['
+        local inl = pandoc.List({ pandoc.RawInline('typst', call) })
         inl:extend(span.content)
         inl:insert(pandoc.RawInline('typst', ']'))
         out:insert(pandoc.Para(inl))
@@ -72,7 +104,13 @@ local function cover_typst(d)
       end
     end
   end
-  local res = pandoc.List({ pandoc.RawBlock('typst', '#qw-cover(img: ' .. (img and tstr(img) or 'none') .. ')[') })
+  local args = { 'img: ' .. (img and tstr(img) or 'none') }
+  if o.image then args[#args + 1] = 'bleed: ' .. tostring(o.image == 'full-bleed') end
+  if o.background then args[#args + 1] = 'fill: ' .. (o.background == 'none' and 'none' or ('rgb("' .. o.background .. '")')) end
+  if o.color then args[#args + 1] = 'color: rgb("' .. o.color .. '")' end
+  if o.align then args[#args + 1] = 'pos: ' .. o.align end
+  if o.top then args[#args + 1] = 'from-top: ' .. o.top end
+  local res = pandoc.List({ pandoc.RawBlock('typst', '#qw-cover(' .. table.concat(args, ', ') .. ')[') })
   res:extend(out)
   res:insert(pandoc.RawBlock('typst', ']'))
   return res
@@ -105,6 +143,18 @@ local function cover_docx(d)
 end
 
 local function cover_html(d)
+  local o = overrides(d)
+  local vars = {}
+  if o.background then vars[#vars + 1] = '--qw-cover-bg: ' .. (o.background == 'none' and 'transparent' or o.background) end
+  if o.color then vars[#vars + 1] = '--qw-cover-color: ' .. o.color .. '; --qw-cover-title-color: ' .. o.color end
+  if o.align then vars[#vars + 1] = '--qw-cover-align: ' .. o.align end
+  if o.top then vars[#vars + 1] = '--qw-cover-top: ' .. o.top end
+  for _, k in ipairs({ 'title', 'subtitle', 'note' }) do
+    if o[k] then vars[#vars + 1] = '--qw-cover-' .. k .. ': ' .. o[k] .. 'pt' end
+  end
+  if #vars > 0 then d.attributes.style = table.concat(vars, '; ') end
+  if o.image then d.classes:insert(o.image == 'full-bleed' and 'qw-cover-bleed' or 'qw-cover-fullwidth') end
+  for _, k in ipairs({ 'image', 'background', 'color', 'align', 'top', 'title-size', 'subtitle-size', 'note-size' }) do d.attributes[k] = nil end
   local first = true
   local content = pandoc.List()
   local picture

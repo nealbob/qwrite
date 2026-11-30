@@ -19,6 +19,7 @@ import { isMac, modeKeyHint } from './modeKey';
 import { MenuPanel } from './MenuPanel';
 import { closeDocument, openFileDialog, openPath, quitApp, revealDocument } from '../files/store';
 import { openTemplateGallery } from '../files/TemplateGallery';
+import { openSaveAsTemplate } from '../files/SaveAsTemplate';
 import { setPanes, usePanes } from './panes';
 import { openGitDialog, startSync } from '../git/store';
 import { openSettings } from './settingsUi';
@@ -190,6 +191,7 @@ function FileMenu() {
           <>
             {item('New…', () => openFileDialog('new'))}
             {item('New from template…', () => openTemplateGallery())}
+            {item('Save as template…', () => openSaveAsTemplate())}
             {item('Open…', () => openFileDialog('open'))}
             <Sub label="Open recent" onOpen={() => api.fsRecent().then((r) => setRecent(r.recent)).catch(() => setRecent([]))}>
               {recent === null && <span className="qw-menu-note">Loading…</span>}

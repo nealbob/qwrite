@@ -139,6 +139,9 @@ export const api = {
   fsRecent: () => call<{ current: string | null; recent: RecentDoc[] }>('GET', '/api/fs/recent'),
   fsOpen: (path: string) => call<{ path: string }>('POST', '/api/fs/open', { path }),
   fsNew: (path: string, title?: string, template?: string) => call<{ path: string }>('POST', '/api/fs/new', { path, title, template }),
+  /** File > Save as template: the open document into My templates. */
+  templateSaveAs: (b: { name: string; title: string; description?: string; keepText: boolean; spec?: Record<string, unknown> | null; replace?: boolean }) =>
+    call<{ dir: string; name: string; assets: string[]; warnings: string[] }>('POST', '/api/template/save-as', b),
   /** Templates available for File > New from template (works with no document open). */
   templateList: (dir?: string) => call<{ templates: TemplateInfo[] }>('GET', `/api/template/list${dir ? `?dir=${encodeURIComponent(dir)}` : ''}`),
   fsSaveAs: (path: string, overwrite = false) => call<{ path: string }>('POST', '/api/fs/save-as', { path, overwrite }),

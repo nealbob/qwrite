@@ -438,6 +438,60 @@ export function normalizeTemplateSpec(raw: unknown, fallbackName = 'template'): 
   return { spec, errors, warnings };
 }
 
+/**
+ * Attributes a document may set on its cover block to override the template's cover for that document:
+ * `::: {.cover background="#7A1F1F" image="full-width" color="#FFFFFF" align="center" top="8cm"}`.
+ * The sizes are `title-size`, `subtitle-size` and `note-size` (points), since a `title` attribute is a
+ * tooltip in HTML. They are the same keys `cover:` has in the spec (`title-size` → `title`).
+ */
+export const COVER_ATTRS = ['image', 'background', 'color', 'align', 'top', 'title-size', 'subtitle-size', 'note-size'] as const;
+
+/** The spec's `cover:` key for a cover block attribute. */
+export const coverSpecKey = (attr: string): string => attr.replace(/-size$/, '');
+
+/**
+ * The cover a document draws: the template's `base`, overridden by its cover block's attributes. Bad values
+ * are left out (the template's stands) and reported. `pageHeightPt` bounds `top`.
+ */
+export function coverWithAttrs(base: TemplateCover, attrs: Record<string, string>, pageHeightPt = 842): { cover: TemplateCover; errors: string[]; overridden: boolean } {
+  const c: TemplateCover = { ...base, sizes: { ...base.sizes } };
+  const errors: string[] = [];
+  let overridden = false;
+  const hexColor = (v: string) => {
+    const m = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(v.trim());
+    return m ? `#${(m[1].length === 3 ? m[1].replace(/./g, (x) => x + x) : m[1]).toUpperCase()}` : null;
+  };
+  for (const [k, raw] of Object.entries(attrs)) {
+    const v = raw.trim();
+    if (!(COVER_ATTRS as readonly string[]).includes(k)) continue;
+    overridden = true;
+    if (k === 'image') {
+      if (v === 'full-bleed' || v === 'full-width') c.image = v;
+      else errors.push(`cover image="${v}": use full-bleed or full-width`);
+    } else if (k === 'background' || k === 'color') {
+      if (v === 'none' || v === '') c[k] = null;
+      else {
+        const h = hexColor(v);
+        if (h) c[k] = h;
+        else errors.push(`cover ${k}="${v}": use a colour such as #1F3A5F`);
+      }
+    } else if (k === 'align') {
+      if (v === 'left' || v === 'center' || v === 'right') c.align = v;
+      else errors.push(`cover align="${v}": use left, center or right`);
+    } else if (k === 'top') {
+      const n = lengthPt(v, null);
+      if (n != null && n >= 0 && n <= pageHeightPt) c.topPt = round2(n);
+      else errors.push(`cover top="${v}": use a length with a unit, such as 8cm`);
+    } else {
+      const n = lengthPt(v, 'pt');
+      const key = coverSpecKey(k) as 'title' | 'subtitle' | 'note';
+      if (n != null && n >= 4 && n <= 144) c.sizes[key] = round2(n);
+      else errors.push(`cover ${k}="${v}": use a size in points, such as 34`);
+    }
+  }
+  return { cover: c, errors, overridden };
+}
+
 /** The format names a template contributes, as Quarto names extension formats. */
 export function templateFormats(name: string): { docx: string; typst: string; html: string } {
   return { docx: `${name}-docx`, typst: `${name}-typst`, html: `${name}-html` };

@@ -21,11 +21,13 @@ import {
   listFonts,
   listTemplates,
   newDocumentFromTemplate,
+  prepareFromTemplate,
   readSpecFile,
   saveSpec,
   SPEC_FILE,
   templateStatus,
 } from './template.js';
+import { saveDocumentAsTemplate } from './saveTemplate.js';
 import { McpClients, clientDisplayName, createMcpServer, requestAuthor, type AppContext, type McpClientInfo } from './mcp.js';
 import { ReviewService } from './review.js';
 import { StatsService } from './stats.js';
@@ -194,8 +196,10 @@ export async function createQwriteApp(
     selection: { current: null },
     zotero,
     memory,
-    createDocument: async (p) => {
+    createDocument: async (p, template) => {
       const abs = await checkCreatable(p);
+      // From a template: its folder is prepared first (template installed, pictures copied); the caller writes the text.
+      const starter = template ? (await prepareFromTemplate(path.dirname(abs), template)).text : null;
       try {
         await fs.promises.writeFile(abs, '', { encoding: 'utf8', flag: 'wx' });
       } catch (e) {
@@ -203,7 +207,7 @@ export async function createQwriteApp(
         throw e;
       }
       await switchTo(abs);
-      return abs;
+      return { path: abs, starter };
     },
   };
   const doc = lazy(() => need().doc);
@@ -438,6 +442,20 @@ export async function createQwriteApp(
       if (typeof name !== 'string' || !name.trim()) throw new HttpError(400, '`name` is required');
       if (typeof from !== 'string' || !from) throw new HttpError(400, '`from` is required');
       return createTemplate(doc.dir, name.trim(), from, { title, description });
+    }),
+  );
+  // File > Save as template: the open document (with the Template tab's unsaved changes, if sent) into My templates.
+  app.post(
+    '/api/template/save-as',
+    wrap(async (req) => {
+      const b = req.body ?? {};
+      if (typeof b.name !== 'string' || !b.name.trim()) throw new HttpError(400, '`name` is required');
+      return saveDocumentAsTemplate({
+        docPath: doc.docPath,
+        text: await doc.currentText(),
+        meta: await doc.getMeta(),
+        req: { name: b.name, title: String(b.title ?? ''), description: typeof b.description === 'string' ? b.description : undefined, keepText: b.keepText !== false, spec: b.spec ?? null, replace: b.replace === true },
+      });
     }),
   );
   app.get('/api/fonts', wrap((req) => listFonts(req.query.fresh === '1')));

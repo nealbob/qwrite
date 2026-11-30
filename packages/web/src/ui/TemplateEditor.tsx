@@ -53,6 +53,12 @@ interface EditorState {
 
 const editor = new Store<EditorState>({ name: null, file: null, draft: null, loading: false, busy: false, msg: null });
 
+/** The Template tab's unsaved changes (the whole raw spec) for the template `name`, or null: Save as template includes them. */
+export function unsavedTemplateDraft(name: string | null): Raw | null {
+  const s = editor.get();
+  return s.draft && s.name && (!name || s.name === name) ? s.draft : null;
+}
+
 async function load(name: string) {
   editor.set({ name, loading: true, msg: null });
   try {
@@ -559,6 +565,53 @@ function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: Templ
         {err('colors', 'link')}
       </Section>
 
+      <Section title="Cover page">
+        <p className="qw-small qw-muted" style={{ margin: '0 0 6px' }}>
+          How a <code>::: {'{.cover}'}</code> block at the top of a document is drawn. A document can change these for itself (Cover settings on its cover).
+        </p>
+        <label className="qw-te-check qw-small">
+          <input
+            type="checkbox"
+            checked={!!spec.cover}
+            // Not an empty mapping: saving drops empty sections.
+            onChange={(e) => set(setAt(raw, ['cover'], e.target.checked ? (getAt(raw, ['cover']) ?? { image: 'full-width' }) : undefined))}
+          />{' '}
+          This template has its own cover settings
+        </label>
+        {spec.cover && (
+          <>
+            <Row label="Picture">
+              <Select value={at('cover', 'image')} options={['full-bleed', 'full-width'] as const} dflt="full-width" onChange={put(['cover', 'image'])} />
+            </Row>
+            <Row label="Background" hint="The cover page only; blank for none">
+              <ColorInput value={at('cover', 'background')} dflt="#FFFFFF" onChange={put(['cover', 'background'])} />
+            </Row>
+            <Row label="Text colour" hint="Blank: the heading colour for the title, the text colour for the rest">
+              <ColorInput value={at('cover', 'color')} dflt={spec.colors.heading} onChange={put(['cover', 'color'])} />
+            </Row>
+            <Row label="Alignment">
+              <Select value={at('cover', 'align')} options={['left', 'center', 'right'] as const} dflt="left" onChange={put(['cover', 'align'])} />
+            </Row>
+            <Row label="Text starts at" hint="From the top of the page, with a unit: 9cm, 3in">
+              <ValueInput value={at('cover', 'top')} placeholder={ptToCm(spec.cover.topPt)} onChange={put(['cover', 'top'])} width={90} />
+            </Row>
+            <Row label="Title size">
+              <ValueInput value={at('cover', 'title')} placeholder={`${spec.cover.sizes.title}`} onChange={put(['cover', 'title'])} width={70} />
+              <span className="qw-small qw-muted"> pt</span>
+            </Row>
+            <Row label="Subtitle size">
+              <ValueInput value={at('cover', 'subtitle')} placeholder={`${spec.cover.sizes.subtitle}`} onChange={put(['cover', 'subtitle'])} width={70} />
+              <span className="qw-small qw-muted"> pt</span>
+            </Row>
+            <Row label="Note size">
+              <ValueInput value={at('cover', 'note')} placeholder={`${spec.cover.sizes.note}`} onChange={put(['cover', 'note'])} width={70} />
+              <span className="qw-small qw-muted"> pt</span>
+            </Row>
+          </>
+        )}
+        {err('cover')}
+      </Section>
+
       <Section title="Header">
         <HeaderFooterFields which="header" raw={raw} spec={spec} errors={errors} set={set} />
       </Section>
@@ -665,6 +718,7 @@ export function TemplateTab() {
 
   // The choices: the project's templates, then the bundled ones not copied into the project yet.
   const project = (st?.available ?? []).filter((t) => t.source === 'project');
+  const library = (st?.available ?? []).filter((t) => t.source === 'library' && !project.some((p) => p.name === t.name));
   const bundled = (st?.available ?? []).filter((t) => t.source === 'bundled' && !project.some((p) => p.name === t.name));
   const usedTitle = st?.used[0]?.spec.title ?? usedName ?? '';
 
@@ -731,6 +785,15 @@ export function TemplateTab() {
           {project.length > 0 && (
             <optgroup label="In this project">
               {project.map((t) => (
+                <option key={t.name} value={t.name}>
+                  {t.title}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {library.length > 0 && (
+            <optgroup label="My templates">
+              {library.map((t) => (
                 <option key={t.name} value={t.name}>
                   {t.title}
                 </option>

@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
@@ -189,6 +190,22 @@ describe('new documents and text that predates the history', () => {
     const again = await mcp('tools/call', { name: 'create_document', arguments: { path: file, text: CV, rationale: 'again' } });
     expect(again.result.isError).toBe(true);
     expect(again.result.content[0].text).toMatch(/already exists/);
+  });
+
+  it('create_document can start from a template: the starter, the template installed, its pictures copied', async () => {
+    const { mcp, dir } = await start(false);
+    const file = path.join(dir, 'annual.qmd');
+    const r = await mcp('tools/call', { name: 'create_document', arguments: { path: file, template: 'report', rationale: 'A report from the template', author: 'Claude' } });
+    expect(r.result.isError, r.result.content?.[0]?.text).toBeFalsy();
+    expect(r.result.content[0].text).toContain('from template "report"');
+    const text = await fs.readFile(file, 'utf8');
+    expect(text).toContain('report-docx: default');
+    expect(text).toContain('::: {.cover}');
+    expect(fsSync.existsSync(path.join(dir, 'assets', 'cover.png'))).toBe(true);
+    expect(fsSync.existsSync(path.join(dir, '_extensions', 'report', 'qwrite-template.yml'))).toBe(true);
+    // Neither text nor template: refused.
+    const none = await mcp('tools/call', { name: 'create_document', arguments: { path: path.join(dir, 'x.qmd'), rationale: 'nothing' } });
+    expect(none.result.isError).toBe(true);
   });
 
   it('a file written to disk first: its text is "Before QWrite" until someone says who wrote it', async () => {

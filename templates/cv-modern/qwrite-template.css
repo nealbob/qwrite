@@ -15,13 +15,15 @@ figcaption, .figure-caption, caption { font-size: 0.9em; }
 #quarto-document-content table { font-size: 0.95em; }
 .footnotes { font-size: 0.85em; }
 body:has(.cover) #title-block-header { display: none; }
-.cover { position: relative; overflow: hidden; box-sizing: border-box; min-height: 90vh; margin: 0 0 3em; padding: 15.15em 2em 2em; text-align: left; }
+.cover { position: relative; overflow: hidden; box-sizing: border-box; min-height: 90vh; margin: 0 0 3em; padding: calc(var(--qw-cover-top, 252.57pt) * 0.6) 2em 2em; text-align: var(--qw-cover-align, left); background: var(--qw-cover-bg, transparent); color: var(--qw-cover-color, inherit); }
 .cover > * { position: relative; z-index: 1; }
 .cover p { text-indent: 0; }
-.cover-title { display: block; font-family: inherit; font-size: 4.2em; font-weight: 700; line-height: 1.15; color: #0F766E; }
-.cover-subtitle { display: block; font-size: 1.5em; line-height: 1.25; }
-.cover-note { display: block; font-size: 1em; }
-.cover img.qw-cover-image { display: block; width: 100%; height: auto; margin-bottom: 1.5em; }
+.cover-title { display: block; font-family: inherit; font-size: var(--qw-cover-title, 4.2em); font-weight: 700; line-height: 1.15; color: var(--qw-cover-title-color, #0F766E); }
+.cover-subtitle { display: block; font-size: var(--qw-cover-subtitle, 1.5em); line-height: 1.25; }
+.cover-note { display: block; font-size: var(--qw-cover-note, 1em); }
+.cover.qw-cover-bleed > :has(img.qw-cover-image) { position: static; margin: 0; }
+.cover.qw-cover-bleed img.qw-cover-image { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover; z-index: 0; }
+.cover:not(.qw-cover-bleed) img.qw-cover-image { display: inline-block; width: auto; height: auto; max-width: 100%; max-height: 9cm; margin-bottom: 1.5em; }
 .imprint { font-size: 0.85em; margin: 2em 0; }
 .imprint p { text-indent: 0; text-align: left; }
 .qw-toc-here { margin: 1em 0 2em; }

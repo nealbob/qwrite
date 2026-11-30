@@ -31,7 +31,8 @@ export interface AppContext {
    * Create an empty document at `path` (absolute, .qmd / .md, must not exist) and make it the open
    * document: its QWrite history then starts empty, so whatever is written next is credited.
    */
-  createDocument?: (path: string) => Promise<string>;
+  /** Create an empty document (from a template: its folder prepared, and its starter text returned). */
+  createDocument?: (path: string, template?: string) => Promise<{ path: string; starter: string | null }>;
 }
 
 type ToolResult = { content: Array<{ type: 'text'; text: string }>; isError?: boolean };
@@ -386,21 +387,26 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
       description:
         'Create a NEW Quarto document (.qmd / .md) and open it in qwrite, with `text` as its content. Use this, never your own file-writing tools, to start a new document: ' +
         'qwrite starts the document’s history empty and records `text` as a version by you (the AI author), so the draft is credited to you and the human reviews it as a tracked change. ' +
-        'A file written directly to disk is credited to the human when qwrite first opens it. Fails if the file exists (then use open_document and propose_edit).',
+        'A file written directly to disk is credited to the human when qwrite first opens it. Fails if the file exists (then use open_document and propose_edit). ' +
+        'With `template` (a template name, as in File > New from template: report, brief, preprint, working-paper, cv, cv-modern, letter, letter-modern, or one from the user\'s My templates or project), ' +
+        'the template is installed in the folder and its pictures copied into assets/; without `text` the document is the template\'s starter, otherwise `text` should use the template\'s formats (`<name>-docx`, `<name>-typst`, `<name>-html` under `format:`).',
       inputSchema: {
         path: z.string().min(1).describe('Absolute path of the new .qmd (or .md) file; its folder must exist.'),
-        text: z.string().min(1).describe('The whole document, front matter included.'),
+        text: z.string().optional().describe('The whole document, front matter included. Optional with `template` (then the starter document).'),
+        template: z.string().optional().describe('Start from this template: installs it in the folder and copies its pictures.'),
         rationale: z.string().min(1).describe('What this draft is and what it is based on: becomes the version message.'),
         author,
       },
     },
-    ({ path: file, text: body, rationale, author: who }) =>
+    ({ path: file, text: body, template, rationale, author: who }) =>
       guarded(async () => {
         if (!ctx.createDocument) throw new Error('creating documents is not available in this qwrite');
-        const abs = await ctx.createDocument(file);
-        const res = await doc.writeAs(body.replace(/\r\n/g, '\n'), { actor: actor(who), message: rationale, source: 'mcp' });
+        if (!body && !template) throw new Error('give `text`, or a `template` to start from');
+        const made = await ctx.createDocument(file, template || undefined);
+        const content = body || made.starter || '';
+        const res = await doc.writeAs(content.replace(/\r\n/g, '\n'), { actor: actor(who), message: rationale, source: 'mcp' });
         return text(
-          `Created ${abs} and recorded its text as ${actor(who).name}; it is open in qwrite as a tracked change for the human to review (they can accept it all at once). ` +
+          `Created ${made.path}${template ? ` from template "${template}"` : ''} and recorded its text as ${actor(who).name}; it is open in qwrite as a tracked change for the human to review (they can accept it all at once). ` +
             `Document version ${res.doc.version}. Edit it further with propose_edit.`,
         );
       }),
