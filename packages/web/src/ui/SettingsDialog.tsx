@@ -1,6 +1,6 @@
 /**
- * File > Settings…: one dialog with the editor / view preferences (kept in sync with the View menu,
- * they share the same stores), the repository settings, code execution and the Zotero connection.
+ * Settings (the gear, or File > Settings…): one dialog with the editor / view preferences (the page
+ * ones shared with the View menu), the repository settings, code execution and the Zotero connection.
  */
 import { useAppState } from './context';
 import { Modal } from './Dialogs';
@@ -9,7 +9,7 @@ import { ZoteroSettings } from './ZoteroPanel';
 import { CodeSettingsForm } from './CodeSettings';
 import { RepoSettingsForm } from '../git/GitUI';
 import { MemorySettings } from '../memory/MemoryUI';
-import { setSourcePrefs, useSourcePrefs } from '../source/prefs';
+import { SOURCE_FONT_SIZES, setSourcePrefs, useSourcePrefs } from '../source/prefs';
 import { SCHEMES } from '../source/themes';
 import { ZOOMS, setPagePrefs, usePagePrefs, type Zoom } from '../page/prefs';
 
@@ -26,6 +26,7 @@ function EditorSettings() {
   const numbers = useSourcePrefs((p) => p.lineNumbers);
   const wrap = useSourcePrefs((p) => p.wrap);
   const vim = useSourcePrefs((p) => p.vim);
+  const fontSize = useSourcePrefs((p) => p.fontSize);
   const path = useAppState((s) => s.payload?.path ?? '');
   const page = usePagePrefs(path);
   const hasDoc = !!path;
@@ -40,6 +41,16 @@ function EditorSettings() {
             {SCHEMES.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="qw-block" title="Ctrl+= and Ctrl+- in source mode change this too (Ctrl+0 resets it)">
+          Font size
+          <select className="qw-input" value={fontSize} onChange={(e) => setSourcePrefs({ fontSize: Number(e.target.value) })}>
+            {SOURCE_FONT_SIZES.map((n) => (
+              <option key={n} value={n}>
+                {n} px
               </option>
             ))}
           </select>

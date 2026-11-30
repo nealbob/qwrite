@@ -297,6 +297,8 @@ function startGui() {
         if (/^https?:/i.test(url)) void shell.openExternal(url);
       }
     });
+    // Zoom is the page's (see the web app's ui/zoom.ts): no pinch zoom of the whole window.
+    void wc.setVisualZoomLevelLimits(1, 1);
     // The page saves through qwrite:flush before we unload it; never let beforeunload block a quit.
     wc.on('will-prevent-unload', (e) => e.preventDefault());
 
@@ -383,7 +385,10 @@ function startGui() {
   });
 
   app.whenReady().then(async () => {
-    Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' }]) : null);
+    // macOS View menu without the zoom items: the page handles Cmd+= / Cmd+- / Cmd+0 itself
+    // (page zoom in Visual mode, font size in Source mode), and the menu would take the keys first.
+    const viewMenu = { label: 'View', submenu: [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'togglefullscreen' }] };
+    Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, viewMenu, { role: 'windowMenu' }]) : null);
     session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => {
       cb(wc.getURL().startsWith(ORIGIN + '/') && (permission === 'clipboard-read' || permission === 'clipboard-sanitized-write'));
     });

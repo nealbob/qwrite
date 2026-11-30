@@ -2,8 +2,20 @@
 import { Store, useStore } from '../state/store';
 import type { PreviewTarget } from './style';
 
-export type Zoom = 'fit' | 0.75 | 1 | 1.25 | 1.5;
-export const ZOOMS: Zoom[] = ['fit', 0.75, 1, 1.25, 1.5];
+export type Zoom = 'fit' | 0.5 | 0.67 | 0.75 | 0.9 | 1 | 1.1 | 1.25 | 1.5 | 1.75 | 2;
+export const ZOOMS: Zoom[] = ['fit', 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+const SCALES = ZOOMS.filter((z): z is Exclude<Zoom, 'fit'> => z !== 'fit');
+
+/** The scale "Fit width" works out to at the moment (set by the page view), so zooming from it steps from there. */
+export const fitScale = new Store<{ v: number }>({ v: 1 });
+
+/** One zoom step in (dir 1) or out (dir -1) from `zoom` (Ctrl+= / Ctrl+- / Ctrl+wheel). */
+export function stepZoom(zoom: Zoom, dir: 1 | -1, fit = fitScale.get().v): Zoom {
+  const cur = zoom === 'fit' ? fit : zoom;
+  const eps = 0.005;
+  if (dir > 0) return SCALES.find((z) => z > cur + eps) ?? SCALES[SCALES.length - 1];
+  return [...SCALES].reverse().find((z) => z < cur - eps) ?? SCALES[0];
+}
 
 export interface PagePrefs {
   /** 'auto' = the first format listed in the front matter. */

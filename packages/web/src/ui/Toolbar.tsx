@@ -14,8 +14,6 @@ import { currentAlign, setAlign, type Align } from '../editor/align';
 import { requestTitle, titleUi } from '../page/title';
 import { useStore } from '../state/store';
 import { useSourceFmt } from '../source/state';
-import { setSourcePrefs, useSourcePrefs } from '../source/prefs';
-import { SCHEMES } from '../source/themes';
 import { lookupMeta, metaKeys } from '../pandoc/shortcode';
 import { isMac, modeKeyHint } from './modeKey';
 import { MenuPanel } from './MenuPanel';
@@ -26,7 +24,7 @@ import { openSettings } from './settingsUi';
 import { openStats } from '../stats/store';
 import { openTemplateEditor } from './TemplateEditor';
 import { desktop } from '../desktop';
-import { AlignCenter, AlignLeft, AlignRight, Bold, ChevronDown, ChevronRight, Code, Italic, Link, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Redo2, Strikethrough, Subscript, Superscript, TextQuote, Underline, Undo2 } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, Bold, ChevronDown, ChevronRight, Code, ImagePlus, Italic, Link, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Redo2, SeparatorHorizontal, Settings, Sigma, Strikethrough, Subscript, Superscript, Table, TextQuote, Underline, Undo2 } from 'lucide-react';
 
 function Menu({ label, title, children, disabled }: { label: React.ReactNode; title?: string; disabled?: boolean; children: (close: () => void) => React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -244,17 +242,13 @@ function FileMenu() {
   );
 }
 
-/** Source-view preferences: colour scheme, line numbers, soft wrap (persisted in localStorage). */
+/** Panes and page-view options (the source-mode options are in Settings > Editor). */
 function ViewMenu() {
-  const scheme = useSourcePrefs((p) => p.scheme);
-  const numbers = useSourcePrefs((p) => p.lineNumbers);
-  const wrap = useSourcePrefs((p) => p.wrap);
-  const vimOn = useSourcePrefs((p) => p.vim);
   const left = usePanes((p) => p.left);
   const right = usePanes((p) => p.right);
   return (
-    <Menu label="View" title="Page and source view options">
-      {() => (
+    <Menu label="View" title="Panes and page view options">
+      {(close) => (
         <>
           <div className="qw-menu-head">Panes</div>
           <button role="menuitemcheckbox" aria-checked={left} onMouseDown={(e) => e.preventDefault()} onClick={() => setPanes({ left: !left })}>
@@ -265,27 +259,44 @@ function ViewMenu() {
           </button>
           <div className="qw-menu-sep" />
           <PageMenuItems />
-          <div className="qw-menu-head">Source mode colours</div>
-          {SCHEMES.map((s) => (
-            <button key={s.id} role="menuitemradio" aria-checked={scheme === s.id} onMouseDown={(e) => e.preventDefault()} onClick={() => setSourcePrefs({ scheme: s.id })}>
-              <span className="qw-menu-check">{scheme === s.id ? '●' : ''}</span>
-              {s.label}
-            </button>
-          ))}
-          <div className="qw-menu-sep" />
-          <button role="menuitemcheckbox" aria-checked={numbers} onMouseDown={(e) => e.preventDefault()} onClick={() => setSourcePrefs({ lineNumbers: !numbers })}>
-            <span className="qw-menu-check">{numbers ? '✓' : ''}</span>Line numbers
-          </button>
-          <button role="menuitemcheckbox" aria-checked={wrap} onMouseDown={(e) => e.preventDefault()} onClick={() => setSourcePrefs({ wrap: !wrap })}>
-            <span className="qw-menu-check">{wrap ? '✓' : ''}</span>Soft wrap
-          </button>
-          <button role="menuitemcheckbox" aria-checked={vimOn} onMouseDown={(e) => e.preventDefault()} onClick={() => setSourcePrefs({ vim: !vimOn })}>
-            <span className="qw-menu-check">{vimOn ? '✓' : ''}</span>Vim keybindings
-          </button>
+          {menuItem(close)('Source mode options…', () => openSettings('editor'), { title: 'Colours, font size, line numbers, soft wrap, Vim (Settings > Editor)' })}
         </>
       )}
     </Menu>
   );
+}
+
+/** A menu entry that closes its menu, then runs. */
+const menuItem =
+  (close: () => void) =>
+  (label: string, fn: () => void, opts: { disabled?: boolean; hint?: string; title?: string } = {}) => (
+    <button
+      key={label}
+      disabled={opts.disabled}
+      title={opts.title}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => {
+        close();
+        fn();
+      }}
+    >
+      {label}
+      {opts.hint && <span className="qw-menu-hint">{opts.hint}</span>}
+    </button>
+  );
+
+/** Whether the front matter asks for a table of contents (`toc:` at the top, or under a format). */
+export function tocEnabled(meta: Record<string, unknown> | undefined): boolean {
+  const on = (v: unknown) => v === true || v === 'true' || v === 'yes';
+  if (!meta) return false;
+  if (on(meta.toc)) return true;
+  const f = meta.format;
+  const entries = Array.isArray(f) ? f : f && typeof f === 'object' ? Object.values(f) : [];
+  return entries.some((e) => {
+    if (!e || typeof e !== 'object') return false;
+    const o = e as Record<string, unknown>;
+    return on(o.toc) || Object.values(o).some((x) => !!x && typeof x === 'object' && on((x as Record<string, unknown>).toc));
+  });
 }
 
 export function Toolbar({ editor }: { editor: Editor | null }) {
@@ -343,6 +354,23 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
     const r = editor.view.coordsAtPos(from);
     c.openPopover({ kind: 'link', pos: from, rect: { left: r.left, top: r.top, bottom: r.bottom, right: r.right } });
   };
+  const insertImage = () => c.store.set({ dialog: 'figure' });
+  const pageBreakKey = isMac ? '⌘↵' : 'Ctrl+Enter';
+  const hasToc = tocEnabled(meta as Record<string, unknown> | undefined);
+  /** References > Table of contents: turn it on (front matter toc: true), or go to it when it is on. */
+  const tocAction = () => {
+    if (!hasToc) {
+      void c.saveFrontMatter({ toc: true }, []).catch((e) => c.toast(e instanceof Error ? e.message : String(e)));
+      return;
+    }
+    if (source) {
+      c.toast('The table of contents is on (front matter toc: true). Quarto puts it after the title.');
+      return;
+    }
+    const el = document.querySelector('.qw-toc');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    else c.toast('The table of contents appears once the document has headings.');
+  };
   const v = (k: keyof NonNullable<typeof f>) => !source && !!f && !!f[k];
   const align: Align = source ? sf.align : (f?.align ?? 'left');
   /** Left / Centre / Right on the selected paragraphs (a `::: {.center}` / `{.right}` div; Left removes it). */
@@ -371,30 +399,54 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
             <ViewMenu />
             <Menu label="Insert" disabled={!on}>
               {(close) => {
-                const item = (label: string, fn: () => void, disabled = false) => (
-                  <button
-                    key={label}
-                    disabled={disabled}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => {
-                      close();
-                      fn();
-                    }}
-                  >
-                    {label}
-                  </button>
-                );
+                const item = menuItem(close);
                 return (
                   <>
                     {item('Title', () => insertTitle())}
                     <div className="qw-menu-sep" />
+                    {item('Image / figure…', insertImage)}
+                    {item('Table…', openInsertTable)}
+                    {item('Display equation', () => c.insertMath(true))}
+                    {item('Inline math', () => c.insertMath(false))}
+                    <div className="qw-menu-sep" />
+                    {CALLOUT_TYPES.map((t) => item(`Callout: ${t}`, () => c.insertCallout(t)))}
+                    <div className="qw-menu-sep" />
+                    {item('Code block', () => c.insertCodeBlock())}
+                    {item('Horizontal rule', () => c.insertRule())}
+                    {item('Page break', () => c.insertPageBreak(), { hint: source ? undefined : pageBreakKey })}
+                    <div className="qw-menu-sep" />
+                    {item('Line block (verse, addresses)', () => c.insertLineBlock())}
+                    {item('Definition list', () => c.insertDefinitionList())}
+                  </>
+                );
+              }}
+            </Menu>
+            <Menu label="References" disabled={!on}>
+              {(close) => {
+                const item = menuItem(close);
+                const err = (e: unknown) => c.toast(e instanceof Error ? e.message : String(e));
+                return (
+                  <>
                     {item('Citation…', () => c.store.set({ dialog: 'cite' }))}
                     {item('Cross-reference…', () => c.store.set({ dialog: 'xref' }))}
                     {item('Footnote', () => c.insertFootnote())}
-                    {item('Inline math', () => c.insertMath(false))}
-                    {item('Display equation', () => c.insertMath(true))}
-                    {item('Image / figure…', () => c.store.set({ dialog: 'figure' }))}
-                    {item('Table…', openInsertTable)}
+                    <div className="qw-menu-sep" />
+                    {item(hasRefs ? 'Reference list' : 'Reference list here', () => c.insertRefs(), {
+                      hint: hasRefs ? '— go to existing' : undefined,
+                      title: hasRefs ? 'The document already has a reference list div (::: {#refs}): go to it' : 'Place the reference list here (::: {#refs}) instead of at the end of the document',
+                    })}
+                    {item('Table of contents', tocAction, {
+                      hint: hasToc ? (source ? '— on' : '— go to existing') : '— add',
+                      title: hasToc
+                        ? 'The document has a table of contents (front matter toc: true), generated from the headings after the title: go to it'
+                        : 'Add a table of contents (front matter toc: true). Quarto puts it after the title, generated from the headings.',
+                    })}
+                    {hasToc &&
+                      item('Remove table of contents', () => void c.saveFrontMatter({}, ['toc']).catch(err), {
+                        disabled: meta?.toc === undefined,
+                        title: meta?.toc === undefined ? 'The table of contents is set under format: in the front matter: remove it there' : 'Remove toc: from the front matter',
+                      })}
+                    <div className="qw-menu-sep" />
                     <Sub label="Document field…" disabled={!fields.length}>
                       {fields.map((k) => (
                         <button
@@ -410,36 +462,7 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
                         </button>
                       ))}
                     </Sub>
-                    <div className="qw-menu-sep" />
-                    {CALLOUT_TYPES.map((t) => item(`Callout: ${t}`, () => c.insertCallout(t)))}
-                    <div className="qw-menu-sep" />
-                    {item('Code block', () => c.insertCodeBlock())}
-                    {item('Horizontal rule', () => c.insertRule())}
-                    <button
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => {
-                        close();
-                        c.insertPageBreak();
-                      }}
-                    >
-                      Page break
-                      {!source && <span className="qw-menu-hint">{isMac ? '⌘↵' : 'Ctrl+Enter'}</span>}
-                    </button>
-                    <div className="qw-menu-sep" />
-                    {item('Line block (verse, addresses)', () => c.insertLineBlock())}
-                    {item('Definition list', () => c.insertDefinitionList())}
-                    <div className="qw-menu-sep" />
-                    <button
-                      title={hasRefs ? 'The document already has a reference list div (::: {#refs}): go to it' : 'Place the reference list here (::: {#refs}) instead of at the end of the document'}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => {
-                        close();
-                        c.insertRefs();
-                      }}
-                    >
-                      Reference list here
-                      {hasRefs && <span className="qw-menu-hint">— go to existing</span>}
-                    </button>
+                    {item('Link / URL…', linkAction, { hint: isMac ? '⌘K' : 'Ctrl+K' })}
                   </>
                 );
               }}
@@ -453,13 +476,18 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
           </span>
           {ready && <SaveIndicator />}
         </div>
-        <div className="qw-mode-toggle" role="group" aria-label="Editing mode">
+        <div className="qw-title-right">
+          <button className="qw-tb-btn qw-tb-icon qw-settings-btn" title="Settings" aria-label="Settings" onMouseDown={(e) => e.preventDefault()} onClick={() => openSettings('editor')}>
+            <Settings aria-hidden />
+          </button>
+          <div className="qw-mode-toggle" role="group" aria-label="Editing mode">
           <button className={mode === 'visual' ? 'is-active' : ''} disabled={!ready} title={mode === 'source' ? `Switch to Visual (${modeKeyHint})` : undefined} onClick={() => void c.setMode('visual')}>
             Visual
           </button>
           <button className={mode === 'source' ? 'is-active' : ''} disabled={!ready} title={mode === 'visual' ? `Switch to Source (${modeKeyHint})` : undefined} onClick={() => void c.setMode('source')}>
             Source
           </button>
+          </div>
         </div>
       </div>
       <div className="qw-formatbar">
@@ -557,6 +585,20 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
           </Btn>
           <Btn title="Align right (::: {.right})" disabled={!on} active={on && align === 'right'} onClick={alignTo('right')}>
             <AlignRight aria-hidden />
+          </Btn>
+        </div>
+        <div className="qw-tb-group">
+          <Btn title="Image / figure" disabled={!on} onClick={insertImage}>
+            <ImagePlus aria-hidden />
+          </Btn>
+          <Btn title="Table" disabled={!on} onClick={openInsertTable}>
+            <Table aria-hidden />
+          </Btn>
+          <Btn title={source ? 'Page break' : `Page break (${pageBreakKey})`} disabled={!on} onClick={() => c.insertPageBreak()}>
+            <SeparatorHorizontal aria-hidden />
+          </Btn>
+          <Btn title="Equation" disabled={!on} onClick={() => c.insertMath(true)}>
+            <Sigma aria-hidden />
           </Btn>
         </div>
         </div>

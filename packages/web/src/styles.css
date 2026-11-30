@@ -80,8 +80,8 @@ select.qw-style-select, select.qw-input, .qw-te select, .qw-git-settings select 
 .qw-main { flex: 1; display: flex; min-height: 0; }
 
 /* ---------------------------------------------------------------- top bar
-   Title bar: app mark, document name + save state over the File/View/Insert/Table menus, the
-   Visual/Source switch at the right. Format bar beneath: a rounded tool strip, with the review
+   Title bar: app mark and the File/View/Insert/References/Table menus, the document name + save
+   state in the middle, the settings gear and the Visual/Source switch at the right. Format bar beneath: a rounded tool strip, with the review
    controls in their own strip over the right pane. */
 .qw-toolbar { position: relative; z-index: 20; display: flex; flex-direction: column; background: var(--qw-pane); border-bottom: 1px solid var(--qw-line); flex: none; }
 .qw-titlebar { display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; align-items: center; gap: var(--qw-s4); padding: var(--qw-s2) var(--qw-s4) var(--qw-s1) var(--qw-s3); min-width: 0; }
@@ -100,7 +100,8 @@ select.qw-style-select, select.qw-input, .qw-te select, .qw-git-settings select 
 .qw-menu-list, .qw-popover, .qw-modal, .qw-modal-backdrop, .qw-toast { -webkit-app-region: no-drag; }
 /* the document name, centred in the window */
 .qw-title-line { display: flex; align-items: baseline; justify-content: center; gap: var(--qw-s2); min-width: 0; }
-.qw-titlebar > .qw-mode-toggle { justify-self: end; }
+.qw-title-right { justify-self: end; display: flex; align-items: center; gap: var(--qw-s2); }
+.qw-settings-btn { color: var(--qw-muted); }
 .qw-docname { font-size: var(--qw-fs-lg); font-weight: 600; letter-spacing: -0.005em; color: var(--qw-ink); max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qw-save { flex: none; white-space: nowrap; font-size: var(--qw-fs-sm); color: var(--qw-muted); }
 .qw-save-unsaved { color: #8a6d1d; }
@@ -172,7 +173,7 @@ select.qw-style-select, select.qw-input, .qw-te select, .qw-git-settings select 
   box-shadow: var(--qw-shadow-page); border-radius: 2px;
   padding: 80px 88px 96px; font-family: var(--qw-serif); font-size: 16px; line-height: 1.55;
 }
-.qw-page-source { padding: 0; font-family: var(--qw-mono); font-size: 13.5px; min-height: 80vh; }
+.qw-page-source { padding: 0; font-family: var(--qw-mono); min-height: 80vh; }
 .qw-source .cm-editor { min-height: 80vh; }
 .qw-source .cm-editor.cm-focused { outline: none; }
 .qw-source .cm-scroller { font-family: var(--qw-mono); line-height: 1.55; }

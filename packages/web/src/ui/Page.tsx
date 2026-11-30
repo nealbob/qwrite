@@ -6,13 +6,16 @@ import { cleanTitle, requestTitle, titlePatch, titleUi } from '../page/title';
 import { useStore } from '../state/store';
 import { derivePageStyle, defaultTarget, availableTargets, type PreviewTarget } from '../page/style';
 import { sheetGeometry, styleToVars } from '../page/css';
-import { getPagePrefs, setPagePrefs, usePagePrefs, ZOOMS, type Zoom } from '../page/prefs';
+import { fitScale, getPagePrefs, setPagePrefs, stepZoom, usePagePrefs } from '../page/prefs';
 import { pageAt, pageConfig, pageLayout } from '../page/plugin';
 import { installLinkClicks } from './links';
 import { api } from '../api';
 import type { ReferenceDocStyle } from '@qwrite/core/types';
 import { useTemplateSpecs } from './templateStatus';
+import { isMac } from './modeKey';
 import '../page/page.css';
+
+const mod = isMac ? '⌘' : 'Ctrl';
 
 export function metaString(v: unknown): string {
   if (v == null) return '';
@@ -312,6 +315,9 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
   }, [geo.widthPx]);
 
   const zoom = prefs.zoom === 'fit' ? fit : prefs.zoom;
+  useEffect(() => {
+    if (visible) fitScale.set({ v: fit });
+  }, [fit, visible]);
   const vars = styleToVars(style, prefs.pageBreaks) as CSSProperties;
   const cls = ['qw-page', 'qw-pv', `qw-pv-${style.engine}`, paging ? 'is-paged' : 'is-continuous', style.columns > 1 ? 'is-columns' : '', prefs.htmlComments ? 'qw-show-comments' : '', prefs.hyphenate ? 'qw-hyphenate' : ''].join(' ');
   return (
@@ -407,13 +413,20 @@ export function PageMenuItems() {
       <button role="menuitemcheckbox" aria-checked={prefs.htmlComments} onMouseDown={keep} onClick={() => set({ htmlComments: !prefs.htmlComments })}>
         <span className="qw-menu-check">{prefs.htmlComments ? '✓' : ''}</span>Show HTML comments
       </button>
-      <div className="qw-menu-head">Zoom</div>
-      {ZOOMS.map((z: Zoom) => (
-        <button key={String(z)} role="menuitemradio" aria-checked={prefs.zoom === z} onMouseDown={keep} onClick={() => set({ zoom: z })}>
-          <span className="qw-menu-check">{prefs.zoom === z ? '●' : ''}</span>
-          {z === 'fit' ? 'Fit width' : `${Math.round(z * 100)}%`}
-        </button>
-      ))}
+      <div className="qw-menu-head">Zoom{prefs.zoom !== 'fit' ? ` · ${Math.round(prefs.zoom * 100)}%` : ''}</div>
+      <button role="menuitemradio" aria-checked={prefs.zoom === 'fit'} onMouseDown={keep} onClick={() => set({ zoom: 'fit' })}>
+        <span className="qw-menu-check">{prefs.zoom === 'fit' ? '●' : ''}</span>Fit width
+      </button>
+      <button role="menuitemradio" aria-checked={prefs.zoom === 1} onMouseDown={keep} onClick={() => set({ zoom: 1 })}>
+        <span className="qw-menu-check">{prefs.zoom === 1 ? '●' : ''}</span>Actual size (100%)
+        <span className="qw-menu-hint">{mod}+0</span>
+      </button>
+      <button role="menuitem" onMouseDown={keep} onClick={() => set({ zoom: stepZoom(prefs.zoom, 1) })}>
+        <span className="qw-menu-check" />Zoom in<span className="qw-menu-hint">{mod}+=</span>
+      </button>
+      <button role="menuitem" onMouseDown={keep} onClick={() => set({ zoom: stepZoom(prefs.zoom, -1) })}>
+        <span className="qw-menu-check" />Zoom out<span className="qw-menu-hint">{mod}+−</span>
+      </button>
       <div className="qw-menu-sep" />
     </>
   );

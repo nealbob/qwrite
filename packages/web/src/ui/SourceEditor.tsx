@@ -109,10 +109,15 @@ export function SourceEditor({ active = true }: { active?: boolean }) {
         ],
       });
     };
-    const view = new EditorView({ parent: host.current, state: makeState(c.sourceText, c.sourceCursor) });
+    const el = host.current;
+    const setFontSize = () => (el.style.fontSize = `${sourcePrefs.get().fontSize}px`);
+    setFontSize();
+    const view = new EditorView({ parent: el, state: makeState(c.sourceText, c.sourceCursor) });
     const offPrefs = sourcePrefs.subscribe(() => {
       const p = prefsExt();
+      setFontSize();
       view.dispatch({ effects: [scheme.reconfigure(p.scheme), numbers.reconfigure(p.numbers), wrap.reconfigure(p.wrap), vimC.reconfigure(p.vim)] });
+      view.requestMeasure();
     });
     // The bibliography or the labels changed: completions, hover cards and missing-key marks follow.
     let citeCtx = citeContextOf(c);
@@ -180,5 +185,5 @@ export function SourceEditor({ active = true }: { active?: boolean }) {
     return () => life.current?.deactivate();
   }, [active, c]);
 
-  return <div className={`qw-source`} ref={host} />;
+  return <div className="qw-source" ref={host} />;
 }

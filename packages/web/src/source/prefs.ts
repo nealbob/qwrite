@@ -1,4 +1,4 @@
-/** Source-mode view preferences (colour scheme, line numbers, soft wrap), persisted in localStorage. */
+/** Source-mode view preferences (colour scheme, line numbers, soft wrap, font size), persisted in localStorage. */
 import { Store, useStore } from '../state/store';
 import { DEFAULT_SCHEME, SCHEMES } from './themes';
 
@@ -7,10 +7,23 @@ export interface SourcePrefs {
   lineNumbers: boolean;
   wrap: boolean;
   vim: boolean;
+  /** Editor font size in px (Ctrl+= / Ctrl+- in source mode). */
+  fontSize: number;
+}
+
+/** The source font sizes offered, and stepped through by the zoom keys. */
+export const SOURCE_FONT_SIZES = [10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28];
+export const DEFAULT_SOURCE_FONT_SIZE = 14;
+
+/** The next size up (dir 1) or down (dir -1) from `size`, clamped to the list. */
+export function stepSourceFontSize(size: number, dir: 1 | -1): number {
+  const l = SOURCE_FONT_SIZES;
+  if (dir > 0) return l.find((s) => s > size) ?? l[l.length - 1];
+  return [...l].reverse().find((s) => s < size) ?? l[0];
 }
 
 const KEY = 'qwrite.source.prefs';
-const DEFAULTS: SourcePrefs = { scheme: DEFAULT_SCHEME, lineNumbers: true, wrap: true, vim: false };
+const DEFAULTS: SourcePrefs = { scheme: DEFAULT_SCHEME, lineNumbers: true, wrap: true, vim: false, fontSize: DEFAULT_SOURCE_FONT_SIZE };
 
 function load(): SourcePrefs {
   try {
@@ -20,6 +33,7 @@ function load(): SourcePrefs {
       lineNumbers: typeof j.lineNumbers === 'boolean' ? j.lineNumbers : DEFAULTS.lineNumbers,
       wrap: typeof j.wrap === 'boolean' ? j.wrap : DEFAULTS.wrap,
       vim: typeof j.vim === 'boolean' ? j.vim : DEFAULTS.vim,
+      fontSize: SOURCE_FONT_SIZES.includes(j.fontSize) ? j.fontSize : DEFAULTS.fontSize,
     };
   } catch {
     return { ...DEFAULTS };

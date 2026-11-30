@@ -11,6 +11,7 @@ import { Dialogs } from './Dialogs';
 import { SuggestMenu, Toast } from './Overlays';
 import { SourceEditor } from './SourceEditor';
 import { isModeSwitchKey } from './modeKey';
+import { installZoom } from './zoom';
 import { FileDialog } from '../files/FileDialog';
 import { StartScreen } from '../files/StartScreen';
 import { ReviewOverlays, StatusBar, reviewTabs } from '../review/ui';
@@ -71,6 +72,7 @@ export function App({ controller, extraTabs }: { controller: DocController; extr
 
   useEffect(() => initGit(controller), [controller]);
   useEffect(() => initMemory(controller), [controller]);
+  useEffect(() => installZoom(controller), [controller]);
 
   useEffect(() => {
     // Visual <-> Source from anywhere (capture phase, so ProseMirror, CodeMirror and Vim never see the key).
