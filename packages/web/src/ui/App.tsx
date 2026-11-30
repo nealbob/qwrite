@@ -14,6 +14,7 @@ import { isModeSwitchKey } from './modeKey';
 import { installZoom } from './zoom';
 import { FileDialog } from '../files/FileDialog';
 import { StartScreen } from '../files/StartScreen';
+import { TemplateGalleryDialog } from '../files/TemplateGallery';
 import { ReviewOverlays, StatusBar, reviewTabs } from '../review/ui';
 import { TableOverlays } from '../table/TableUI';
 import { GitDialogs } from '../git/GitUI';
@@ -127,6 +128,7 @@ export function App({ controller, extraTabs }: { controller: DocController; extr
         <SettingsDialog />
         <StatsDialog />
         <FileDialog />
+        <TemplateGalleryDialog />
         <Toast />
         <ReviewOverlays editor={editor} />
         <TableOverlays editor={editor} />

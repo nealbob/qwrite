@@ -1,0 +1,35 @@
+---
+format:
+  letter-modern-docx: default
+  letter-modern-typst: default
+  letter-modern-html: default
+---
+
+# Ada Example
+
+12 Sample Street, Sometown 3000 · 0400 000 000 · ada@example.com
+
+------------------------------------------------------------------------
+
+Mr Sam Reader\
+Example Community Trust\
+1 Example Road\
+Sometown 3000 [30 June 2026]{.right}
+
+Dear Mr Reader,
+
+**Re: support for the river walk project**
+
+Thank you for your letter of 12 June. Say in one sentence what this letter is about and what you are asking for.
+
+Give the details in the next paragraph or two: what has happened, what you propose and what it would cost.
+
+Say what you will do next and when, and how the reader can reach you.
+
+Kind regards,
+
+\
+\
+
+Ada Example\
+Project coordinator

@@ -1,0 +1,38 @@
+---
+format:
+  letter-docx: default
+  letter-typst: default
+  letter-html: default
+---
+
+::: {.right}
+Ada Example\
+12 Sample Street\
+Sometown 3000\
+ada@example.com
+:::
+
+30 June 2026
+
+Ms Jo Recipient\
+Head of Recruitment\
+Example Organisation\
+1 Example Road\
+Sometown 3000
+
+**Application for the position of Senior Analyst (reference 2026-114)**
+
+Dear Ms Recipient,
+
+I am writing to apply for the position of Senior Analyst advertised on your website. Say in one or two sentences who you are and why this role.
+
+Use the next paragraph for the evidence: what you have done that matches what the role asks for, with one or two concrete results.
+
+Close with what you would bring to the organisation, and say that you would welcome the chance to discuss the role.
+
+Yours sincerely,
+
+\
+\
+
+Ada Example

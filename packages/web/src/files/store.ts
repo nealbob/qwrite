@@ -21,15 +21,17 @@ export interface FileUiState {
   defaultName?: string;
   filter?: 'html';
   onSave?: (path: string, overwrite: boolean) => Promise<void>;
+  /** 'new' mode: start from this template's starter document (File > New from template). */
+  template?: string;
+  templateTitle?: string;
 }
 
 export const fileUi = new Store<FileUiState>({ dialog: null });
 export const useFileUi = <S,>(select: (s: FileUiState) => S): S => useStore(fileUi, select);
 
-export const openFileDialog = (dialog: FileDialogMode, opts: Omit<FileUiState, 'dialog'> = {}) =>
-  fileUi.set({ dialog, startDir: undefined, onFolder: undefined, onFile: undefined, note: undefined, title: undefined, defaultName: undefined, filter: undefined, onSave: undefined, ...opts });
-export const closeFileDialog = () =>
-  fileUi.set({ dialog: null, startDir: undefined, onFolder: undefined, onFile: undefined, note: undefined, title: undefined, defaultName: undefined, filter: undefined, onSave: undefined });
+const CLEAR = { startDir: undefined, onFolder: undefined, onFile: undefined, note: undefined, title: undefined, defaultName: undefined, filter: undefined, onSave: undefined, template: undefined, templateTitle: undefined };
+export const openFileDialog = (dialog: FileDialogMode, opts: Omit<FileUiState, 'dialog'> = {}) => fileUi.set({ dialog, ...CLEAR, ...opts });
+export const closeFileDialog = () => fileUi.set({ dialog: null, ...CLEAR });
 
 /** Path of `file` relative to the folder `base`, with forward slashes (absolute if on another drive). */
 export function relativeTo(base: string, file: string): string {

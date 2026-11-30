@@ -14,3 +14,17 @@ h1.title { font-size: 2.1em; }
 figcaption, .figure-caption, caption { font-size: 0.9em; }
 #quarto-document-content table { font-size: 0.95em; }
 .footnotes { font-size: 0.86em; }
+body:has(.cover) #title-block-header { display: none; }
+.cover { position: relative; overflow: hidden; box-sizing: border-box; min-height: 90vh; margin: 0 0 3em; padding: 14.43em 2em 2em; text-align: left; }
+.cover > * { position: relative; z-index: 1; }
+.cover p { text-indent: 0; }
+.cover-title { display: block; font-family: inherit; font-size: 3.33em; font-weight: 700; line-height: 1.15; color: #1F3864; }
+.cover-subtitle { display: block; font-size: 1.52em; line-height: 1.25; }
+.cover-note { display: block; font-size: 1em; }
+.cover img.qw-cover-image { display: block; width: 100%; height: auto; margin-bottom: 1.5em; }
+.imprint { font-size: 0.86em; margin: 2em 0; }
+.imprint p { text-indent: 0; text-align: left; }
+.qw-toc-here { margin: 1em 0 2em; }
+.qw-toc-here .qw-toc-title { font-weight: 700; font-size: 2.1em; color: #1F3864; }
+.qw-toc-here ul { list-style: none; padding-left: 0; }
+.qw-toc-here .qw-toc-l2 { padding-left: 1.5em; } .qw-toc-here .qw-toc-l3 { padding-left: 3em; } .qw-toc-here .qw-toc-l4 { padding-left: 4.5em; }

@@ -1,0 +1,63 @@
+---
+title: A Short Title That Says What the Paper Finds
+author:
+  - name: Ada Example
+    affiliations:
+      - name: Department of Economics, Example University
+    email: ada@example.edu
+  - name: Ben Sample
+    affiliations:
+      - name: Institute for Applied Research
+date: 2026-06-30
+abstract: |
+  State the question, the approach and the main result in four to six sentences. Say what is new and why
+  it matters. Avoid citations and abbreviations here: the abstract is often read on its own.
+keywords: [first keyword, second keyword, third keyword]
+bibliography: assets/references.bib
+citeproc: true
+format:
+  preprint-docx: default
+  preprint-typst: default
+  preprint-html: default
+---
+
+# Introduction {#sec-intro}
+
+Open with the question and why it matters. Summarise what the paper does and finds, and how it relates to the closest earlier work [@example2020].
+
+The rest of the paper is organised as follows. @sec-model sets out the model, @sec-results the results and @sec-conclusion concludes.
+
+# Model {#sec-model}
+
+Describe the setting and the assumptions. Number the equations you refer to:
+
+$$
+y_{it} = \alpha + \beta x_{it} + \gamma_i + \varepsilon_{it}
+$$ {#eq-main}
+
+where $y_{it}$ is the outcome for unit $i$ in period $t$. @eq-main is estimated by least squares.
+
+# Results {#sec-results}
+
+Report the main estimates. @tbl-main is an example.
+
+| Variable        | Estimate | Std. error |
+|:----------------|---------:|-----------:|
+| $x$             |    0.412 |      0.051 |
+| Constant        |    1.087 |      0.230 |
+| Observations    |    1,250 |            |
+
+: Main estimates {#tbl-main}
+
+## Robustness
+
+Show that the result survives reasonable changes to the data and the specification.
+
+# Conclusion {#sec-conclusion}
+
+Restate the finding, its limits and what should come next.
+
+# References {.unnumbered}
+
+::: {#refs}
+:::

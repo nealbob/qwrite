@@ -270,7 +270,8 @@ describe('Typst, HTML and _extension.yml generators', () => {
     const ext = YAML.parse(y);
     const f = ext.contributes.formats;
     expect(f.common).toEqual({ 'tbl-cap-location': 'bottom', 'fig-cap-location': 'bottom', 'number-sections': true, crossref: { 'title-delim': '.' } });
-    expect(f.docx).toEqual({ 'reference-doc': 'reference.docx', filters: ['qwrite-tables.lua', 'qwrite-right.lua'] });
+    const cover = { path: 'qwrite-cover.lua', at: 'post-quarto' };
+    expect(f.docx).toEqual({ 'reference-doc': 'reference.docx', filters: ['qwrite-tables.lua', 'qwrite-right.lua', cover] });
     expect(f.typst).toMatchObject({
       papersize: 'us-letter',
       mainfont: 'Charter',
@@ -278,12 +279,12 @@ describe('Typst, HTML and _extension.yml generators', () => {
       'section-numbering': '1.1.1',
       'template-partials': ['page.typ'],
       'include-before-body': ['qwrite-before.typ'],
-      filters: ['qwrite-typst.lua', 'qwrite-tables.lua', 'qwrite-right.lua'],
+      filters: ['qwrite-typst.lua', 'qwrite-tables.lua', 'qwrite-right.lua', cover],
     });
     expect(f.typst.margin).toEqual({ top: '2cm', right: '2cm', bottom: '2cm', left: '2cm' });
     // A footer (the default page number): Quarto's own page numbering is left alone.
     expect(f.typst).not.toHaveProperty('page-numbering');
-    expect(f.html).toEqual({ css: ['qwrite-template.css'], filters: ['qwrite-right.lua'] });
+    expect(f.html).toEqual({ css: ['qwrite-template.css'], filters: ['qwrite-right.lua', cover] });
   });
 
   it('footer: none turns off the Typst page numbers; `---` is a full-width rule', () => {
@@ -334,7 +335,7 @@ describe('templates on disk', () => {
   it('generates next to the spec and is then up to date', async () => {
     const dir = path.join(root, '_extensions', 'house');
     const r = await generateTemplate(dir, { base: fakeBase() });
-    expect(r.written.sort()).toEqual(['_brand.yml', '_extension.yml', 'page.typ', 'qwrite-before.typ', 'qwrite-right.lua', 'qwrite-tables.lua', 'qwrite-template.css', 'qwrite-typst.lua', 'reference.docx']);
+    expect(r.written.sort()).toEqual(['_brand.yml', '_extension.yml', 'page.typ', 'qwrite-before.typ', 'qwrite-cover.lua', 'qwrite-right.lua', 'qwrite-tables.lua', 'qwrite-template.css', 'qwrite-typst.lua', 'reference.docx']);
     expect(await isStale(dir)).toBe(false);
     // The export does not add its own copies of the filters the extension runs.
     const docDir = path.join(root, 'paper', 'sub');
@@ -379,9 +380,13 @@ describe('templates on disk', () => {
 
 describe('bundled templates', () => {
   it('have generated files that match their spec (run `qwrite template templates/<name>` after editing)', async () => {
-    for (const name of ['jqas', 'article', 'cv']) {
+    const names = ['jqas', 'article', 'cv', 'cv-modern', 'letter', 'letter-modern', 'report', 'brief', 'preprint', 'working-paper'];
+    for (const name of names) {
       const dir = path.join(BUNDLED_DIR, name);
       const text = await fs.readFile(path.join(dir, SPEC_FILE), 'utf8');
+      const parsed = parseTemplateYaml(text, name);
+      expect(parsed.errors, name).toEqual([]);
+      expect(parsed.warnings, name).toEqual([]);
       expect(await fs.readFile(path.join(dir, '_extension.yml'), 'utf8')).toContain(`# qwrite-template-hash: ${specHash(text)}`);
       expect(await isStale(dir)).toBe(false);
       const { spec } = parseTemplateYaml(text);

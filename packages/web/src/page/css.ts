@@ -53,6 +53,18 @@ export function styleToVars(s: PageStyle, paged: boolean): Record<string, string
     if (s.table.padTopPt != null) v['--pv-table-pt'] = pt(s.table.padTopPt);
     if (s.table.padBottomPt != null) v['--pv-table-pb'] = pt(s.table.padBottomPt);
   }
+  if (s.cover) {
+    const c = s.cover;
+    const pt = (n: number) => `${+n.toFixed(2)}pt`;
+    v['--cv-top'] = pt(c.topPt);
+    v['--cv-bg'] = c.background ?? 'transparent';
+    v['--cv-color'] = c.color ?? 'inherit';
+    v['--cv-title-color'] = c.color ?? s.headings.color ?? 'inherit';
+    v['--cv-align'] = c.align;
+    v['--cv-title'] = pt(c.sizes.title);
+    v['--cv-subtitle'] = pt(c.sizes.subtitle);
+    v['--cv-note'] = pt(c.sizes.note);
+  }
   if (s.title) {
     v['--pv-title-fs'] = `${+s.title.sizePt.toFixed(2)}pt`;
     v['--pv-title-weight'] = String(s.title.weight);

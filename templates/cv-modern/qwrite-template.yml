@@ -1,0 +1,51 @@
+# qwrite template: a modern CV. Sans-serif throughout, a large name in teal, teal section headings, tight
+# spacing, no header or footer. Leave `title:` out of the front matter and write the name as the one
+# level-1 heading; `[text]{.right}` puts dates at the right margin.
+
+name: cv-modern
+title: CV (modern)
+description: A modern CV. A4, 1.8 cm margins, Arial 10 pt, a large teal name and teal section headings, dates at the right margin.
+
+page:
+  paper: a4
+  margins: 1.8cm
+
+fonts:
+  body: Arial
+  heading: Arial
+  mono: Consolas
+
+sizes:
+  body: 10
+  title: 26
+  subtitle: 12
+  h1: 26          # the name
+  h2: 12          # sections
+  h3: 10.5        # a job: title [dates]{.right}
+  h4: 10
+  caption: 9
+  table: 9.5
+  footnote: 8.5
+
+spacing:
+  line: 1.15
+  before: 0
+  after: 4pt
+  indent: 0
+  table-line: 1
+  table-padding: 2pt
+
+justify: false
+
+headings:
+  numbered: false
+  style: [bold, bold, bold, italic]
+  space-before: [0, 14, 8, 4]
+  space-after: [2, 4, 1, 1]
+
+colors:
+  heading: "#0F766E"
+  link: "#0F766E"
+
+header: none
+footer: none

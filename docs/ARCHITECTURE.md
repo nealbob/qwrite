@@ -980,6 +980,7 @@ captions: { table: above, figure: below, label: plain, separator: ":" }   # labe
 colors: { heading: "#000000", link: "#000000" }
 header: { left: "", center: "", right: "{title}" }   # placeholders {page} {pages} {title} {author}
 footer: { center: "{page}" }                          # or `footer: none`
+cover: { image: full-bleed, background: "#1F3A5F", color: "#FFFFFF", align: left, top: 9cm, title: 34, subtitle: 17, note: 11 }   # optional; `cover:` alone = defaults
 ```
 
 Every key is optional (defaults: A4, 2.5 cm, Times New Roman 11 pt, 1.15
@@ -1032,7 +1033,74 @@ hash of the spec text and the generator version):
 - The export's Lua filters, so a plain `quarto render` matches QWrite's
   export: `qwrite-typst.lua`, `qwrite-tables.lua` and `qwrite-right.lua`
   (below). The export adds its own copy of a filter only when the template
-  does not provide it (`templateProvidesFilters`).
+  does not provide it (`templateProvidesFilters`). Every template also runs
+  `qwrite-cover.lua` (`at: post-quarto`, below).
+
+**Covers, imprint, placed contents** (`server/src/cover.ts`; plan:
+docs/TEMPLATES_PLAN.md phase 3). In a document on a qwrite template:
+
+- The first top-level `::: {.cover}` div is the cover page. Its first picture
+  is placed by `cover.image`: `full-bleed` (behind the text, cropped to fill
+  the page) or `full-width` (above the text, at text width). The text starts
+  `cover.top` below the page's top edge, in `cover.color`, on
+  `cover.background` (cover page only); a paragraph that is only a
+  `[…]{.cover-title}` / `.cover-subtitle` / `.cover-note` span gets that size.
+  The cover page has no header or footer, and the default title block is not
+  printed (the metadata stays, so `{title}` in a header still works). A
+  template without `cover:` draws the default cover (`defaultCover`).
+- `::: {.imprint}`: the small print, at the foot of its page in Typst.
+- `::: {.toc-here}` / `:::`: the table of contents where it stands
+  (`toc-depth`, `toc-title`; Quarto's default title is "Table of contents").
+
+The filter runs after Quarto's (so `{{< meta title >}}` is already filled in)
+and sets `qwrite-cover: true` in the metadata when there is a cover. Per
+format: **Typst** calls functions generated into `qwrite-before.typ`
+(`qw-cover`: a `page()` with no header or footer, the background as `fill`
+and a full-bleed picture as its `background`, the text padded down to
+`top`; `qw-cover-title` etc.; `qw-imprint`: `v(1fr)` then small text), and
+`page.typ` wraps Quarto's `article()` to drop the title block when the flag is
+set (`authors: none`, not `()`, which would draw an empty grid and start a
+blank page). The TOC is `#outline()`. **Word**: paragraph styles in
+`reference.docx` (Cover Top, an empty paragraph whose space-before puts the
+text at `top`; Cover Picture/Title/Subtitle/Note/Text; Imprint), bookmarks
+`_qwcover_start` / `_qwcover_img`, a page break after the cover, `titlePg`
+in the section (no header/footer on page 1), and Pandoc's title-block styles
+hidden (`w:vanish`) in a template with a cover. Without a background or
+full-bleed picture the cover text uses `cover.color`; with them Word alone
+could not show them, so the reference document keeps the heading colour and
+**qwrite's export** (`applyDocxCover`, after `unwrapDocxFloatTables`) adds
+what a reference document cannot: the picture as a page-size anchored
+drawing behind the text (`a:srcRect` crops it to the page's shape), the
+background as a page-size one-colour PNG behind it, and the cover colour in
+the cover styles (edited within each style: Pandoc rewrites `styles.xml`, an
+empty `<w:rPr>` becomes `<w:rPr />`). A plain `quarto render` gives a
+plainer cover: the picture at text width (no more than 9 cm high, so it stays
+on page 1), text in the template's colours. The TOC is a TOC field (dirty, so
+Word offers to update it on opening). **HTML**: CSS (`coverCss`) and the title
+block hidden with `body:has(.cover)`; the TOC is a list of links.
+
+**Page view**: `derivePageStyle` sets `cover` (the template's, or the default)
+when the previewed format comes from a qwrite template; the sheet gets
+`qw-cover-on` (and `qw-cover-bleed`) and `--cv-*` variables, and DivView
+draws `.cover` as a page: the text area's height (so pagination starts the
+next block on page 2), the background painted over the margins by
+`::before`, a full-bleed picture absolutely placed over the whole sheet with
+the text paragraphs stacked above it, the page break after it transparent
+with no number. `.imprint` is small text (at the top of its page, not the
+foot), `.toc-here` draws the generated contents (`PlacedToc`).
+
+**Starter documents and New from template** (phase 1). A template folder may
+hold `template.qmd` (Quarto's name) and `assets/` (pictures, `.bib`). `POST
+/api/fs/new { path, template }` (`newDocumentFromTemplate`) installs the
+template for the document's folder, copies `assets/` beside the document
+(existing files kept) and writes the starter (never over a file). An installed
+bundled template is a copy of its spec only, so its starter comes from the
+bundled folder (`starterDir`; `listTemplates` marks it `starter`). `GET
+/api/template/list?dir=` works with no document open. The start screen and
+File > New from template… show the templates with a starter as cards
+(`web/src/files/TemplateGallery.tsx`), each a small page drawn from the spec
+(paper shape, cover colours, heading colour and font), then the file dialog
+in `new` mode with the template.
 
 **Right-aligned text**: `[text]{.right}` puts text at the right margin, for a
 CV's dates (`### Senior Economist [2015 – present]{.right}`) or a letter's
@@ -1103,18 +1171,30 @@ the tab follows the document to its new template unless there are unsaved
 changes.
 
 **Bundled templates** (`templates/<name>/`, spec plus generated files, so each
-folder is also a usable Quarto extension): `jqas` (Journal of Quantitative
-Analysis in Sports submissions; replaces `make_reference_docx.py` and
-`jqas-reference.docx`, now `templates/jqas/reference.docx`) and `article`
-(A4, 2.5 cm, 11 pt) and `cv` (a CV or cover letter: A4, 2 cm, 10.5 pt
-Calibri, navy headings, no header or footer). `cv` expects no `title:`: the
-name is the level-1 heading, sections are level 2, a job is a level-3
-heading with its dates in a `.right` span, and `---` draws the rule under the
-contact line. A test fails when a bundled spec changes without
-regenerating (`qwrite template templates/<name>`).
+folder is also a usable Quarto extension; those marked * have a starter
+document): `jqas` (Journal of Quantitative Analysis in Sports submissions;
+replaces `make_reference_docx.py` and `jqas-reference.docx`, now
+`templates/jqas/reference.docx`), `article` (A4, 2.5 cm, 11 pt), `cv`* (a
+classic CV or cover letter: A4, 2 cm, 10.5 pt Calibri, navy headings, no
+header or footer), `cv-modern`* (Arial, teal), `letter`* (formal: Georgia,
+sender block in `::: {.right}`), `letter-modern`* (a letterhead from the
+level-1 heading and a rule), `report`* (full-bleed picture cover with white
+text, imprint page, placed contents, numbered sections), `brief`* (policy
+brief: coloured cover with a full-width picture), `preprint`* (arXiv-style:
+New Computer Modern, title block and abstract from the front matter) and
+`working-paper`* (economics working paper: a title page as a cover without
+picture or colour, abstract, JEL codes, keywords; 12 pt, 1.5 lines). The CVs
+and letters expect no `title:`: the name is the level-1 heading, sections are
+level 2, a job is a level-3 heading with its dates in a `.right` span, and
+`---` draws the rule under the contact line. The cover pictures are generated
+(`node scripts/make-cover-art.mjs`), so there is nothing to license. A test
+fails when a bundled spec changes without regenerating (`qwrite template
+templates/<name>`) or has errors or warnings.
 
-Limitations: one header/footer for all pages (no first-page or odd/even
-variants); caption label styling is Typst only; heading weight in the preview
+Limitations: one header/footer for all pages (no odd/even variants; the first
+page differs only in a template with a cover, which has none there); page
+numbering runs through the cover (it is page 1); the Template editor has no
+fields for `cover:` yet (edit the YAML); caption label styling is Typst only; heading weight in the preview
 is that of level 1 (italics from the first italic level); Typst font names
 must be installed (Typst falls back with a warning); `article.with` assumes
 Quarto's default Typst template (a custom `typst-template.typ` without

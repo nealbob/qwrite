@@ -1,6 +1,29 @@
 # QWrite templates, covers and output proofs: plan
 
-Status: proposal, nothing built. Date: 2026-11-30.
+Status: first cut built (2026-11-30), see "Progress". Date: 2026-11-30.
+
+## Progress
+
+First cut, 2026-11-30 (details in docs/ARCHITECTURE.md, "Templates"):
+
+- **Phase 1, done:** `template.qmd` + `assets/` per template, `POST /api/fs/new
+  { template }`, File > New from template. MCP `create_document` does not take
+  a template yet.
+- **Phase 1b, partly:** template cards on the start screen and in a dialog,
+  drawn from the spec. Not yet: the Open tab, document thumbnails, My
+  templates.
+- **Phase 3, done:** `cover:` in the spec, `.cover` / `.imprint` /
+  `.toc-here` in Typst, Word, HTML and the page view. The Template editor has
+  no cover fields yet.
+- **Phase 4, mostly:** qwrite's Word export draws the full-bleed picture,
+  the background and the cover text colour; page 1 has no header or footer
+  (`titlePg`). Not yet: section breaks (roman numbering, body restarting at 1).
+- **Templates:** eight new or updated bundled templates, two per kind: `cv`,
+  `cv-modern`, `letter`, `letter-modern`, `report`, `brief`, `preprint`,
+  `working-paper`, each with a starter document; generated cover art
+  (`scripts/make-cover-art.mjs`).
+- Phases 1c, 2, 5, 6 and 7: not started. Next: phase 1c (making templates
+  from documents), then the proof pane.
 
 ## Goal
 
@@ -66,9 +89,74 @@ Findings from the discussion, recorded so we don't revisit them:
   following a few rules. That is QWrite's sweet spot, and the best source for it
   is the journal's author guidelines (as for JQAS), not its LaTeX template.
 
+## How templates are made and changed
+
+Decided in discussion (2026-12-01). A template is a **look** (the spec,
+`qwrite-template.yml`) plus a **starting document** (`template.qmd` and its
+`assets/`). Any document in progress can become a template, and the usual way
+to make one is to start from the closest existing template, change the
+document until it is right, and save it as a template.
+
+**Two kinds of link, as now:**
+
+- A document is linked to the copy of its template in its own folder
+  (`_extensions/<name>/`). Editing that copy (the Template tab) changes every
+  document *in that folder* on that template at its next export; other
+  folders' copies and the bundled or library original are untouched.
+- A document's own overrides (front matter such as `mainfont:` under its
+  format; attributes on its cover block, see below) change that document only.
+
+**Save as template** (File menu): a snapshot, like Word's "Save as template".
+Existing documents, including the one it was made from, do not change.
+
+1. Asks for a name and a description, and whether to keep the text as it is
+   or keep the headings and clear the body text (a finished report usually
+   should not become the next one's starter).
+2. Writes a new template to the personal library, `~/.qwrite/templates/<name>/`
+   ("My templates", from phase 1b, moved forward for this):
+   - the spec: the folder's template with the document's overrides folded in
+     (front-matter page and font options, cover block attributes);
+   - the document as `template.qmd`, without comments or tracked-change
+     history, its `format:` renamed to the new template's formats;
+   - the pictures and bibliography it refers to, copied into `assets/` with the
+     links rewritten.
+3. The new template appears in the gallery under *My templates* at once, and
+   *New from template* and *Use template* install from the library as they do
+   from the bundled folder.
+
+**Cover overrides in the document.** Attributes on the cover block override
+the template's `cover:` for that document only, so a cover can be designed in
+the document with the live preview:
+
+    ::: {.cover background="#7A1F1F" image="full-width" color="#FFFFFF" top="8cm"}
+
+The Typst cover function takes these as parameters, the Word export pass and
+the HTML output read them from the block, the page view draws them. *Save as
+template* folds them into the new template's spec. (This replaces the earlier
+idea of a separate "Save as the template's cover" button.)
+
+**The Template tab stays**, as the way to change the current folder's copy of
+a template directly, and gains the cover fields it lacks (image placement,
+background and text colour, alignment, top, sizes).
+
 ## Phases
 
-Recommended order: 1, 1b, 2, 3, 5, 4, 6, 7. Each phase is useful on its own.
+Recommended order: 1, 1b, 3, 1c, 5, 4, 2, 6, 7. Each phase is useful on its
+own. Phase 1c (authoring) comes before the proof pane: it is what makes the
+templates the writer's own.
+
+### Phase 1c: making templates from documents
+
+- "My templates" library (`~/.qwrite/templates/`) listed by `listTemplates`
+  (project, then library, then bundled), installable like a bundled one.
+- File > Save as template… as described in "How templates are made and
+  changed": spec merge (template + front-matter overrides + cover
+  attributes), starter from the document (text kept or headings only), assets
+  copied, links rewritten.
+- Cover block attributes as per-document overrides, in every format and the
+  page view.
+- Cover fields in the Template tab.
+- MCP: `create_document` takes a `template` (phase 1 left this out).
 
 ### Phase 1: starter documents and *New from template*
 
@@ -398,20 +486,20 @@ Recommendations; the ones marked **(you)** need your call.
    (phase 4), no `cover.docx` merge.** Decided in discussion (2026-11-30).
 3. **Proof pane instead of an exact editor**, and the page view's format switch
    folds into it. Decided in discussion (2026-11-30).
-4. **(you)** Phase order: proof pane (5) before the Word fix-up pass (4)? The
-   proof pane makes phase 4's results visible, and Word users get value from it
-   at once. Recommendation: yes.
-5. **(you)** Which organisation-style report to use as the phase 3 test case.
-   The bundled example must use generic art; a real organisation's template is
-   built by its own staff from its own files.
-6. **(you)** Whether to support ONLYOFFICE for Word proofs, depending on what its
-   command line offers.
+4. **Proof pane (5) before the rest of the Word fix-up pass (4).** Decided
+   (2026-11-30, defaults accepted).
+5. **Test cases: generic bundled templates**, two per kind (CV, letter, report,
+   academic), with generated art. Decided (2026-11-30); built.
+6. **ONLYOFFICE: not for now.** Decided (2026-11-30).
 7. Proof refresh on save and on demand, not on pause (code execution cost).
 8. Gallery thumbnails in the app cache (`~/.qwrite/thumbs/`), not beside the
    documents; template thumbnails in the template folder.
-9. **(you)** Whether the gallery opens on the *New* or the *Open* tab when there
-   are recent documents. Recommendation: *Open* when there are any, *New*
-   otherwise.
+9. **The gallery opens on *Open* when there are recent documents, *New*
+   otherwise.** Decided (2026-11-30, default accepted).
+10. **Templates are made from documents** ("Save as template", a snapshot into
+    "My templates"); a folder's template copy stays live for that folder's
+    documents; cover settings can be overridden on the cover block. Decided
+    (2026-12-01).
 
 ## Risks and unknowns
 

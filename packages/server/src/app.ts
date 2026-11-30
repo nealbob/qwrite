@@ -11,7 +11,21 @@ import { AssetWatcher } from './assets.js';
 import { DocService } from './doc.js';
 import { ExportService } from './export.js';
 import { referenceDocFor } from './refdoc.js';
-import { createTemplate, findExtensionDir, formatWithoutTemplate, formatWithTemplate, generateTemplate, installTemplate, listFonts, readSpecFile, saveSpec, SPEC_FILE, templateStatus } from './template.js';
+import {
+  createTemplate,
+  findExtensionDir,
+  formatWithoutTemplate,
+  formatWithTemplate,
+  generateTemplate,
+  installTemplate,
+  listFonts,
+  listTemplates,
+  newDocumentFromTemplate,
+  readSpecFile,
+  saveSpec,
+  SPEC_FILE,
+  templateStatus,
+} from './template.js';
 import { McpClients, clientDisplayName, createMcpServer, requestAuthor, type AppContext, type McpClientInfo } from './mcp.js';
 import { ReviewService } from './review.js';
 import { StatsService } from './stats.js';
@@ -389,6 +403,11 @@ export async function createQwriteApp(
     return hit.dir;
   };
   app.get('/api/template', wrap(async () => templateStatus(await doc.getMeta(), doc.dir)));
+  // Templates for File > New from template; works with no document open (then: those near `dir`, and the bundled ones).
+  app.get(
+    '/api/template/list',
+    wrap(async (req) => ({ templates: await listTemplates(typeof req.query.dir === 'string' && req.query.dir ? req.query.dir : (cur?.doc.dir ?? process.cwd())) })),
+  );
   app.post(
     '/api/template/generate',
     wrap(async (req) => {
@@ -472,6 +491,13 @@ export async function createQwriteApp(
     '/api/fs/new',
     wrap(async (req) => {
       const abs = await checkCreatable(req.body?.path);
+      const template = req.body?.template;
+      if (typeof template === 'string' && template) {
+        // File > New from template: the template's starter document, its assets beside it, the template installed.
+        await newDocumentFromTemplate(abs, template);
+        await switchTo(abs);
+        return { path: abs };
+      }
       try {
         await fs.promises.writeFile(abs, newDocText(abs, req.body?.title), { encoding: 'utf8', flag: 'wx' });
       } catch (e) {

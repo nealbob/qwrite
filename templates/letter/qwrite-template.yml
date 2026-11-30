@@ -1,0 +1,43 @@
+# qwrite template: a formal letter. The sender's address at the right, then the date, the recipient, a
+# bold subject line, the letter and the sign-off. A4, Georgia 11 pt, no header, footer or title block:
+# leave `title:` out of the front matter. `::: {.right}` aligns the sender's block to the right margin.
+
+name: letter
+title: Letter (formal)
+description: A formal letter. A4, 2.5 cm margins, Georgia 11 pt, the sender's address at the right margin, no header or footer.
+
+page:
+  paper: a4
+  margins: {top: 2.5cm, right: 2.5cm, bottom: 2.5cm, left: 2.5cm}
+
+fonts:
+  body: Georgia
+  heading: Georgia
+  mono: Consolas
+
+sizes:
+  body: 11
+  title: 16
+  h1: 14
+  h2: 12
+  h3: 11
+  footnote: 9
+
+spacing:
+  line: 1.2
+  before: 0
+  after: 10pt
+  indent: 0
+
+justify: false
+
+headings:
+  numbered: false
+  style: [bold, bold, bold, italic]
+
+colors:
+  heading: "#000000"
+  link: "#1F3864"
+
+header: none
+footer: none

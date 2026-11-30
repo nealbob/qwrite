@@ -12,6 +12,10 @@ $endif$
 #set par(leading: 7.92pt, spacing: 7.92pt + 6pt)
 #show heading: set text(font: ("Arial",), fill: rgb("#000000"))
 #let article = article.with(heading-family: ("Arial",), title-size: 17pt, subtitle-size: 13pt)
+$if(qwrite-cover)$
+#let qw-article = article
+#let article(..args) = qw-article(..args.pos(), ..(args.named() + (title: none, subtitle: none, authors: none, date: none, abstract: none)))
+$endif$
 #show heading.where(level: 1): set text(size: 14pt, weight: "bold", style: "normal")
 #show heading.where(level: 1): set block(above: 24pt, below: 11.5pt)
 #show heading.where(level: 2): set text(size: 12.5pt, weight: "bold", style: "normal")

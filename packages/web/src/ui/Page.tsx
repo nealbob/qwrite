@@ -239,6 +239,26 @@ function Toc({ editor, depth, title, numbered, withPages }: { editor: Editor | n
   );
 }
 
+/**
+ * A `::: {.toc-here}` div: the table of contents where the writer put it (cover.ts makes it a Word TOC
+ * field, Typst's outline, an HTML list). Depth and title from `toc-depth` / `toc-title`.
+ */
+export function PlacedToc({ editor }: { editor: Editor | null }) {
+  const meta = useAppState((s) => s.payload?.meta) as Record<string, unknown> | undefined;
+  const paging = useStore(pageConfig, (c) => c.paging);
+  // Numbers only when the previewed format numbers its sections (the page sheet sets secDepth).
+  const numbered = useStore(pageConfig, (c) => c.secDepth > 0);
+  const depth = Number(metaString(meta?.['toc-depth'])) || 3;
+  // Quarto's own default title (English), which the exports print.
+  const title = metaString(meta?.['toc-title']) || 'Table of contents';
+  return (
+    <div className="qw-toc-placed" contentEditable={false}>
+      <Toc editor={editor} depth={depth} title={title} numbered={numbered} withPages={paging} />
+      <div className="qw-toc-placed-hint">Table of contents (filled in when exported)</div>
+    </div>
+  );
+}
+
 /** The `reference-doc:` values in the front matter, as a change key ('' when none is set). */
 function referenceDocKey(meta: Record<string, unknown> | undefined): string {
   const f = meta?.format;
@@ -319,7 +339,18 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
     if (visible) fitScale.set({ v: fit });
   }, [fit, visible]);
   const vars = styleToVars(style, prefs.pageBreaks) as CSSProperties;
-  const cls = ['qw-page', 'qw-pv', `qw-pv-${style.engine}`, paging ? 'is-paged' : 'is-continuous', style.columns > 1 ? 'is-columns' : '', prefs.htmlComments ? 'qw-show-comments' : '', prefs.hyphenate ? 'qw-hyphenate' : ''].join(' ');
+  const cls = [
+    'qw-page',
+    'qw-pv',
+    `qw-pv-${style.engine}`,
+    paging ? 'is-paged' : 'is-continuous',
+    style.columns > 1 ? 'is-columns' : '',
+    prefs.htmlComments ? 'qw-show-comments' : '',
+    prefs.hyphenate ? 'qw-hyphenate' : '',
+    // A template's `::: {.cover}` is drawn as its cover page (page.css); without a template it stays a plain div.
+    style.cover ? 'qw-cover-on' : '',
+    style.cover?.image === 'full-bleed' ? 'qw-cover-bleed' : '',
+  ].join(' ');
   return (
     <div ref={wrapRef} className="qw-zoom" style={{ zoom, display: visible ? undefined : 'none' }}>
       <article className={cls} style={vars} lang={meta?.lang || prefs.hyphenate ? style.lang : undefined}>

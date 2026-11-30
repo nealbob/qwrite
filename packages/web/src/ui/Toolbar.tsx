@@ -18,6 +18,7 @@ import { lookupMeta, metaKeys } from '../pandoc/shortcode';
 import { isMac, modeKeyHint } from './modeKey';
 import { MenuPanel } from './MenuPanel';
 import { closeDocument, openFileDialog, openPath, quitApp, revealDocument } from '../files/store';
+import { openTemplateGallery } from '../files/TemplateGallery';
 import { setPanes, usePanes } from './panes';
 import { openGitDialog, startSync } from '../git/store';
 import { openSettings } from './settingsUi';
@@ -188,6 +189,7 @@ function FileMenu() {
         return (
           <>
             {item('New…', () => openFileDialog('new'))}
+            {item('New from template…', () => openTemplateGallery())}
             {item('Open…', () => openFileDialog('open'))}
             <Sub label="Open recent" onOpen={() => api.fsRecent().then((r) => setRecent(r.recent)).catch(() => setRecent([]))}>
               {recent === null && <span className="qw-menu-note">Loading…</span>}

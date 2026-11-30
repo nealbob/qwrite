@@ -27,6 +27,7 @@ export { reconcile, merge3 } from './reconcile.js';
 export {
   normalizeTemplateSpec,
   defaultTemplateSpec,
+  defaultCover,
   lengthPt,
   splitPlaceholders,
   templateFormats,

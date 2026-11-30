@@ -13,6 +13,7 @@ import { setKv } from './FigureView';
 import { LabelChip } from '../../ui/LabelChip';
 import { isTableNoteAttr } from '../paraStyle';
 import { alignOfAttr } from '../align';
+import { PlacedToc } from '../../ui/Page';
 
 export const CALLOUT_TYPES = ['note', 'tip', 'warning', 'important', 'caution'];
 const htmlOpts = { math: renderTex, image: fileUrl };
@@ -69,6 +70,36 @@ export function DivView(props: NodeViewProps) {
   }
   const align = alignOfAttr(props.node.attrs.pattr);
   const pattr = props.node.attrs.pattr as PandocAttr;
+  if (pattr[1].includes('cover')) {
+    // `::: {.cover}`: with a qwrite template, the cover page (page.css `.qw-cover-on`); else a plain div.
+    return (
+      <NodeViewWrapper className="qw-div qw-cover" title="Cover page (::: {.cover})">
+        {pattr[0] && <LabelChip label={pattr[0]} props={props} />}
+        <div className="qw-div-label" contentEditable={false}>
+          {attrLabel(pattr)}
+        </div>
+        <NodeViewContent className="qw-cover-body" />
+      </NodeViewWrapper>
+    );
+  }
+  if (pattr[1].includes('imprint')) {
+    // `::: {.imprint}`: the small print (copyright, licence, how to cite); a template puts it at the foot of its page.
+    return (
+      <NodeViewWrapper className="qw-imprint" title="Imprint (::: {.imprint})">
+        {pattr[0] && <LabelChip label={pattr[0]} props={props} />}
+        <NodeViewContent />
+      </NodeViewWrapper>
+    );
+  }
+  if (pattr[1].includes('toc-here')) {
+    // `::: {.toc-here}`: the table of contents, drawn in place (its own content, if any, is kept but not shown).
+    return (
+      <NodeViewWrapper className="qw-toc-here" title="Table of contents (::: {.toc-here})">
+        <PlacedToc editor={props.editor} />
+        <NodeViewContent className="qw-toc-here-body" />
+      </NodeViewWrapper>
+    );
+  }
   if (align && pattr[1].length === 1 && !pattr[2].length) {
     // `::: {.center}` / `::: {.right}` (the Align buttons): just the aligned text, no frame.
     return (

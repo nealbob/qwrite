@@ -18,8 +18,8 @@
 # `format: { cv-docx: default, cv-typst: default, cv-html: default }`.
 
 name: cv
-title: CV and letter
-description: A CV or cover letter. A4, 2 cm margins, 10.5 pt Calibri, navy headings, no header or footer. The name is the level-1 heading; [text]{.right} for dates.
+title: CV (classic)
+description: A classic CV (or a cover letter to go with it). A4, 2 cm margins, Calibri 10.5 pt, navy headings, no header or footer. The name is the level-1 heading; [text]{.right} for dates.
 
 page:
   paper: a4

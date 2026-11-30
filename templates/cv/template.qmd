@@ -1,0 +1,51 @@
+---
+format:
+  cv-docx: default
+  cv-typst: default
+  cv-html: default
+---
+
+# Dr Ada Example
+
+Sometown \| 0400 000 000 \| ada@example.com \| linkedin.com/in/ada-example
+
+------------------------------------------------------------------------
+
+## Profile
+
+Economist with ten years in applied research and policy advice. Leads projects from the first question to the final briefing, and writes clearly for non-specialist readers.
+
+## Professional experience
+
+### Senior Economist [2019 – present]{.right}
+
+*Example Institute, Sometown*
+
+- Led a team of four on the annual outlook for regional land use.
+- Built the forecasting model now used for every quarterly update.
+- Briefed senior officials and ministers' offices on the results.
+
+### Economist [2015 – 2019]{.right}
+
+*Department of Examples, Sometown*
+
+- Wrote cost–benefit analyses for new programs.
+- Ran the department's survey of businesses (3,000 responses a year).
+
+## Education
+
+### PhD in Economics [2015]{.right}
+
+*Example University*
+
+### Bachelor of Commerce (Honours) [2010]{.right}
+
+*Sample University*
+
+## Skills
+
+**Analysis:** R, Python, Stata, SQL. **Writing:** reports, briefs, journal articles. **Languages:** English, French.
+
+## Selected publications
+
+Example, A. and Sample, B. (2020). An example article to show how citations work. *Journal of Examples* 12(3), 45–67.

@@ -1,0 +1,45 @@
+# qwrite template: a modern letter. A letterhead at the top (the sender's name as the one level-1 heading
+# in navy, a contact line, a rule), then the letter in Calibri. No header, footer or title block: leave
+# `title:` out of the front matter. `[text]{.right}` puts the date at the right margin.
+
+name: letter-modern
+title: Letter (modern)
+description: A modern letter with a letterhead (the sender's name large in navy, a contact line and a rule). A4, Calibri 11 pt, the date at the right margin.
+
+page:
+  paper: a4
+  margins: {top: 2cm, right: 2.2cm, bottom: 2cm, left: 2.2cm}
+
+fonts:
+  body: Calibri
+  heading: Calibri
+  mono: Consolas
+
+sizes:
+  body: 11
+  title: 22
+  h1: 22          # the sender's name
+  h2: 12
+  h3: 11
+  footnote: 9
+
+spacing:
+  line: 1.15
+  before: 0
+  after: 9pt
+  indent: 0
+
+justify: false
+
+headings:
+  numbered: false
+  style: [bold, bold, bold, italic]
+  space-before: [0, 12, 8, 6]
+  space-after: [2, 4, 2, 2]
+
+colors:
+  heading: "#1F3864"
+  link: "#1F3864"
+
+header: none
+footer: none

@@ -22,6 +22,7 @@ import type {
   ReferenceDocResponse,
   FontsResponse,
   TemplateGenerateResult,
+  TemplateInfo,
   TemplateResponse,
   TemplateSpecFile,
   RenderCitationsRequest,
@@ -137,7 +138,9 @@ export const api = {
   fsList: (dir: string, filter?: 'images' | 'html') => call<FsListResponse>('GET', `/api/fs/list?dir=${encodeURIComponent(dir)}${filter ? `&filter=${filter}` : ''}`),
   fsRecent: () => call<{ current: string | null; recent: RecentDoc[] }>('GET', '/api/fs/recent'),
   fsOpen: (path: string) => call<{ path: string }>('POST', '/api/fs/open', { path }),
-  fsNew: (path: string, title?: string) => call<{ path: string }>('POST', '/api/fs/new', { path, title }),
+  fsNew: (path: string, title?: string, template?: string) => call<{ path: string }>('POST', '/api/fs/new', { path, title, template }),
+  /** Templates available for File > New from template (works with no document open). */
+  templateList: (dir?: string) => call<{ templates: TemplateInfo[] }>('GET', `/api/template/list${dir ? `?dir=${encodeURIComponent(dir)}` : ''}`),
   fsSaveAs: (path: string, overwrite = false) => call<{ path: string }>('POST', '/api/fs/save-as', { path, overwrite }),
   fsReveal: () => call<{ ok: true }>('POST', '/api/fs/reveal'),
   fsClose: () => call<{ ok: true }>('POST', '/api/fs/close'),

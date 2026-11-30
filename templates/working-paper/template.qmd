@@ -1,0 +1,69 @@
+---
+title: "Prices, Rain and Planting: Evidence from Farm Surveys"
+author:
+  - name: Ada Example
+  - name: Ben Sample
+date: June 2026
+bibliography: assets/references.bib
+citation-location: document
+citeproc: true
+format:
+  working-paper-docx: default
+  working-paper-typst: default
+  working-paper-html: default
+---
+
+::: {.cover}
+[{{< meta title >}}]{.cover-title}
+
+[Ada Example and Ben Sample^[Example: Department of Economics, Example University (ada@example.edu). Sample: Institute for Applied Research. We thank seminar participants for comments. All errors are our own.]]{.cover-subtitle}
+
+[June 2026]{.cover-note}
+
+**Abstract.** State the question, the data and the main result in about 150 words. Say what is new relative to earlier work and why it matters for policy or for the field. Keep citations and abbreviations out of the abstract.
+
+[**JEL codes:** Q12, Q15, C23]{.cover-note}
+
+[**Keywords:** crop choice, rainfall, prices, panel data]{.cover-note}
+:::
+
+# Introduction {#sec-intro}
+
+Open with the question and the answer. Say how the paper answers it, what it finds and how much it adds to the literature [@example2020]. Close the introduction with the plan of the paper: @sec-data describes the data, @sec-method the empirical strategy, @sec-results the results, and @sec-conclusion concludes.
+
+# Data {#sec-data}
+
+Describe the sources, the sample and the main variables. Summary statistics go in @tbl-summary.
+
+| Variable              | Mean  | Std. dev. | Obs.  |
+|:----------------------|------:|----------:|------:|
+| Area planted (ha)     | 412.3 |     188.0 | 9,840 |
+| Rainfall (mm)         | 498.1 |     121.7 | 9,840 |
+| Expected price (\$/t) | 286.4 |      41.2 | 9,840 |
+
+: Summary statistics {#tbl-summary}
+
+::: {.table-note}
+Notes: Farm-year observations, 2001--2024.
+:::
+
+# Empirical strategy {#sec-method}
+
+Write down the estimating equation and say what identifies the effect of interest:
+
+$$
+\ln A_{ft} = \beta \ln p_{t} + \gamma R_{ft} + \mu_f + \tau_t + \varepsilon_{ft}
+$$ {#eq-main}
+
+# Results {#sec-results}
+
+Report the main estimates of @eq-main, then the robustness checks.
+
+# Conclusion {#sec-conclusion}
+
+Restate the result, its limits and its implications.
+
+# References {.unnumbered}
+
+::: {#refs}
+:::

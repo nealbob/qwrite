@@ -6,7 +6,7 @@
  *
  * Lengths are normalised to points. Paper is kept in millimetres (exact for the named sizes).
  */
-import type { TemplateHeaderFooter, TemplateHeadingLevel, TemplateSpec } from './types.js';
+import type { TemplateCover, TemplateHeaderFooter, TemplateHeadingLevel, TemplateSpec } from './types.js';
 
 export interface TemplateParseResult {
   /** The spec with defaults filled in (always present: invalid values fall back to the default). */
@@ -47,7 +47,8 @@ export function lengthPt(v: unknown, bare: 'pt' | null = 'pt'): number | null {
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 const KNOWN: Record<string, string[] | null> = {
-  '': ['name', 'title', 'description', 'page', 'fonts', 'sizes', 'spacing', 'justify', 'headings', 'captions', 'colors', 'header', 'footer', 'memory'],
+  '': ['name', 'title', 'description', 'page', 'fonts', 'sizes', 'spacing', 'justify', 'headings', 'captions', 'colors', 'header', 'footer', 'cover', 'memory'],
+  cover: ['image', 'background', 'color', 'align', 'top', 'title', 'subtitle', 'note'],
   page: ['paper', 'orientation', 'margins'],
   'page.margins': ['top', 'right', 'bottom', 'left', 'x', 'y'],
   fonts: ['body', 'heading', 'mono'],
@@ -99,6 +100,20 @@ export function defaultTemplateSpec(name = 'template'): TemplateSpec {
     colors: { heading: '#000000', link: '#000000' },
     header: { left: '', center: '', right: '' },
     footer: { left: '', center: '{page}', right: '' },
+    cover: null,
+  };
+}
+
+/** The cover a bare `cover:` (or `cover: true`) gives, for a spec's page and sizes. */
+export function defaultCover(spec: Pick<TemplateSpec, 'page' | 'sizes'>): TemplateCover {
+  const s = spec.sizes;
+  return {
+    image: 'full-width',
+    background: null,
+    color: null,
+    align: 'left',
+    topPt: round2(((spec.page.heightMm / 25.4) * 72) * 0.3),
+    sizes: { title: Math.round(s.title * 1.6), subtitle: Math.round(s.subtitle * 1.25), note: s.body },
   };
 }
 
@@ -394,6 +409,31 @@ export function normalizeTemplateSpec(raw: unknown, fallbackName = 'template'): 
   };
   spec.header = hf('header');
   spec.footer = hf('footer');
+
+  // --- cover ----------------------------------------------------------------
+  const rawCover = raw.cover;
+  if (rawCover === true || rawCover === 'yes' || rawCover === 'true' || (rawCover === null && 'cover' in raw)) spec.cover = defaultCover(spec);
+  else if (rawCover != null && rawCover !== false && rawCover !== 'no' && rawCover !== 'false') {
+    const cv = section('cover');
+    const c = defaultCover(spec);
+    const img = text(cv.image, 'cover.image');
+    if (img != null) {
+      if (img === 'full-bleed' || img === 'full-width') c.image = img;
+      else errors.push('"cover.image" must be full-bleed (the picture fills the page behind the text) or full-width (the picture spans the text width)');
+    }
+    if (cv.background != null && cv.background !== 'none') c.background = color(cv.background, 'cover.background');
+    if (cv.color != null) c.color = color(cv.color, 'cover.color');
+    const al = text(cv.align, 'cover.align');
+    if (al != null) {
+      if (al === 'left' || al === 'center' || al === 'right') c.align = al;
+      else errors.push('"cover.align" must be left, center or right');
+    }
+    const pageH = (spec.page.heightMm / 25.4) * 72;
+    c.topPt = pt(cv.top, 'cover.top', { bare: null, min: 0, max: pageH }) ?? c.topPt;
+    const csize = (k: 'title' | 'subtitle' | 'note') => pt(cv[k], `cover.${k}`, { min: 4, max: 144 }) ?? c.sizes[k];
+    c.sizes = { title: csize('title'), subtitle: csize('subtitle'), note: csize('note') };
+    spec.cover = c;
+  }
 
   return { spec, errors, warnings };
 }

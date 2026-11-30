@@ -22,8 +22,8 @@
  */
 import { parseFontSize, parseLength } from './lengths';
 import { paperSize, type Paper } from './paper';
-import type { ReferenceDocStyle, TemplateSpec } from '@qwrite/core/types';
-import { splitExtensionFormat } from '@qwrite/core';
+import type { ReferenceDocStyle, TemplateCover, TemplateSpec } from '@qwrite/core/types';
+import { defaultCover, splitExtensionFormat } from '@qwrite/core';
 
 export type PreviewTarget = 'pdf' | 'docx' | 'html';
 export type Engine = 'typst' | 'latex' | 'docx' | 'html';
@@ -73,6 +73,11 @@ export interface PageStyle {
   title?: { sizePt: number; weight: number; font: string; color: string | null; align: 'left' | 'center' | 'right' | 'justify'; spaceAfterPt: number };
   /** Table text, when a Word reference document is read (otherwise the editor's defaults). */
   table?: { fontPt: number | null; lineHeight: number | null; padTopPt: number | null; padBottomPt: number | null };
+  /**
+   * How a `::: {.cover}` div is drawn: the template's cover (or the default one) when the previewed format
+   * comes from a qwrite template, whose filter makes the div a cover page; null otherwise (a plain div).
+   */
+  cover?: TemplateCover | null;
 }
 
 type Meta = Record<string, unknown>;
@@ -275,13 +280,15 @@ export function derivePageStyle(
   const style = derivePlain(meta, s, target);
   const tname = s.key ? splitExtensionFormat(s.key)?.template : undefined;
   const spec = tname ? templates?.[tname] : undefined;
+  // qwrite's export draws the Word cover as Typst does (cover.ts), so every format shows the same cover.
+  const cover = spec ? (spec.cover ?? defaultCover(spec)) : null;
   if (engine === 'docx') {
     // A `reference-doc:` in the front matter replaces the template's (as in Quarto).
     const ref = refDoc ?? (spec ? templateReferenceStyle(spec) : null);
     const out = ref ? applyReferenceDoc(style, ref) : style;
-    return spec && !has(s, 'number-sections') ? { ...out, sectionNumbers: { ...out.sectionNumbers, enabled: spec.headings.numbered } } : out;
+    return { ...(spec && !has(s, 'number-sections') ? { ...out, sectionNumbers: { ...out.sectionNumbers, enabled: spec.headings.numbered } } : out), cover };
   }
-  return spec && (engine === 'typst' || engine === 'html') ? applyTemplate(style, spec, s) : style;
+  return { ...(spec && (engine === 'typst' || engine === 'html') ? applyTemplate(style, spec, s) : style), cover };
 }
 
 const has = (s: Scope, name: string) => opt(s, name) != null;

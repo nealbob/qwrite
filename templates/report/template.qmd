@@ -1,0 +1,85 @@
+---
+title: The State of the Fields
+subtitle: Annual report on land use and productivity, 2026
+author: Example Institute
+date: June 2026
+format:
+  report-docx: default
+  report-typst: default
+  report-html: default
+---
+
+::: {.cover}
+![](assets/cover.png)
+
+[{{< meta title >}}]{.cover-title}
+
+[{{< meta subtitle >}}]{.cover-subtitle}
+
+[Example Institute · June 2026]{.cover-note}
+:::
+
+::: {.imprint}
+**About this report**
+
+© Example Institute 2026. This work is licensed under a Creative Commons Attribution 4.0 International licence (CC BY 4.0), except for logos and pictures.
+
+Cite this report as: Example Institute (2026), *The State of the Fields: annual report on land use and productivity, 2026*, Example Institute, Sometown.
+
+Example Institute\
+1 Sample Street, Sometown\
+info@example.org
+
+Cover picture: generated landscape (assets/cover.png). Replace it with your own.
+:::
+
+{{< pagebreak >}}
+
+::: {.toc-here}
+:::
+
+{{< pagebreak >}}
+
+# Summary
+
+Write the main findings here in a few short paragraphs, for readers who will read nothing else. Say what changed, why it matters and what follows from it.
+
+- **Finding one.** One sentence on the most important result.
+- **Finding two.** One sentence on the next.
+- **Finding three.** One sentence on the third.
+
+# Introduction
+
+Say what the report covers, who it is for and how it is organised. @sec-results sets out the results and @sec-outlook the outlook.
+
+## Scope and data
+
+Describe the data, the period and anything left out.
+
+# Results {#sec-results}
+
+Present the results with tables and figures. @tbl-summary is an example.
+
+| Region | Area (kha) | Change (%) |
+|:-------|-----------:|-----------:|
+| North  |      1,240 |        2.1 |
+| South  |        860 |       -0.4 |
+| East   |        515 |        1.3 |
+
+: Area by region, 2026 {#tbl-summary}
+
+::: {.table-note}
+Source: Example Institute survey, 2026.
+:::
+
+## Regional detail
+
+Discuss the differences between regions.
+
+# Outlook {#sec-outlook}
+
+Set out what is expected next, and the risks.
+
+# Appendix: method {.unnumbered}
+
+Describe the method in enough detail to repeat it.

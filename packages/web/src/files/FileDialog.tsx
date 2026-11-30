@@ -36,11 +36,12 @@ function NativeChooser({ mode }: { mode: FileDialogMode }) {
       const docDir = current?.path ? dirname(current.path) : '';
       const startIn = ui.startDir ?? docDir;
       const suggested =
-        mode === 'new' ? 'untitled.qmd' : mode === 'saveas' ? (current?.name ?? 'document.qmd').replace(/(\.[^.]+)$/, ' copy$1') : mode === 'save' ? (ui.defaultName ?? '') : '';
+        mode === 'new' ? (ui.defaultName ?? 'untitled.qmd') : mode === 'saveas' ? (current?.name ?? 'document.qmd').replace(/(\.[^.]+)$/, ' copy$1') : mode === 'save' ? (ui.defaultName ?? '') : '';
       const kind = mode === 'folder' ? 'folder' : mode === 'open' || mode === 'image' ? 'open' : 'save';
       const filters = mode === 'image' ? IMAGES : mode === 'save' && ui.filter === 'html' ? [{ name: 'HTML', extensions: ['html'] }] : mode === 'folder' ? undefined : DOCS;
+      const heading = mode === 'new' && ui.templateTitle ? `New document from "${ui.templateTitle}"` : (mode === 'save' && ui.title) || TITLES[mode];
       try {
-        const target = await desktop!.pick({ kind, title: (mode === 'save' && ui.title) || TITLES[mode], defaultPath: startIn && suggested ? join(startIn, suggested) : startIn || suggested || undefined, filters });
+        const target = await desktop!.pick({ kind, title: heading, defaultPath: startIn && suggested ? join(startIn, suggested) : startIn || suggested || undefined, filters });
         if (!alive) return;
         closeFileDialog();
         if (!target) return;
@@ -51,7 +52,7 @@ function NativeChooser({ mode }: { mode: FileDialogMode }) {
         else if (mode === 'open') await openPath(c, target);
         else if (mode === 'new') {
           await c.flush().catch(() => {});
-          await api.fsNew(/\.(qmd|md)$/i.test(target) ? target : `${target}.qmd`);
+          await api.fsNew(/\.(qmd|md)$/i.test(target) ? target : `${target}.qmd`, undefined, ui.template);
         } else {
           await c.flush().catch(() => {});
           await api.fsSaveAs(target, true);
@@ -75,11 +76,13 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
   const note = useFileUi((s) => s.note);
   const [list, setList] = useState<FsListResponse | null>(null);
   const [dirInput, setDirInput] = useState('');
+  const template = useFileUi((s) => s.template);
+  const templateTitle = useFileUi((s) => s.templateTitle);
   const [name, setName] = useState(
-    mode === 'new' ? 'untitled.qmd' : mode === 'saveas' ? (current?.name ?? 'document.qmd').replace(/(\.[^.]+)$/, ' copy$1') : mode === 'save' ? (fileUi.get().defaultName ?? '') : '',
+    mode === 'new' ? (fileUi.get().defaultName ?? 'untitled.qmd') : mode === 'saveas' ? (current?.name ?? 'document.qmd').replace(/(\.[^.]+)$/, ' copy$1') : mode === 'save' ? (fileUi.get().defaultName ?? '') : '',
   );
   const listFilter = mode === 'image' ? 'images' : mode === 'save' ? fileUi.get().filter : undefined;
-  const heading = (mode === 'save' && fileUi.get().title) || TITLES[mode];
+  const heading = mode === 'new' && templateTitle ? `New document from "${templateTitle}"` : (mode === 'save' && fileUi.get().title) || TITLES[mode];
   const [title, setTitle] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -154,7 +157,7 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
       if (mode === 'open') await openPath(c, target);
       else if (mode === 'new') {
         await c.flush().catch(() => {});
-        await api.fsNew(target, title);
+        await api.fsNew(/\.(qmd|md)$/i.test(target) ? target : `${target}.qmd`, template ? undefined : title, template);
       } else {
         await c.flush().catch(() => {});
         await api.fsSaveAs(target, overwrite);
@@ -240,7 +243,12 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
                 File name
                 <input className="qw-input" value={name} onChange={(e) => (setName(e.target.value), setConfirmReplace(false))} onKeyDown={(e) => e.key === 'Enter' && void submit()} />
               </label>
-              {mode === 'new' && (
+              {mode === 'new' && template && (
+                <p className="qw-muted qw-small" style={{ margin: 0 }}>
+                  The template&apos;s pictures go in an <code>assets</code> folder beside the document.
+                </p>
+              )}
+              {mode === 'new' && !template && (
                 <label>
                   Title <span className="qw-muted">(optional)</span>
                   <input className="qw-input" value={title} onChange={(e) => setTitle(e.target.value)} />

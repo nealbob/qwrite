@@ -1,0 +1,71 @@
+# qwrite template: an economics working paper. A title page of its own (title, authors with a thanks
+# footnote, date, abstract, JEL codes and keywords), then the paper: Times New Roman 12 pt, 1.5 lines,
+# numbered sections, page numbers at the foot.
+#
+# The title page is a cover without a picture or colour: a `::: {.cover}` div at the top of the document
+# (see template.qmd). Write the abstract inside it; the JEL codes and keywords are cover notes.
+
+name: working-paper
+title: Working paper
+description: An economics working paper with a title page (authors, abstract, JEL codes, keywords), then 12 pt Times New Roman, 1.5 lines, numbered sections. US letter.
+
+page:
+  paper: letter
+  margins: {top: 1in, right: 1in, bottom: 1in, left: 1in}
+
+fonts:
+  body: Times New Roman
+  heading: Times New Roman
+  mono: Courier New
+
+sizes:
+  body: 12
+  title: 18
+  subtitle: 14
+  h1: 13
+  h2: 12
+  h3: 12
+  h4: 12
+  caption: 11
+  table: 11
+  footnote: 10
+  table-note: 10
+  abstract: 11
+  header-footer: 11
+
+spacing:
+  line: 1.5
+  before: 0
+  after: 6pt
+  indent: 0.5in
+  table-line: 1.15
+  table-padding: 2pt
+
+justify: false
+
+headings:
+  numbered: true
+  style: [bold, bold italic, italic, italic]
+  space-before: [18, 12, 12, 10]
+  space-after: [6, 6, 3, 3]
+
+captions:
+  table: above
+  figure: above
+  label: plain
+  separator: ": "
+
+colors:
+  heading: "#000000"
+  link: "#1A3D7C"
+
+footer:
+  center: "{page}"
+
+cover:
+  image: full-width
+  align: center
+  top: 1.6in
+  title: 18
+  subtitle: 13
+  note: 12

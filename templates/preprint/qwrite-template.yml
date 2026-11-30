@@ -1,0 +1,63 @@
+# qwrite template: a preprint in the style of the papers posted to arXiv: one column, a Computer Modern
+# face, the title block (title, authors, affiliations, date, abstract, keywords) from the front matter,
+# numbered sections, page numbers at the foot.
+#
+# Typst ships "New Computer Modern", so the PDF needs nothing installed. Word shows it only if the font is
+# installed (it is free: search for "New Computer Modern"); otherwise Word substitutes another serif face.
+
+name: preprint
+title: Preprint
+description: A one-column research paper in the style of an arXiv preprint. US letter, New Computer Modern 11 pt, numbered sections, title block and abstract from the front matter.
+
+page:
+  paper: letter
+  margins: {top: 1in, right: 1in, bottom: 1in, left: 1in}
+
+fonts:
+  body: New Computer Modern
+  heading: New Computer Modern
+  mono: Consolas
+
+sizes:
+  body: 11
+  title: 17
+  subtitle: 13
+  h1: 13
+  h2: 11.5
+  h3: 11
+  h4: 11
+  caption: 10
+  table: 10
+  footnote: 9
+  table-note: 9
+  abstract: 10
+  header-footer: 10
+
+spacing:
+  line: 1.1
+  before: 0
+  after: 4pt
+  indent: 16pt
+  table-line: 1
+  table-padding: 2pt
+
+justify: true
+
+headings:
+  numbered: true
+  style: [bold, bold, bold italic, italic]
+  space-before: [16, 12, 10, 8]
+  space-after: [6, 4, 3, 3]
+
+captions:
+  table: above
+  figure: below
+  label: bold
+  separator: ": "
+
+colors:
+  heading: "#000000"
+  link: "#1A4F8B"
+
+footer:
+  center: "{page}"

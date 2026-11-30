@@ -3,6 +3,7 @@ import type { RecentDoc } from '@qwrite/core/types';
 import { api } from '../api';
 import { useController } from '../ui/context';
 import { openFileDialog, openPath } from './store';
+import { TemplateCards } from './TemplateGallery';
 
 /** Shown when the server was started without a file (or the document was closed). */
 export function StartScreen() {
@@ -28,6 +29,8 @@ export function StartScreen() {
         </button>
       </div>
       {error && <p className="qw-missing-note">{error}</p>}
+      <h2>Start from a template</h2>
+      <TemplateCards />
       {recent.length > 0 && (
         <>
           <h2>Recent documents</h2>

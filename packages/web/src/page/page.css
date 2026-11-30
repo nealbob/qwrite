@@ -163,6 +163,57 @@
   top: calc(var(--fill) + var(--pv-mb) * 0.7 - 11px); text-align: center; font: 11px var(--qw-sans); color: #8a8f96; line-height: 11px;
 }
 
+/* A template's cover page: the `::: {.cover}` div (BlockViews DivView) fills the first page's text area, so
+   the next block starts on page 2; ::before paints the cover background over the whole sheet (margins too), a
+   full-bleed picture covers the sheet behind the text. Same as the exports (server/src/cover.ts). */
+.qw-pv.qw-cover-on .qw-cover {
+  position: relative; box-sizing: border-box; margin: 0; border: 0; border-radius: 0; background: none;
+  height: calc(var(--pv-h) - var(--pv-mt) - var(--pv-mb));
+  padding: max(0px, calc(var(--cv-top) - var(--pv-mt))) 0 0;
+  color: var(--cv-color); text-align: var(--cv-align);
+}
+.qw-pv.qw-cover-on .qw-cover > .qw-div-label { display: none; }
+.qw-pv.qw-cover-on .qw-cover::before {
+  content: ''; position: absolute; z-index: 0; pointer-events: none;
+  top: calc(var(--pv-mt) * -1); left: calc(var(--pv-ml) * -1); right: calc(var(--pv-mr) * -1); bottom: calc(var(--pv-mb) * -1);
+  background: var(--cv-bg);
+}
+.qw-pv.qw-cover-on .qw-cover-body > * { position: relative; z-index: 1; text-indent: 0 !important; }
+.qw-pv.qw-cover-on .qw-cover p { margin: 0 0 0.6em; text-indent: 0 !important; }
+.qw-pv.qw-cover-on .qw-cover .cover-title { font-family: var(--pv-head); font-size: var(--cv-title); font-weight: 700; color: var(--cv-title-color); line-height: 1.15; }
+.qw-pv.qw-cover-on .qw-cover .cover-subtitle { font-family: var(--pv-head); font-size: var(--cv-subtitle); line-height: 1.25; }
+.qw-pv.qw-cover-on .qw-cover .cover-note { font-size: var(--cv-note); }
+.qw-pv.qw-cover-on .qw-cover p:has(> .cover-title) { line-height: 1.15; margin-bottom: 0.35em; }
+.qw-pv.qw-cover-on .qw-cover .qw-shortcode.qw-field { background: none; border: 0; padding: 0; color: inherit; font: inherit; }
+.qw-pv.qw-cover-on .qw-cover-body img:not(.ProseMirror-separator) { display: block; max-width: 100%; margin: 0 0 1.5em; }
+/* Full-bleed: the picture is placed against the whole sheet; the text paragraphs stack above it. */
+.qw-pv.qw-cover-bleed .qw-cover-body :has(img:not(.ProseMirror-separator)) { position: static !important; }
+.qw-pv.qw-cover-bleed .qw-cover-body p:not(:has(img:not(.ProseMirror-separator))) { position: relative; z-index: 1; }
+/* The page break after the cover: its bottom margin shows the cover, with no page number (as exported). */
+.qw-pv.qw-cover-on .react-renderer:has(> .qw-cover) + .qw-pgbreak .qw-pgb-end { background: transparent; }
+.qw-pv.qw-cover-on .react-renderer:has(> .qw-cover) + .qw-pgbreak .qw-pgb-num { visibility: hidden; }
+.qw-pv.qw-cover-bleed .qw-cover-body img:not(.ProseMirror-separator) {
+  position: absolute; z-index: 0; margin: 0;
+  top: calc(var(--pv-mt) * -1); left: calc(var(--pv-ml) * -1);
+  width: var(--pv-w); height: var(--pv-h); max-width: none; object-fit: cover;
+}
+/* With a cover, the cover shows the title: the default title block is not printed (as in the exports). */
+.qw-page.qw-cover-on:has(.qw-cover) .qw-titleblock,
+.qw-page.qw-cover-on:has(.qw-cover) .qw-title-add { display: none; }
+
+/* `::: {.imprint}`: the small print. */
+.qw-pv .qw-imprint { font-size: 0.82em; line-height: 1.35; text-indent: 0; border-left: 2px solid transparent; }
+.qw-pv .qw-imprint:hover { border-left-color: var(--qw-line); }
+.qw-pv .qw-imprint p { text-indent: 0 !important; text-align: left; margin: 0 0 0.6em; }
+
+/* `::: {.toc-here}`: the table of contents where the writer put it. */
+.qw-toc-here .qw-toc { margin-bottom: 0.4em; }
+/* Exported, the placed contents' title is set as a level-1 heading. */
+.qw-toc-here .qw-toc-title { font-size: var(--pv-h1); color: var(--pv-hcolor); font-weight: var(--pv-hweight); }
+.qw-toc-here .qw-toc::after { content: none; }
+.qw-toc-placed-hint { font: 10px var(--qw-sans); color: var(--qw-muted); margin-bottom: 1.2em; user-select: none; }
+.qw-toc-here-body:empty, .qw-toc-here-body:has(> p:only-child:empty) { display: none; }
+
 @media print {
   .qw-pgbreak, .qw-pgb-last { display: none; }
   .qw-title-add, .qw-title-remove { display: none; }

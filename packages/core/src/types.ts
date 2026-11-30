@@ -691,6 +691,27 @@ export interface TemplateSpec {
   colors: { heading: string; link: string };
   header: TemplateHeaderFooter;
   footer: TemplateHeaderFooter;
+  /** The cover page drawn for a `::: {.cover}` div; null when the spec has no `cover:` section. */
+  cover: TemplateCover | null;
+}
+
+/**
+ * A cover page: the first page of a document whose text starts with a `::: {.cover}` div. The div's
+ * picture (if any) is placed as `image` says; its text sits `topPt` below the top edge of the page, in
+ * `color`, over `background`. `[text]{.cover-title}` / `.cover-subtitle` / `.cover-note` paragraphs get
+ * the sizes. The cover page has no header or footer.
+ */
+export interface TemplateCover {
+  /** `full-bleed`: the picture fills the whole page behind the text; `full-width`: it spans the text width above the text. */
+  image: 'full-bleed' | 'full-width';
+  /** Page colour of the cover only ('#RRGGBB'), or null for none. */
+  background: string | null;
+  /** Colour of the cover's text ('#RRGGBB'), or null for the template's text and heading colours. */
+  color: string | null;
+  align: 'left' | 'center' | 'right';
+  /** From the top edge of the page to the cover's first line (points). */
+  topPt: number;
+  sizes: { title: number; subtitle: number; note: number };
 }
 
 /** A template qwrite can see: in the document's project (`_extensions/`) or bundled with qwrite. */
@@ -701,6 +722,10 @@ export interface TemplateInfo {
   source: 'project' | 'bundled';
   /** Folder holding qwrite-template.yml (absolute). */
   dir: string;
+  /** The template has a starter document (`template.qmd`) for File > New from template. */
+  starter?: boolean;
+  /** Paper ratio and look, for the template card: from the spec. */
+  card?: { widthMm: number; heightMm: number; cover: TemplateCover | null; headingColor: string; headingFont: string; bodyFont: string };
 }
 
 /** `GET /api/template`: the templates the document's `format:` names use, and what is available. */

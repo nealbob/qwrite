@@ -1,0 +1,64 @@
+---
+title: Water for Farms
+subtitle: Options for sharing irrigation water in dry years
+date: July 2026
+format:
+  brief-docx: default
+  brief-typst: default
+  brief-html: default
+---
+
+::: {.cover}
+![](assets/banner.png)
+
+[{{< meta title >}}]{.cover-title}
+
+[{{< meta subtitle >}}]{.cover-subtitle}
+
+[Policy brief 3 · July 2026]{.cover-note}
+
+Three options for sharing water when allocations fall, what each would cost, and who would gain.
+:::
+
+::: {.toc-here}
+:::
+
+# Key points
+
+- **The problem.** One sentence on the issue and why it matters now.
+- **The options.** One sentence on the choices in front of decision makers.
+- **The recommendation.** One sentence on what this brief recommends.
+
+# Background
+
+Set out the situation in two or three short paragraphs. Keep to what a busy reader needs to follow the options.
+
+# Options
+
+## Option 1: keep current rules
+
+What it means, what it costs, who gains and who loses.
+
+## Option 2: a seasonal water market
+
+What it means, what it costs, who gains and who loses.
+
+## Option 3: a shared reserve
+
+What it means, what it costs, who gains and who loses.
+
+| Option            | Cost    | Water saved | Main risk           |
+|:------------------|:--------|:------------|:--------------------|
+| Current rules     | None    | None        | Shortfalls continue |
+| Seasonal market   | Low     | Medium      | Thin trading        |
+| Shared reserve    | Medium  | High        | Who manages it      |
+
+: The three options compared {#tbl-options}
+
+# Recommendation
+
+Say what should be done, by whom and when.
+
+# Further reading
+
+List two or three sources a reader can turn to next.
