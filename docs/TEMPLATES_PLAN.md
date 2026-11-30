@@ -68,7 +68,7 @@ Findings from the discussion, recorded so we don't revisit them:
 
 ## Phases
 
-Recommended order: 1, 2, 3, 5, 4, 6, 7. Each phase is useful on its own.
+Recommended order: 1, 1b, 2, 3, 5, 4, 6, 7. Each phase is useful on its own.
 
 ### Phase 1: starter documents and *New from template*
 
@@ -95,6 +95,70 @@ Open: whether the starter lives in the template folder only (copied on use) or
 also as a template-level "new document" in the bundled list without installing
 anything until the first save. Recommendation: copy and install at once; it is
 simpler and the document renders immediately.
+
+### Phase 1b: gallery start screen
+
+The start screen (`web/src/files/StartScreen.tsx`: New, Open, a text list of
+up to 12 recent documents) becomes a gallery with two tabs, also reachable
+with a document open (File > New from template…, File > Open…, as an overlay):
+
+- **New:** a grid of template cards, grouped as *Bundled*, *My templates* and
+  *This folder* (project `_extensions/`). A card shows the thumbnail, title and
+  description; selecting it opens a larger preview with what the template
+  brings (formats, cover, starter sections, citation style, rules) and
+  **Create…** (folder and file name, then phase 1's *New from template*). A
+  *Blank document* card comes first.
+- **Open:** a grid (or list, a toggle) of documents: thumbnail, title, file
+  name and folder, authors, date, template, last opened, last modified. Sources:
+  recent documents (raised from 12 to about 50), pinned documents, and *Browse
+  a folder…*, which shows every `.qmd` in a folder as cards. Search by title,
+  author, file name or template; sort by last opened, modified or title.
+  Missing files are dimmed with *Remove from list*. *Open…* (the file dialog)
+  stays for anything else.
+
+**Metadata** is read from each file's front matter when the gallery lists it
+(title, subtitle, author names, date, `format:` and so the template), cached in
+`~/.qwrite/gallery.json` keyed by path and file modification time, so a
+gallery of 50 files does not re-parse unchanged ones. Word count is cached the
+same way from the last time the document was open.
+
+**Document thumbnails:**
+
+- Made from the page view's first page, which the editor already draws: in the
+  desktop app with Electron's `webContents.capturePage` on the first sheet
+  (exact, cheap), when the document is saved, switched away from or closed, at
+  most once a minute. Scaled to about 320 px wide, WebP.
+- Stored in the app's own cache, `~/.qwrite/thumbs/<hash of path>.webp`, not
+  next to the document: no clutter in the writer's folders, nothing new for git
+  to see, and thumbnails of private documents stay on the machine.
+- A file changed outside QWrite since its thumbnail keeps the old thumbnail with
+  an "edited since" mark. Later, an offscreen window could redraw it without
+  opening the document.
+- Browser mode (no Electron): no page capture; cards show the synthetic page
+  below, or none.
+
+**Template thumbnails:**
+
+- **Synthetic page from the spec,** drawn live as a small CSS page: paper
+  ratio, margins, title in the title font and colour, a heading, grey lines for
+  text, the cover background and image when the spec has a cover. Always
+  current, nothing stored; the fallback for every template.
+- **Captured page** for templates with a starter document: the first page of
+  `template.qmd` in the page view, saved as `thumbnail.webp` in the template
+  folder (so it travels with the template). Bundled templates get theirs from a
+  build script; a user template gets one when it is saved in the Template
+  editor.
+
+**My templates.** Today templates live in a document's `_extensions/` or are
+bundled, so a template made for one document is not offered for the next. Add a
+user library, `~/.qwrite/templates/<name>/`: *Save to My templates* in the
+Template dialog copies a project template there, and *Use template* / *New
+from template* install from it like a bundled one.
+
+**Server:** `GET /api/gallery/docs?source=recent|pinned|folder&dir=`
+(metadata, thumbnail URL, `missing`, `stale`), `GET /api/gallery/templates`,
+`GET /api/gallery/thumb?id=`, `POST /api/gallery/thumb { path, image }` (the
+desktop app posts the capture), `POST /api/gallery/pin { path, pinned }`.
 
 ### Phase 2: title-block editor
 
@@ -343,6 +407,11 @@ Recommendations; the ones marked **(you)** need your call.
 6. **(you)** Whether to support ONLYOFFICE for Word proofs, depending on what its
    command line offers.
 7. Proof refresh on save and on demand, not on pause (code execution cost).
+8. Gallery thumbnails in the app cache (`~/.qwrite/thumbs/`), not beside the
+   documents; template thumbnails in the template folder.
+9. **(you)** Whether the gallery opens on the *New* or the *Open* tab when there
+   are recent documents. Recommendation: *Open* when there are any, *New*
+   otherwise.
 
 ## Risks and unknowns
 
@@ -355,3 +424,6 @@ Recommendations; the ones marked **(you)** need your call.
 - How the editor round-trips `{{< meta >}}` inside spans and the new divs
   (likely fine: the editor keeps unknown shortcodes and divs).
 - Render time for proofs of documents with heavy code.
+- Capturing the first sheet with `capturePage` while the editor is scrolled
+  elsewhere: the sheet must be in view, or the capture done in an offscreen
+  copy of the page view.
