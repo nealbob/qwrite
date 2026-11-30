@@ -1,3 +1,4 @@
+import { ArrowUp, FileText, Folder, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import type { FsEntry, FsListResponse } from '@qwrite/core/types';
 import { api } from '../api';
@@ -184,13 +185,13 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
         <div className="qw-modal-head">
           <h3>{heading}</h3>
           <button className="qw-icon-btn" onClick={closeFileDialog} aria-label="Close">
-            ×
+            <X size={18} aria-hidden />
           </button>
         </div>
         <div className="qw-modal-body">
           <div className="qw-fd-bar">
-            <button className="qw-btn qw-btn-sm" title="Up one folder" disabled={!list || list.parent === null} onClick={() => list && list.parent !== null && void go(list.parent)}>
-              ↑
+            <button className="qw-btn qw-btn-sm qw-btn-icon" aria-label="Up one folder" title="Up one folder" disabled={!list || list.parent === null} onClick={() => list && list.parent !== null && void go(list.parent)}>
+              <ArrowUp aria-hidden />
             </button>
             <input
               className="qw-input"
@@ -220,7 +221,7 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
                   onClick={() => pick(e)}
                   onDoubleClick={() => e.kind === 'file' && (mode === 'open' || mode === 'image') && void submit()}
                 >
-                  <span className="qw-fd-icon">{e.kind === 'dir' ? '📁' : '📄'}</span>
+                  <span className="qw-fd-icon">{e.kind === 'dir' ? <Folder size={15} aria-hidden /> : <FileText size={15} aria-hidden />}</span>
                   {e.name}
                 </li>
               ))}

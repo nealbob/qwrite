@@ -1,3 +1,4 @@
+import { X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, type CrossrefResult } from '../api';
 import { XREF_NAMES, XREF_PREFIXES, type XrefTarget } from '../editor/derived';
@@ -20,7 +21,7 @@ export function Modal({ title, children, onClose, wide, className }: { title: st
         <div className="qw-modal-head">
           <h3>{title}</h3>
           <button className="qw-icon-btn" onClick={onClose} aria-label="Close">
-            ×
+            <X size={18} aria-hidden />
           </button>
         </div>
         <div className="qw-modal-body">{children}</div>

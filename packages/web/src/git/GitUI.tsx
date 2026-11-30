@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw, Settings } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, RefreshCw, Settings } from 'lucide-react';
 import type { AuthorKind, CommitDraft, GitIdentity, QwriteSettings } from '@qwrite/core/types';
 import { api } from '../api';
 import { useAppState, useController } from '../ui/context';
@@ -27,7 +27,7 @@ export function SourceControl() {
   const head = (
     <div className="qw-sc-head">
       <button className="qw-sc-toggle" aria-expanded={open} onClick={() => setPanes({ sourceControl: !open })}>
-        <span className="qw-caret">{open ? '▾' : '▸'}</span> Source control
+        {open ? <ChevronDown className="qw-caret" aria-hidden /> : <ChevronRight className="qw-caret" aria-hidden />} Source control
         {!open && st && (
           <span className="qw-sc-summary">
             {st.branch ?? 'detached'}
@@ -74,7 +74,10 @@ export function SourceControl() {
                 <span className={`qw-sc-del${st.linesRemoved ? '' : ' is-zero'}`}>−{st.linesRemoved ?? 0}</span>
               </>
             ) : (
-              <span className="qw-sc-clean">✓ Committed</span>
+              <span className="qw-sc-clean">
+                <Check {...iconProps} />
+                Committed
+              </span>
             )}
           </span>
           <button className={`qw-btn qw-sc-btn${dirty ? ' qw-btn-primary' : ''}`} title={commitTip} disabled={!dirty || busy} onClick={() => openGitDialog('commit')}>

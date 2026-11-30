@@ -24,7 +24,8 @@ import { openSettings } from './settingsUi';
 import { openStats } from '../stats/store';
 import { openTemplateEditor } from './TemplateEditor';
 import { desktop } from '../desktop';
-import { AlignCenter, AlignLeft, AlignRight, Bold, ChevronDown, ChevronRight, Code, ImagePlus, Italic, Link, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Redo2, SeparatorHorizontal, Settings, Sigma, Strikethrough, Subscript, Superscript, Table, TextQuote, Underline, Undo2 } from 'lucide-react';
+import { PageBreakIcon } from './icons';
+import { AlignCenter, AlignLeft, AlignRight, Bold, BookOpenCheck, ChevronDown, ChevronRight, Code, Equal, ImagePlus, Italic, Link, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Redo2, Settings, SquareCode, Strikethrough, Subscript, Superscript, Table, TextQuote, Underline, Undo2 } from 'lucide-react';
 
 function Menu({ label, title, children, disabled }: { label: React.ReactNode; title?: string; disabled?: boolean; children: (close: () => void) => React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -555,9 +556,6 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
           <Btn title="Subscript (Ctrl+,)" disabled={!on} active={v('sub')} onClick={inline('sub', () => chain().toggleMark('subscript').run())}>
             <Subscript aria-hidden />
           </Btn>
-          <Btn title="Link (Ctrl+K)" disabled={!on} active={v('link')} onClick={linkAction}>
-            <Link aria-hidden />
-          </Btn>
         </div>
         <div className="qw-tb-group">
           <Btn title="Bulleted list" disabled={!on} active={v('bullet')} onClick={() => act(() => chain().toggleBulletList().run(), toggleList('bullet'))}>
@@ -572,9 +570,6 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
           <Btn title="Increase indent (Tab)" disabled={!on} onClick={() => act(() => chain().sinkListItem('listItem').run(), indent())}>
             <ListIndentIncrease aria-hidden />
           </Btn>
-          <Btn title="Block quote" disabled={!on} active={v('quote')} onClick={() => act(() => chain().toggleBlockquote().run(), toggleQuote())}>
-            <TextQuote aria-hidden />
-          </Btn>
         </div>
         <div className="qw-tb-group">
           <Btn title="Align left" disabled={!on} active={on && align === 'left'} onClick={alignTo('left')}>
@@ -586,6 +581,9 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
           <Btn title="Align right (::: {.right})" disabled={!on} active={on && align === 'right'} onClick={alignTo('right')}>
             <AlignRight aria-hidden />
           </Btn>
+          <Btn title="Block quote" disabled={!on} active={v('quote')} onClick={() => act(() => chain().toggleBlockquote().run(), toggleQuote())}>
+            <TextQuote aria-hidden />
+          </Btn>
         </div>
         <div className="qw-tb-group">
           <Btn title="Image / figure" disabled={!on} onClick={insertImage}>
@@ -594,11 +592,20 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
           <Btn title="Table" disabled={!on} onClick={openInsertTable}>
             <Table aria-hidden />
           </Btn>
+          <Btn title="Code block" disabled={!on} onClick={() => c.insertCodeBlock()}>
+            <SquareCode aria-hidden />
+          </Btn>
           <Btn title={source ? 'Page break' : `Page break (${pageBreakKey})`} disabled={!on} onClick={() => c.insertPageBreak()}>
-            <SeparatorHorizontal aria-hidden />
+            <PageBreakIcon aria-hidden />
           </Btn>
           <Btn title="Equation" disabled={!on} onClick={() => c.insertMath(true)}>
-            <Sigma aria-hidden />
+            <Equal aria-hidden />
+          </Btn>
+          <Btn title={`Link / URL (${isMac ? '⌘K' : 'Ctrl+K'})`} disabled={!on} active={v('link')} onClick={linkAction}>
+            <Link aria-hidden />
+          </Btn>
+          <Btn title="Citation" disabled={!on} onClick={() => c.store.set({ dialog: 'cite' })}>
+            <BookOpenCheck aria-hidden />
           </Btn>
         </div>
         </div>

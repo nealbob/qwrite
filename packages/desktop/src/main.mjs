@@ -299,6 +299,19 @@ function startGui() {
     });
     // Zoom is the page's (see the web app's ui/zoom.ts): no pinch zoom of the whole window.
     void wc.setVisualZoomLevelLimits(1, 1);
+    // Right-click: the page draws its own menu (web app: ui/ContextMenu.tsx). Electron shows none of
+    // its own; pass the page what only it knows: the misspelled word and the spelling suggestions.
+    wc.on('context-menu', (_e, p) => {
+      wc.send('qwrite:context-menu', {
+        x: p.x,
+        y: p.y,
+        misspelledWord: p.misspelledWord,
+        suggestions: p.dictionarySuggestions,
+        isEditable: p.isEditable,
+        selectionText: p.selectionText,
+        editFlags: p.editFlags,
+      });
+    });
     // The page saves through qwrite:flush before we unload it; never let beforeunload block a quit.
     wc.on('will-prevent-unload', (e) => e.preventDefault());
 
@@ -367,6 +380,13 @@ function startGui() {
     if (err) throw new Error(err);
   });
   ipcMain.on('qwrite:quit', () => void quitAll());
+  // Right-click menu actions on the focused element (clipboard, spelling).
+  const EDIT = new Set(['cut', 'copy', 'paste', 'pasteAndMatchStyle', 'selectAll']);
+  ipcMain.on('qwrite:edit', (e, cmd) => {
+    if (EDIT.has(cmd)) e.sender[cmd]();
+  });
+  ipcMain.on('qwrite:replaceMisspelling', (e, word) => typeof word === 'string' && e.sender.replaceMisspelling(word));
+  ipcMain.on('qwrite:addToDictionary', (e, word) => typeof word === 'string' && word && e.sender.session.addWordToSpellCheckerDictionary(word));
 
   // ---------------------------------------------------------------- lifecycle
   app.on('second-instance', (_e, argv) => {

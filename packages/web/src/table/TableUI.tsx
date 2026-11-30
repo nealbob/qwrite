@@ -3,7 +3,7 @@
  * Table menu (top bar) and right-click menu, and the Insert → Table dialog.
  */
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, X } from 'lucide-react';
 import type { Editor } from '@tiptap/core';
 import { NodeViewContent, NodeViewWrapper, useEditorState, type NodeViewProps } from '@tiptap/react';
 import { CellSelection } from '@tiptap/pm/tables';
@@ -260,7 +260,7 @@ function InsertDialog({ editor }: { editor: Editor | null }) {
         <div className="qw-modal-head">
           <h3>Insert table</h3>
           <button className="qw-icon-btn" onClick={close} aria-label="Close">
-            ×
+            <X size={18} aria-hidden />
           </button>
         </div>
         <div className="qw-modal-body">

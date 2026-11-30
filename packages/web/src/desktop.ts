@@ -20,6 +20,25 @@ export interface DesktopBridge {
   quit(): void;
   /** Registers the save to run before the window hides or the app quits. */
   onFlushRequest(fn: () => Promise<void>): void;
+  /** Version 2: every right-click the page did not cancel, with what only Electron knows (spelling). Returns the unsubscriber. */
+  onContextMenu?(fn: (p: DesktopContextMenu) => void): () => void;
+  /** Version 2: a clipboard command on the focused element. */
+  edit?(cmd: 'cut' | 'copy' | 'paste' | 'pasteAndMatchStyle' | 'selectAll'): void;
+  /** Version 2: replace the misspelled word at the last right-click (plain text fields). */
+  replaceMisspelling?(word: string): void;
+  /** Version 2: add a word to the spell checker's custom dictionary. */
+  addToDictionary?(word: string): void;
+}
+
+/** Electron's context-menu parameters, as the desktop app passes them on. */
+export interface DesktopContextMenu {
+  x: number;
+  y: number;
+  misspelledWord: string;
+  suggestions: string[];
+  isEditable: boolean;
+  selectionText: string;
+  editFlags: { canCut: boolean; canCopy: boolean; canPaste: boolean; canSelectAll: boolean };
 }
 
 export const desktop: DesktopBridge | null = (window as unknown as { qwriteDesktop?: DesktopBridge }).qwriteDesktop ?? null;

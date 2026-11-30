@@ -9,6 +9,7 @@
  *
  * The state lives in a module store, so switching tabs keeps unsaved changes.
  */
+import { ChevronDown } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { defaultTemplateSpec, normalizeTemplateSpec, TEMPLATE_PLACEHOLDERS } from '@qwrite/core';
 import type { FontsResponse, TemplateSpec, TemplateSpecFile } from '@qwrite/core/types';
@@ -265,7 +266,7 @@ function FontInput({ value, placeholder, onChange, fonts }: { value: unknown; pl
           }
         }}
       >
-        ▾
+        <ChevronDown size={14} aria-hidden />
       </button>
       {open && !fonts && <div className="qw-te-font-list qw-small qw-muted" style={{ padding: '6px 8px' }}>Loading the font list…</div>}
       {open && shown.length > 0 && (

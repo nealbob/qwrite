@@ -1,3 +1,4 @@
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { useAppState, useController } from './context';
 import { FrontMatterForm } from './FrontMatterForm';
@@ -52,11 +53,8 @@ export const leftTabs: SidePanelTab[] = [
 
 /** A chevron pointing left or right. */
 function Chevron({ dir }: { dir: 'left' | 'right' }) {
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d={dir === 'left' ? 'M10 3.5 5.5 8l4.5 4.5' : 'M6 3.5 10.5 8 6 12.5'} />
-    </svg>
-  );
+  const Icon = dir === 'left' ? ChevronLeft : ChevronRight;
+  return <Icon size={15} strokeWidth={1.9} aria-hidden />;
 }
 
 function Tabs({ tabs, active, onPick, side }: { tabs: SidePanelTab[]; active: string; onPick: (id: string) => void; side: 'left' | 'right' }) {

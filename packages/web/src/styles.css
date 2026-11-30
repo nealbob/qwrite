@@ -443,6 +443,14 @@ textarea.qw-input { resize: vertical; }
 .qw-seg button { padding: 3px 10px; font-size: var(--qw-fs-sm); }
 .qw-nav { display: flex; gap: 4px; }
 .qw-btn-sm { padding: 2px 9px; font-size: var(--qw-fs-sm); }
+/* Lucide icons inside text buttons: sized to the text, a small gap before the label. */
+.qw-btn > svg, .qw-sel-comment > svg { width: 14px; height: 14px; stroke-width: 2.2; vertical-align: -2px; flex: none; }
+.qw-btn > svg, .qw-sel-comment > svg { margin-right: 5px; }
+.qw-btn.qw-btn-icon { display: inline-flex; align-items: center; justify-content: center; padding-left: 5px; padding-right: 5px; }
+.qw-btn.qw-btn-icon > svg { width: 15px; height: 15px; margin-right: 0; }
+.qw-icon-btn > svg { display: block; }
+.qw-sc-clean > svg { vertical-align: -2px; margin-right: 3px; }
+.qw-fd-icon { display: inline-flex; color: var(--qw-muted); }
 .qw-btn-accept { color: #2d6a3e; }
 .qw-confirm { display: flex; gap: 6px; align-items: center; font-size: var(--qw-fs-sm); flex-wrap: wrap; }
 .qw-cards { list-style: none; margin: 0; padding: 0; }

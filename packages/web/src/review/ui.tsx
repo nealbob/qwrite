@@ -3,7 +3,7 @@
  * comment composer and floating Comment button, the view switch, the status
  * bar, and keyboard shortcuts.
  */
-import { MessageSquarePlus } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, MessageSquarePlus, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/core';
 import { isSelf, type Change, type CommentThread } from '@qwrite/core/types';
@@ -17,7 +17,7 @@ import { cleanMarkdown } from './plan';
 import { rationale, relTime, showMine, threadForAi, threadIsAi, waitingForAi, type ReviewState, type ReviewView } from './review';
 import { byFilter, countsByAuthor, type AuthorBook } from './authors';
 import { PageStatus } from '../ui/Page';
-import { EditorContextMenu } from './contextMenu';
+import { ContextMenu } from '../ui/ContextMenu';
 import './review.css';
 import { openStats, useStatsOpen } from '../stats/store';
 
@@ -155,10 +155,12 @@ function ChangeActions({ id, compact, ch }: { id: string; compact?: boolean; ch?
     <>
       <div className="qw-change-actions">
         <button className="qw-btn qw-btn-sm qw-btn-accept" disabled={busy} onClick={(e) => (e.stopPropagation(), void c.review.accept(id))}>
-          ✓ Accept
+          <Check aria-hidden />
+          Accept
         </button>
         <button className="qw-btn qw-btn-sm" disabled={busy} onClick={(e) => (e.stopPropagation(), void c.review.reject(id))}>
-          ✕ Reject{compact ? '' : ''}
+          <X aria-hidden />
+          Reject
         </button>
         {ch && (
           <button
@@ -259,11 +261,11 @@ export function ChangesTab() {
           ))}
         </div>
         <div className="qw-nav">
-          <button className="qw-btn qw-btn-sm" title="Previous change (Alt+[)" disabled={!list.length} onClick={() => c.review.step(-1)}>
-            ↑
+          <button className="qw-btn qw-btn-sm qw-btn-icon" title="Previous change (Alt+[)" aria-label="Previous change" disabled={!list.length} onClick={() => c.review.step(-1)}>
+            <ChevronUp aria-hidden />
           </button>
-          <button className="qw-btn qw-btn-sm" title="Next change (Alt+])" disabled={!list.length} onClick={() => c.review.step(1)}>
-            ↓
+          <button className="qw-btn qw-btn-sm qw-btn-icon" title="Next change (Alt+])" aria-label="Next change" disabled={!list.length} onClick={() => c.review.step(1)}>
+            <ChevronDown aria-hidden />
           </button>
         </div>
       </div>
@@ -272,10 +274,12 @@ export function ChangesTab() {
           <span className="qw-muted qw-small">{selected} in selection</span>
           <span className="qw-row">
             <button className="qw-btn qw-btn-sm qw-btn-accept" disabled={busy} onMouseDown={(e) => e.preventDefault()} onClick={() => void c.review.acceptSelected()} title="Accept the changes inside the selection in the page (Ctrl+Alt+Enter)">
-              ✓ Accept selected
+              <Check aria-hidden />
+              Accept selected
             </button>
             <button className="qw-btn qw-btn-sm" disabled={busy} onMouseDown={(e) => e.preventDefault()} onClick={() => void c.review.rejectSelected()} title="Reject the changes inside the selection in the page (Ctrl+Alt+Backspace)">
-              ✕ Reject selected
+              <X aria-hidden />
+              Reject selected
             </button>
           </span>
         </div>
@@ -434,7 +438,8 @@ export function CommentsTab() {
     <div className="qw-review-tab">
       <div className="qw-review-bar qw-sticky-bar">
         <button className="qw-btn qw-btn-sm" onMouseDown={(e) => e.preventDefault()} onClick={() => c.review.openComposer()} title="Comment on the selection (Ctrl+Alt+M, or right-click)">
-          + New comment
+          <MessageSquarePlus aria-hidden />
+          Comment
         </button>
         <label className="qw-check" title="Resolved comments are removed from the document but kept in a history, which the AI can also read (list_comments, include_resolved)">
           <input type="checkbox" checked={showResolved} onChange={(e) => setShowResolved(e.target.checked)} /> Show resolved
@@ -531,7 +536,7 @@ function ChangePopover() {
         </span>
         <div className="qw-tb-spacer" />
         <button className="qw-icon-btn qw-icon-sm" aria-label="Close" onClick={() => c.review.store.set({ hover: null })}>
-          ×
+          <X size={16} aria-hidden />
         </button>
       </div>
       <ChangeSnippet c={change} text={text} />
@@ -645,16 +650,19 @@ function SelectionCommentButton({ editor }: { editor: Editor | null }) {
             c.review.openComposer();
           }}
         >
+          <MessageSquarePlus aria-hidden />
           Comment
         </button>
       )}
       {n > 0 && (
         <>
           <button className="qw-sel-comment qw-btn-accept" disabled={busy} title={`Accept the ${plural} in the selection (Ctrl+Alt+Enter)`} onClick={() => void c.review.acceptSelected()}>
-            ✓ Accept {n > 1 ? n : ''}
+            <Check aria-hidden />
+            Accept {n > 1 ? n : ''}
           </button>
           <button className="qw-sel-comment" disabled={busy} title={`Reject the ${plural} in the selection (Ctrl+Alt+Backspace)`} onClick={() => void c.review.rejectSelected()}>
-            ✕ Reject {n > 1 ? n : ''}
+            <X aria-hidden />
+            Reject {n > 1 ? n : ''}
           </button>
         </>
       )}
@@ -720,7 +728,7 @@ function OutsideEditPrompt() {
         <strong>The file was changed outside QWrite. Who made this change?</strong>
         <div className="qw-tb-spacer" />
         <button className="qw-icon-btn qw-icon-sm" aria-label="Not now" title="Not now (keep it as “Outside edit”)" onClick={() => c.review.dismissOutside()}>
-          ×
+          <X size={16} aria-hidden />
         </button>
       </div>
       <AuthorPicker onPick={(name, human) => void c.review.answerOutside(name, human ? 'human' : 'ai', always)} />
@@ -750,7 +758,7 @@ function OriginPrompt() {
         </strong>
         <div className="qw-tb-spacer" />
         <button className="qw-icon-btn qw-icon-sm" aria-label="Not now" title="Not now (left as “author not recorded”; ask again from Document statistics)" onClick={() => c.review.dismissOrigin()}>
-          ×
+          <X size={16} aria-hidden />
         </button>
       </div>
       <div className="qw-muted qw-small">A file carries no author, so QWrite cannot tell. This is used for document statistics; your text and changes are not affected.</div>
@@ -801,7 +809,7 @@ export function ReviewOverlays({ editor }: { editor: Editor | null }) {
       <ChangePopover />
       <CommentComposer />
       <SelectionCommentButton editor={editor} />
-      <EditorContextMenu editor={editor} />
+      <ContextMenu editor={editor} />
     </>
   );
 }
@@ -821,7 +829,7 @@ export function ReviewToolbar() {
     <div className="qw-tb-group">
       <button
         className="qw-tb-btn qw-tb-labelled"
-        title="New comment (Ctrl+Alt+M)"
+        title="Comment (Ctrl+Alt+M)"
         disabled={mode !== 'visual'}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => c.review.openComposer()}

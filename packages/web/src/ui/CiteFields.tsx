@@ -2,6 +2,7 @@
  * The parts of a citation editor shared by the citation popover and the Insert citation dialog:
  * the style switch, the references with their prefix and suffix, and a live preview.
  */
+import { ChevronDown, ChevronUp, X } from 'lucide-react';
 import { useEffect, useState, type Ref } from 'react';
 import type { ZoteroHit } from '@qwrite/core/types';
 import { api } from '../api';
@@ -56,14 +57,14 @@ export function CiteFields({
                 <span className="qw-mono">@{it.key}</span>
                 <span className={e ? 'qw-muted qw-small' : 'qw-error-text'}>{e ? bibAuthorYear(e) : 'not in the bibliography'}</span>
                 <span className="qw-cite-tools">
-                  <button type="button" className="qw-btn qw-btn-sm" disabled={i === 0} title="Move up" aria-label="Move up" onClick={() => move(i, -1)}>
-                    ↑
+                  <button type="button" className="qw-btn qw-btn-sm qw-btn-icon" disabled={i === 0} title="Move up" aria-label="Move up" onClick={() => move(i, -1)}>
+                    <ChevronUp aria-hidden />
                   </button>
-                  <button type="button" className="qw-btn qw-btn-sm" disabled={i === model.items.length - 1} title="Move down" aria-label="Move down" onClick={() => move(i, 1)}>
-                    ↓
+                  <button type="button" className="qw-btn qw-btn-sm qw-btn-icon" disabled={i === model.items.length - 1} title="Move down" aria-label="Move down" onClick={() => move(i, 1)}>
+                    <ChevronDown aria-hidden />
                   </button>
-                  <button type="button" className="qw-btn qw-btn-sm" title="Remove this reference" aria-label="Remove" onClick={() => remove(i)}>
-                    ✕
+                  <button type="button" className="qw-btn qw-btn-sm qw-btn-icon" title="Remove this reference" aria-label="Remove" onClick={() => remove(i)}>
+                    <X aria-hidden />
                   </button>
                 </span>
               </div>
