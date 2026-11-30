@@ -72,12 +72,82 @@ export class PandocService {
     const last = blocks[blocks.length - 1];
     const guard = last.t === 'Div' && (last.c as [[string]])[0][0] === 'refs';
     const all = guard ? [...blocks, { t: 'Para', c: [{ t: 'Str', c: END_MARK }] }] : blocks;
-    const doc = { 'pandoc-api-version': this.apiVersion, meta: {}, blocks: all };
+    const doc = { 'pandoc-api-version': this.apiVersion, meta: {}, blocks: fencePlainCode(all) };
     const wrap = opts.columns ? ['--wrap=auto', `--columns=${opts.columns}`] : ['--wrap=preserve'];
     let md = await this.exec(['-f', 'json', '-t', 'markdown-smart', ...wrap], JSON.stringify(doc));
     if (guard) md = md.replace(new RegExp(`\\n*${END_MARK}\\n*$`), '\n');
-    return braceTableNote(restoreShortcodes(restoreChunks(md)));
+    return braceTableNote(restoreShortcodes(restoreChunks(restorePlainFences(md))));
   }
+}
+
+/** Marker classes (see fencePlainCode): a code block with no attributes, and one to fence with tildes. */
+const PLAIN_FENCE = 'qw-fence';
+const TILDE_FENCE = 'qw-tilde';
+
+type CodeAttr = [string, string[], [string, string][]];
+
+/**
+ * Pandoc's markdown writer writes a code block with no attributes as indented code. qwrite writes every
+ * code block fenced: attribute-less ones get a marker class, removed again by restorePlainFences.
+ * A code block that opens a list item is marked for a ~~~ fence instead: Pandoc reads both "-   ```"
+ * and indented code there back as a paragraph.
+ */
+export function fencePlainCode<T>(node: T): T {
+  if (Array.isArray(node)) return node.map(fencePlainCode) as T;
+  if (!node || typeof node !== 'object') return node;
+  const n = node as { t?: string; c?: unknown };
+  const item = (blocks: unknown[]) => blocks.map((b, i) => (i === 0 ? tildeCode(b) : fencePlainCode(b)));
+  if (n.t === 'BulletList') return { ...n, c: (n.c as unknown[][]).map(item) } as T;
+  if (n.t === 'OrderedList') {
+    const [attrs, items] = n.c as [unknown, unknown[][]];
+    return { ...n, c: [attrs, items.map(item)] } as T;
+  }
+  if (n.t === 'CodeBlock') {
+    const [[id, classes, kvs], text] = n.c as [CodeAttr, string];
+    if (!id && !classes.length && !kvs.length) return { ...n, c: [['', [PLAIN_FENCE], []], text] } as T;
+    return node;
+  }
+  if (n.c === undefined) return node;
+  return { ...n, c: fencePlainCode(n.c) } as T;
+}
+
+function tildeCode(b: unknown): unknown {
+  const n = b as { t?: string; c?: unknown };
+  if (n?.t !== 'CodeBlock') return fencePlainCode(b);
+  const [[id, classes, kvs], text] = n.c as [CodeAttr, string];
+  return { ...n, c: [[id, [...classes, TILDE_FENCE], kvs], text] };
+}
+
+/** Inverse of fencePlainCode on Pandoc's output. */
+export function restorePlainFences(md: string): string {
+  if (!md.includes(PLAIN_FENCE) && !md.includes(TILDE_FENCE)) return md;
+  const lines = md.split('\n');
+  let close: { re: RegExp; tilde: boolean } | null = null;
+  for (let i = 0; i < lines.length; i++) {
+    if (close) {
+      const m = close.re.exec(lines[i]);
+      if (m) {
+        if (close.tilde) lines[i] = m[1] + '~'.repeat(m[2].length);
+        close = null;
+      }
+      continue;
+    }
+    const m = /^([^`~\n]*?)(`{3,}|~{3,})[ \t]*(.*?)[ \t]*$/.exec(lines[i]);
+    if (!m || m[1].trim().startsWith('`')) continue;
+    const [, prefix, fence, info] = m;
+    if (fence[0] === '`' && info.includes('`')) continue;
+    const ch = fence[0] === '`' ? '`' : '~';
+    close = { re: new RegExp(`^([ \t>]*)(${ch}{${fence.length},})[ \t]*$`), tilde: false };
+    const classes = info.startsWith('{') ? info : info ? `{.${info}}` : '';
+    const tilde = /[{\s]\.qw-tilde(?=[\s}])/.test(classes);
+    if (!tilde && !/^\{\.qw-fence\}$/.test(classes)) continue;
+    let rest = classes.replace(/\s*\.qw-(?:tilde|fence)(?=[\s}])/g, '').replace(/^\{\s*/, '{');
+    if (rest === '{}') rest = '';
+    else if (/^\{\.[^\s.#{}="']+\}$/.test(rest)) rest = rest.slice(2, -1);
+    close.tilde = tilde;
+    lines[i] = prefix + (tilde ? '~'.repeat(fence.length) : fence) + (rest ? ' ' + rest : '');
+  }
+  return lines.join('\n');
 }
 
 /** Pandoc writes a one-class div as `::: table-note`; qwrite writes table notes as `::: {.table-note}`. */

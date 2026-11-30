@@ -170,6 +170,30 @@ export const QCodeBlock = Node.create({
       'Mod-Alt-c': () => this.editor.commands.toggleNode(this.name, 'paragraph'),
       'Mod-Enter': () => this.editor.commands.exitCode(),
       Tab: () => (this.editor.isActive(this.name) ? this.editor.commands.insertContent('  ') : false),
+      // As in source: Enter on a "```lang" paragraph opens a code block, and on a closing "```" line ends it.
+      Enter: () => {
+        const { $from, empty } = this.editor.state.selection;
+        const p = $from.parent;
+        if (!empty || $from.parentOffset !== p.content.size) return false;
+        if (p.type.name === 'paragraph') {
+          const m = /^```([\w-]*)$/.exec(p.textContent);
+          if (!m) return false;
+          return this.editor
+            .chain()
+            .deleteRange({ from: $from.start(), to: $from.end() })
+            .setNode(this.name, { pattr: ['', m[1] ? [m[1]] : [], []] })
+            .run();
+        }
+        if (p.type !== this.type) return false;
+        const text = p.textContent;
+        const lineStart = text.lastIndexOf('\n') + 1;
+        if (text.slice(lineStart).trim() !== '```') return false;
+        return this.editor
+          .chain()
+          .deleteRange({ from: $from.start() + Math.max(0, lineStart - 1), to: $from.end() })
+          .exitCode()
+          .run();
+      },
     };
   },
   addInputRules() {

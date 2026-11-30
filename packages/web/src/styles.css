@@ -198,6 +198,27 @@ select.qw-style-select, select.qw-input, .qw-te select, .qw-git-settings select 
 }
 .qw-doc code { font-family: var(--qw-mono); font-size: 0.86em; background: #f3f4f6; padding: 0 3px; border-radius: 3px; }
 .qw-doc pre code { background: none; padding: 0; font-size: inherit; }
+/* code block: language box over the top-right corner (editor/codeBlock.ts) */
+.qw-doc .qw-code { position: relative; }
+.qw-doc .qw-code-lang {
+  position: absolute; top: 3px; right: 4px; width: 9em; box-sizing: border-box; text-align: right;
+  font: 11px var(--qw-mono); color: var(--qw-muted); background: transparent; border: 1px solid transparent;
+  border-radius: 3px; padding: 1px 4px; outline: none;
+}
+.qw-doc .qw-code-lang.is-empty { opacity: 0; }
+.qw-doc .qw-code:hover .qw-code-lang, .qw-doc .qw-code-lang:focus { opacity: 1; }
+.qw-doc .qw-code-lang:focus { background: #fff; border-color: var(--qw-line); color: inherit; text-align: left; }
+.qw-doc .qw-code-lang[readonly] { cursor: default; }
+/* syntax highlighting (@lezer/highlight classHighlighter) */
+.qw-doc pre .tok-keyword, .qw-doc pre .tok-operatorKeyword, .qw-doc pre .tok-modifier, .qw-doc pre .tok-controlKeyword { color: #8250df; }
+.qw-doc pre .tok-string, .qw-doc pre .tok-string2 { color: #0a6e31; }
+.qw-doc pre .tok-number, .qw-doc pre .tok-bool, .qw-doc pre .tok-atom, .qw-doc pre .tok-literal { color: #0550ae; }
+.qw-doc pre .tok-comment, .qw-doc pre .tok-meta { color: #6e7781; font-style: italic; }
+.qw-doc pre .tok-variableName.tok-definition, .qw-doc pre .tok-function { color: #953800; }
+.qw-doc pre .tok-typeName, .qw-doc pre .tok-className, .qw-doc pre .tok-namespace { color: #b35900; }
+.qw-doc pre .tok-propertyName, .qw-doc pre .tok-attributeName { color: #0550ae; }
+.qw-doc pre .tok-tagName, .qw-doc pre .tok-heading { color: #116329; font-weight: 600; }
+.qw-doc pre .tok-invalid { color: #cf222e; }
 .qw-doc hr { border: 0; border-top: 1px solid var(--qw-line); margin: 1.6em 0; }
 .qw-doc a { color: var(--qw-accent); }
 .qw-doc .smallcaps { font-variant: small-caps; }

@@ -29,6 +29,7 @@ import { pagePlugin, isPageBreakBlock } from '../page/plugin';
 import { rightNavPlugin } from './rightNav';
 import { TableCaptionView } from '../table/TableUI';
 import { TableBehaviour } from '../table/plugin';
+import { codeBlockView, codeHighlightPlugin } from './codeBlock';
 
 type ViewComponent = Parameters<typeof ReactNodeViewRenderer>[0];
 
@@ -118,6 +119,11 @@ function removePageBreakNear(editor: any, dir: -1 | 1): boolean {
 
 export function editorExtensions(c: DocController): AnyExtension[] {
   const exts: AnyExtension[] = schemaExtensions.map((ext) => {
+    if (ext.name === 'codeBlock')
+      return (ext as TNode).extend({
+        addNodeView: () => ({ node, view, getPos }) => codeBlockView(node, view, getPos),
+        addProseMirrorPlugins: () => [codeHighlightPlugin()],
+      });
     const view = REACT_VIEWS[ext.name];
     if (view) return (ext as TNode).extend({ addNodeView: () => ReactNodeViewRenderer(view) });
     const dom = DOM_VIEWS[ext.name];

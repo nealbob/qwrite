@@ -154,3 +154,23 @@ describe('restoreShortcodes', () => {
     expect(restoreShortcodes('a {{\< include \_x.qmd \>}} b \< c \> d {{\< var a\*b \>}}')).toBe('a {{< include _x.qmd >}} b \< c \> d {{< var a*b >}}');
   });
 });
+
+describe('plain code blocks', () => {
+  it('are written as ``` fences, not indented code; a list item opening with code gets ~~~', async () => {
+    const { PandocService } = await import('../src/pandoc.js');
+    const p = new PandocService();
+    const code = (t: string, classes: string[] = []): PandocBlock => ({ t: 'CodeBlock', c: [['', classes, []], t] });
+    const x: PandocBlock = { t: 'Para', c: [{ t: 'Str', c: 'x' }] };
+    const blocks: PandocBlock[] = [
+      code('x = 1\n```\ny'),
+      code('print(1)', ['python']),
+      { t: 'BulletList', c: [[code('a')], [code('f()', ['r'])], [x, code('b')]] },
+    ];
+    const md = await p.write(blocks);
+    expect(md).toBe(
+      '````\nx = 1\n```\ny\n````\n\n``` python\nprint(1)\n```\n\n' +
+        '-   ~~~\n    a\n    ~~~\n\n-   ~~~ r\n    f()\n    ~~~\n\n-   x\n\n    ```\n    b\n    ```\n',
+    );
+    expect(await p.parse(md)).toEqual(blocks);
+  });
+});
