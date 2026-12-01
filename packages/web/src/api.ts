@@ -19,6 +19,7 @@ import type {
   FsListResponse,
   PandocBlock,
   RecentDoc,
+  RecentCard,
   ReferenceDocResponse,
   FontsResponse,
   TemplateGenerateResult,
@@ -149,6 +150,8 @@ export const api = {
   // Files (File menu)
   fsList: (dir: string, filter?: 'images' | 'html') => call<FsListResponse>('GET', `/api/fs/list?dir=${encodeURIComponent(dir)}${filter ? `&filter=${filter}` : ''}`),
   fsRecent: () => call<{ current: string | null; recent: RecentDoc[] }>('GET', '/api/fs/recent'),
+  /** The start screen's gallery: recent documents as cards. */
+  fsRecentCards: () => call<{ cards: RecentCard[] }>('GET', '/api/fs/recent-cards'),
   fsOpen: (path: string) => call<{ path: string }>('POST', '/api/fs/open', { path }),
   fsNew: (path: string, title?: string, template?: string) => call<{ path: string }>('POST', '/api/fs/new', { path, title, template }),
   /** The proof pane: render the real output (server/src/proof.ts). */

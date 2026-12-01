@@ -28,6 +28,8 @@ import { applyStyle, styleLabel } from '../editor/paraStyle';
 import { openInsertTable } from '../table/TableUI';
 import { setPanes } from './panes';
 import { isMac } from './modeKey';
+import { inCover } from '../editor/cover';
+import { openCoverSettings } from '../editor/nodeviews/CoverView';
 import type { DocController } from '../editor/controller';
 import type { PopoverTarget } from '../state/app';
 
@@ -144,6 +146,12 @@ export function editorItems(c: DocController, editor: Editor, hit: EditorHit, sp
       });
     if (!spell.suggestions.length) out.push({ label: 'No spelling suggestions', disabled: true });
     if (desktop?.addToDictionary) out.push({ label: 'Add to dictionary', run: () => desktop?.addToDictionary?.(spell.word) });
+    sep();
+  }
+
+  // On the cover page: its settings (picture, placement, colours), in the Template tab.
+  if (inCover(editor, hit.pos)) {
+    out.push({ label: 'Cover settings…', strong: true, run: () => openCoverSettings(c) });
     sep();
   }
 

@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { NodeViewContent, NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
 import type { PandocAttr } from '@qwrite/core/types';
 import { useAppState, useController } from '../../ui/context';
-import { fileUrl } from '../schema';
+import { fileUrl, retryImage } from '../schema';
 import { openFor } from './common';
 import { LabelChip } from '../../ui/LabelChip';
 
@@ -56,7 +56,14 @@ export function FigureView(props: NodeViewProps) {
   return (
     <NodeViewWrapper as="figure" className={`qw-figure${props.selected ? ' is-selected' : ''}`}>
       <div className="qw-figure-img" ref={boxRef} contentEditable={false} style={{ width: width || undefined }}>
-        <img src={fileUrl(src)} alt="" draggable={false} title="Click to change the image or its width" onClick={(e) => openFor(c, 'figureLabel', props, e.currentTarget)} />
+        <img
+          ref={(el) => {
+            if (el && !el.dataset.retry) {
+              el.dataset.retry = '1';
+              retryImage(el);
+            }
+          }}
+          src={fileUrl(src)} alt="" draggable={false} title="Click to change the image or its width" onClick={(e) => openFor(c, 'figureLabel', props, e.currentTarget)} />
         <span className="qw-resize" title="Drag to resize" onMouseDown={startResize} />
         {dragWidth !== null && <span className="qw-resize-label">{dragWidth}%</span>}
       </div>

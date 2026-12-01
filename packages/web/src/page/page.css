@@ -202,7 +202,7 @@
   top: calc(var(--pv-mt) * -1); left: calc(var(--pv-ml) * -1);
   width: var(--pv-w); height: var(--pv-h); max-width: none; max-height: none; object-fit: cover;
 }
-/* "Cover settings": a button on the cover (on hover) and its panel. */
+/* "Cover settings": a button on the cover (on hover) that opens the Template tab's Cover page section. */
 .qw-cover-btn { display: none; }
 .qw-pv.qw-cover-on .qw-cover-btn {
   display: block; position: absolute; z-index: 3; top: calc(var(--pv-mt) * -1 + 8px); right: calc(var(--pv-mr) * -1 + 8px);
@@ -210,15 +210,6 @@
   opacity: 0; transition: opacity 0.15s;
 }
 .qw-pv.qw-cover-on .qw-cover:hover .qw-cover-btn, .qw-pv.qw-cover-on .qw-cover-btn:focus-visible { opacity: 1; }
-.qw-cover-settings {
-  position: absolute; z-index: 4; top: calc(var(--pv-mt) * -1 + 40px); right: calc(var(--pv-mr) * -1 + 8px); width: 300px;
-  display: flex; flex-direction: column; gap: 8px; padding: 12px; text-align: left; text-indent: 0;
-  font: 13px var(--qw-sans); color: var(--qw-text, #222); background: #fff; border: 1px solid var(--qw-line); border-radius: 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
-}
-.qw-cover-settings label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.qw-cover-settings label > select, .qw-cover-settings label > .qw-cover-field { max-width: 170px; }
-.qw-cover-settings-head { display: flex; flex-direction: column; gap: 2px; }
-.qw-cover-field { display: inline-flex; align-items: center; gap: 6px; }
 
 /* With a cover, the cover shows the title: the default title block is not printed (as in the exports). */
 .qw-page.qw-cover-on:has(.qw-cover) .qw-titleblock,

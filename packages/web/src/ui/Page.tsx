@@ -13,6 +13,7 @@ import { api } from '../api';
 import type { ReferenceDocStyle } from '@qwrite/core/types';
 import { useTemplateSpecs } from './templateStatus';
 import { isMac } from './modeKey';
+import { setPanes } from './panes';
 import '../page/page.css';
 
 const mod = isMac ? '⌘' : 'Ctrl';
@@ -180,15 +181,30 @@ function TitleBlock({ meta, showRest }: { meta: Record<string, unknown>; showRes
   const authors = showRest ? authorsDetailed(meta.author) : [];
   const date = showRest ? metaString(meta.date) : '';
   const abstract = showRest ? metaString(meta.abstract) : '';
+  const c = useController();
   const field = hasTitle || adding;
   if (!field && !subtitle && !authors.length && !date && !abstract) return <AddTitle />;
+  // Front-matter fields: labelled on hover (the key), and a click opens them in the Details tab.
+  const fm = (key: string) => ({
+    'data-field': key,
+    className: 'qw-fm-field',
+    title: `From the front matter (${key}:). Click to edit it in Details.`,
+    onClick: () => {
+      c.store.set({ leftTab: 'details' });
+      setPanes({ left: true });
+    },
+  });
   return (
     <header className="qw-titleblock" contentEditable={false} aria-label="Title block (as exported)">
       {!field && <AddTitle />}
       {field && <TitleField title={title} />}
-      {subtitle && <div className="qw-tb-subtitle">{subtitle}</div>}
+      {subtitle && (
+        <div {...fm('subtitle')} className="qw-tb-subtitle qw-fm-field">
+          {subtitle}
+        </div>
+      )}
       {authors.length > 0 && (
-        <div className="qw-tb-authors">
+        <div {...fm('author')} className="qw-tb-authors qw-fm-field">
           {authors.map((a, i) => (
             <div key={i} className="qw-tb-author">
               <div>{a.name}</div>
@@ -197,9 +213,13 @@ function TitleBlock({ meta, showRest }: { meta: Record<string, unknown>; showRes
           ))}
         </div>
       )}
-      {date && <div className="qw-tb-date">{date}</div>}
+      {date && (
+        <div {...fm('date')} className="qw-tb-date qw-fm-field">
+          {date}
+        </div>
+      )}
       {abstract && (
-        <div className="qw-tb-abstract">
+        <div {...fm('abstract')} className="qw-tb-abstract qw-fm-field">
           <strong>Abstract</strong> {abstract}
         </div>
       )}
@@ -254,7 +274,6 @@ export function PlacedToc({ editor }: { editor: Editor | null }) {
   return (
     <div className="qw-toc-placed" contentEditable={false}>
       <Toc editor={editor} depth={depth} title={title} numbered={numbered} withPages={paging} />
-      <div className="qw-toc-placed-hint">Table of contents (filled in when exported)</div>
     </div>
   );
 }

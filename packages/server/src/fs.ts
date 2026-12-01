@@ -15,7 +15,7 @@ import { HttpError } from './util.js';
 
 const DOC_EXT = /\.(qmd|md)$/i;
 const IMAGE_EXT = /\.(png|jpe?g|gif|svg|webp|pdf)$/i;
-const MAX_RECENT = 12;
+const MAX_RECENT = 40;
 
 export const isDocPath = (p: string): boolean => DOC_EXT.test(p);
 

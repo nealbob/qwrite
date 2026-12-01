@@ -3,6 +3,11 @@ title: The State of the Fields
 subtitle: Annual report on land use and productivity, 2026
 author: Example Institute
 date: June 2026
+date-format: "MMMM YYYY"
+year: 2026
+address: 1 Sample Street, Sometown
+city: Sometown
+email: info@example.org
 format:
   report-docx: default
   report-typst: default
@@ -16,19 +21,19 @@ format:
 
 [{{< meta subtitle >}}]{.cover-subtitle}
 
-[Example Institute · June 2026]{.cover-note}
+[{{< meta author >}} · {{< meta date >}}]{.cover-note}
 :::
 
 ::: {.imprint}
 **About this report**
 
-© Example Institute 2026. This work is licensed under a Creative Commons Attribution 4.0 International licence (CC BY 4.0), except for logos and pictures.
+© {{< meta author >}} {{< meta year >}}. This work is licensed under a Creative Commons Attribution 4.0 International licence (CC BY 4.0), except for logos and pictures.
 
-Cite this report as: Example Institute (2026), *The State of the Fields: annual report on land use and productivity, 2026*, Example Institute, Sometown.
+Cite this report as: {{< meta author >}} ({{< meta year >}}), *{{< meta title >}}: {{< meta subtitle >}}*, {{< meta author >}}, {{< meta city >}}.
 
-Example Institute\
-1 Sample Street, Sometown\
-info@example.org
+{{< meta author >}}\
+{{< meta address >}}\
+{{< meta email >}}
 
 Cover picture: generated landscape (assets/cover.png). Replace it with your own.
 :::

@@ -192,6 +192,21 @@ describe('new documents and text that predates the history', () => {
     expect(again.result.content[0].text).toMatch(/already exists/);
   });
 
+  it('New from template credits the starter text to the template, so nobody is asked who wrote it', async () => {
+    const { call, dir } = await start(false);
+    const file = path.join(dir, 'annual.qmd');
+    const r = await call('POST', '/api/fs/new', { path: file, template: 'report' });
+    expect(r.status).toBe(200);
+    const origin = (await call('GET', '/api/origin')).json;
+    expect(origin).toMatchObject({ author: 'Template: Report', authorKind: 'human' });
+    const stats = (await call('GET', '/api/stats')).json;
+    // Neither the user nor an AI.
+    expect(stats.authors).toEqual([expect.objectContaining({ name: 'Template: Report', kind: 'human', self: false })]);
+    // The start screen's gallery knows it: title, template, its picture.
+    const cards = (await call('GET', '/api/fs/recent-cards')).json.cards;
+    expect(cards.find((x: any) => x.path === file)).toMatchObject({ title: 'The State of the Fields', author: 'Example Institute', template: 'report', templateTitle: 'Report', thumb: true });
+  });
+
   it('create_document can start from a template: the starter, the template installed, its pictures copied', async () => {
     const { mcp, dir } = await start(false);
     const file = path.join(dir, 'annual.qmd');

@@ -15,9 +15,16 @@ First cut, 2026-11-30 (details in docs/ARCHITECTURE.md, "Templates"):
   text or headings only; assets copied), cover block attributes as
   per-document overrides in every format and the page view (Cover settings
   panel), cover fields in the Template tab.
-- **Phase 1b, partly:** template cards on the start screen and in a dialog,
-  drawn from the spec, My templates among them. Not yet: the Open tab and
-  document thumbnails.
+- **Phase 1b, mostly (2026-12-01):** the start screen is a gallery with
+  Recent documents (cards from front matter, their template's picture) and
+  New from a template; template cards show the starter's first page as
+  rendered (thumbnail.png). Not yet: pictures of documents' own first pages,
+  pinned documents, browsing a folder as cards.
+- **From testing (2026-12-01):** starters' cover and imprint text linked to
+  the front matter (`{{< meta >}}`, `date-format: "MMMM YYYY"`); front-matter
+  fields labelled on hover and edited in place; template text credited to
+  "Template: <title>" (no prompt); cover settings in one place (the Template
+  tab, This document / The template); the title block shown by default.
 - **Phase 3, done:** `cover:` in the spec, `.cover` / `.imprint` /
   `.toc-here` in Typst, Word, HTML and the page view. The Template editor has
   no cover fields yet.

@@ -6,7 +6,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 import YAML from 'yaml';
 import { normalizeTemplateSpec } from '@qwrite/core';
 import { applyDocxCover, COVER_FILTER, coverCss, coverDivAttrs, coverDocumentXml, coverStylesXml, docxCoverStyles, solidPng, typstCoverDefs, usesCover } from '../src/cover.js';
-import { BUNDLED_DIR, extensionYml, listTemplates, newDocumentFromTemplate, patchDocumentXml, patchStylesXml, STARTER_FILE, typstPagePartial } from '../src/template.js';
+import { BUNDLED_DIR, extensionYml, listTemplates, makeTemplateThumbnail, newDocumentFromTemplate, patchDocumentXml, patchStylesXml, STARTER_FILE, typstPagePartial } from '../src/template.js';
+import { authorNames } from '../src/gallery.js';
 import { readZip, writeZip, zipEntry } from '../src/tableNote.js';
 import { rmDir } from './helpers.js';
 
@@ -175,6 +176,26 @@ describe('Word export: the cover pass', () => {
     const p = solidPng('#0F4C5C');
     expect(p.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
   });
+});
+
+describe('gallery', () => {
+  it('reads authors from a name, a list of names or Quarto author objects', () => {
+    expect(authorNames('Example Institute')).toBe('Example Institute');
+    expect(authorNames(['Ada', 'Ben'])).toBe('Ada, Ben');
+    expect(authorNames([{ name: 'Ada Example', affiliations: ['X'] }, { name: { literal: 'Ben Sample' } }])).toBe('Ada Example, Ben Sample');
+    expect(authorNames(undefined)).toBeNull();
+  });
+
+  it('every bundled template with a starter has its picture, and a picture is made from the starter as rendered', async () => {
+    for (const t of (await listTemplates(os.tmpdir(), BUNDLED_DIR, path.join(os.tmpdir(), 'no-library'))).filter((x) => x.starter)) expect(t.thumb, t.name).toBe(true);
+    const into = fsSync.mkdtempSync(path.join(os.tmpdir(), 'qw-thumb-'));
+    try {
+      const f = await makeTemplateThumbnail('letter', into, { libDir: path.join(into, 'no-library') });
+      expect((await fs.readFile(f)).subarray(1, 4).toString()).toBe('PNG');
+    } finally {
+      rmDir(into);
+    }
+  }, 120_000);
 });
 
 describe('starter documents', () => {

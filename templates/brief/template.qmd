@@ -2,6 +2,8 @@
 title: Water for Farms
 subtitle: Options for sharing irrigation water in dry years
 date: July 2026
+date-format: "MMMM YYYY"
+series: Policy brief 3
 format:
   brief-docx: default
   brief-typst: default
@@ -15,7 +17,7 @@ format:
 
 [{{< meta subtitle >}}]{.cover-subtitle}
 
-[Policy brief 3 · July 2026]{.cover-note}
+[{{< meta series >}} · {{< meta date >}}]{.cover-note}
 
 Three options for sharing water when allocations fall, what each would cost, and who would gain.
 :::

@@ -725,6 +725,8 @@ export interface TemplateInfo {
   dir: string;
   /** The template has a starter document (`template.qmd`) for File > New from template. */
   starter?: boolean;
+  /** It has a picture of its first page (`thumbnail.png`), served by `GET /api/template/thumbnail?name=`. */
+  thumb?: boolean;
   /** Paper ratio and look, for the template card: from the spec. */
   card?: { widthMm: number; heightMm: number; cover: TemplateCover | null; headingColor: string; headingFont: string; bodyFont: string };
 }
@@ -854,6 +856,22 @@ export interface RecentDoc {
   path: string;
   name: string;
   openedAt: string;
+}
+
+/** A recent document as a gallery card (`GET /api/fs/recent-cards`): read from its front matter. */
+export interface RecentCard extends RecentDoc {
+  title: string | null;
+  subtitle: string | null;
+  /** Authors' names, joined. */
+  author: string | null;
+  /** The qwrite template its formats use (`report` for `report-docx`), and that template's title. */
+  template: string | null;
+  templateTitle: string | null;
+  /** The template has a gallery picture (`GET /api/fs/recent-thumb?path=`). */
+  thumb: boolean;
+  /** Last modified (ISO). */
+  modified: string;
+  words: number;
 }
 
 // ---------------------------------------------------------------------------

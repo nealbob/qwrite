@@ -725,6 +725,24 @@ export function bumpAsset(src: string, mtime: number): string {
   return fileUrlBase(src);
 }
 
+/**
+ * A picture that fails to load is asked for again a few times before the browser's broken-image icon stays:
+ * right after a new document is made (from a template, its pictures just copied) or opened, a request can
+ * reach the server before it has switched to the document.
+ */
+export function retryImage(img: HTMLImageElement): void {
+  let tries = 0;
+  img.addEventListener('error', () => {
+    if (tries >= 4 || !img.src || /^(data|blob):/.test(img.src)) return;
+    const delay = [300, 1000, 2500, 5000][tries++];
+    setTimeout(() => {
+      const u = new URL(img.src, location.href);
+      u.searchParams.set('retry', String(tries));
+      img.src = u.pathname.replace(/^\//, '') + u.search;
+    }, delay);
+  });
+}
+
 export function fileUrl(src: string): string {
   if (!src) return '';
   if (/^([a-z][a-z0-9+.-]*:|\/\/|\/)/i.test(src)) return src;

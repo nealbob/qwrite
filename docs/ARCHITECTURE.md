@@ -959,8 +959,17 @@ pagination, one ProseMirror decoration plugin, `page.css`) and
   numbers as the outline and cross-references: `derived.outline`), table of
   contents (`toc`, `toc-depth`, `toc-title`), `columns` (shown continuous),
   `{{< pagebreak >}}`. The title is always shown (and editable) when the
-  front matter has one; the rest of the title block only with View > "Show
-  authors and date (as printed)".
+  front matter has one; the rest of the title block (subtitle, authors, date,
+  abstract) unless View > "Show authors and date (as printed)" is turned off
+  (on by default). Front-matter fields are labelled with their key on hover,
+  in the title block and as `{{< meta key >}}` chips (`ShortcodeView`); a
+  click on a chip holding text edits it in place (an input with the cursor
+  where it was clicked; Enter or leaving saves the front matter, Escape
+  cancels); lists and nested keys, and the title block's fields, open the
+  Details tab.
+- **Pictures** that fail to load are asked for again a few times
+  (`retryImage`): right after a document is made or opened a request can
+  reach the server before it has switched.
 - **Approximate**: fonts (Libertinus, Aptos, Computer Modern are rarely
   installed; a metrically close system font is used and nothing is
   downloaded), pagination (blocks are measured and not split, except that
@@ -1143,6 +1152,25 @@ File > New from template… show the templates with a starter as cards
 (paper shape, cover colours, heading colour and font), then the file dialog
 in `new` mode with the template.
 
+**Template pictures**: `thumbnail.png` beside a template's spec is its starter's first page as rendered
+(`makeTemplateThumbnail`: the starter made in a scratch project, rendered to Typst with `keep-typ`, page 1
+drawn by `quarto typst compile --pages 1 --ppi 36`). Bundled ones are made by `node
+scripts/make-thumbnails.mjs` (after a build) and committed; Save as template makes one in the background.
+`TemplateInfo.thumb`; `GET /api/template/thumbnail?name=` (the document's folder's template, else the
+one it came from). Cards without one are drawn from the spec.
+
+**Start screen gallery**: two tabs, *Recent documents* (first when there are any) and *New from a
+template*. `GET /api/fs/recent-cards` (`server/src/gallery.ts`) reads each recent document's front
+matter (title, subtitle, authors, the template its formats use) with its word count and dates; the
+card's picture is its template's (`GET /api/fs/recent-thumb?path=&template=`, for recent documents
+only), else a plain page. A search box filters past eight cards. The recent list keeps 40 (File > Open
+recent shows 12).
+
+**Text from a template**: File > New from template credits the starter's text (QWrite's start
+version) to "Template: <title>", a human author who is not the user (an attribution override with
+`self: false`, `ReviewService.creditStart`), inside `switchTo`'s `onOpen` hook so the client never asks
+who wrote it.
+
 **My templates and Save as template** (phase 1c). Templates are found in the
 document's project `_extensions/`, then **My templates**
 (`~/.qwrite/templates/<name>/`, `$QWRITE_HOME` replacing the home folder;
@@ -1184,8 +1212,13 @@ the variables' fallbacks. Word: qwrite's export reads the fence
 the effective cover (`docxCoverStyles(spec, { cover, exported })`, whole
 styles replaced: `coverStylesXml`); a plain `quarto render` to Word ignores
 them. The page view: `CoverView` (`editor/nodeviews/CoverView.tsx`) sets
-`--cv-*` variables and `data-image` from the attributes, and its *Cover
-settings* panel edits them. A picture across the text width is at most 9 cm
+`--cv-*` variables and `data-image` from the attributes. Cover settings are
+edited in one place, the Template tab's *Cover page* section, with a switch:
+*This document* (the cover block's attributes and its picture file, applied
+at once: `editor/cover.ts`) or *The template* (the spec's `cover:`, saved
+with Modify current template). The cover's *Cover settings* button, a click
+on the cover picture and "Cover settings…" in the right-click menu open it
+on *This document*. A picture across the text width is at most 9 cm
 high in every format, so a tall one leaves room for the title. The Template
 tab has a *Cover page* section for the template's own `cover:`.
 

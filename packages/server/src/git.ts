@@ -75,6 +75,8 @@ export function branchKey(branch: string | null): string {
 export interface AuthorOverride {
   author: string;
   authorKind: AuthorKind;
+  /** false: a human author who is not the user (a template's starting text). */
+  self?: boolean;
 }
 
 export interface BaselineInfo {
@@ -727,7 +729,7 @@ export class GitService {
           text: c.text,
           author: o?.author ?? c.name,
           authorKind: o?.authorKind ?? k.kind,
-          self: o ? o.authorKind === 'human' : k.self,
+          self: o ? (o.self ?? o.authorKind === 'human') : k.self,
           sha: c.sha,
           message: stripTrailers(c.body),
           date: c.date,
@@ -748,7 +750,7 @@ export class GitService {
             text: workingText,
             author: o?.author ?? log[0],
             authorKind: o?.authorKind ?? k.kind,
-            self: o ? o.authorKind === 'human' : k.self,
+            self: o ? (o.self ?? o.authorKind === 'human') : k.self,
             sha: head,
             message: stripTrailers(log[3] ?? ''),
             date: log[2],
@@ -808,7 +810,7 @@ export class GitService {
           text: c.text,
           author: o?.author ?? c.name,
           authorKind: o?.authorKind ?? k.kind,
-          self: o ? o.authorKind === 'human' : k.self,
+          self: o ? (o.self ?? o.authorKind === 'human') : k.self,
           sha: c.sha,
           message: stripTrailers(c.body),
           date: c.date,

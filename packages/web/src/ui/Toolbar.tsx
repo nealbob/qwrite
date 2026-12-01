@@ -216,7 +216,7 @@ function FileMenu() {
             <Sub label="Open recent" onOpen={() => api.fsRecent().then((r) => setRecent(r.recent)).catch(() => setRecent([]))}>
               {recent === null && <span className="qw-menu-note">Loading…</span>}
               {recent?.length === 0 && <span className="qw-menu-note">No recent documents</span>}
-              {recent?.map((r) => item(r.name, () => void openPath(c, r.path).catch((e) => c.toast(e instanceof Error ? e.message : String(e))), { hint: r.path }))}
+              {recent?.slice(0, 12).map((r) => item(r.name, () => void openPath(c, r.path).catch((e) => c.toast(e instanceof Error ? e.message : String(e))), { hint: r.path }))}
             </Sub>
             <div className="qw-menu-sep" />
             {item('Save', () => void c.flush().catch(() => {}), { disabled: !hasDoc, hint: 'Ctrl+S' })}

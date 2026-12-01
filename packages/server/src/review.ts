@@ -634,6 +634,14 @@ export class ReviewService {
   // ------------------------------------------------------------------ attribution
 
   /**
+   * Credit the text the document started with (QWrite's start version) to `author`, who is neither the user
+   * nor an AI: a template's starting text ("Template: Report"). Nothing is asked of the user then.
+   */
+  creditStart(sha: string, author: string): Promise<void> {
+    return this.attribution.set([sha], { author: cleanAuthorName(author) ?? 'Template', authorKind: 'human', self: false });
+  }
+
+  /**
    * Re-attribute commits without rewriting history: the override is stored in `.qwrite/attribution.json`
    * and applied when the version chain is built. `id` names a change (all the commits it came from);
    * null means `req.shas`. Credited to the human while "Track changes" is off, the commits' edits

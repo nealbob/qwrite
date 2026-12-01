@@ -4,6 +4,9 @@ author:
   - name: Ada Example
   - name: Ben Sample
 date: June 2026
+date-format: "MMMM YYYY"
+jel: Q12, Q15, C23
+keywords: crop choice, rainfall, prices, panel data
 bibliography: assets/references.bib
 citation-location: document
 citeproc: true
@@ -18,13 +21,13 @@ format:
 
 [Ada Example and Ben Sample^[Example: Department of Economics, Example University (ada@example.edu). Sample: Institute for Applied Research. We thank seminar participants for comments. All errors are our own.]]{.cover-subtitle}
 
-[June 2026]{.cover-note}
+[{{< meta date >}}]{.cover-note}
 
 **Abstract.** State the question, the data and the main result in about 150 words. Say what is new relative to earlier work and why it matters for policy or for the field. Keep citations and abbreviations out of the abstract.
 
-[**JEL codes:** Q12, Q15, C23]{.cover-note}
+[**JEL codes:** {{< meta jel >}}]{.cover-note}
 
-[**Keywords:** crop choice, rainfall, prices, panel data]{.cover-note}
+[**Keywords:** {{< meta keywords >}}]{.cover-note}
 :::
 
 # Introduction {#sec-intro}

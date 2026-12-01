@@ -33,6 +33,9 @@ fs.writeFileSync(
   path.join(stage, 'package.json'),
   JSON.stringify({ name: 'qwrite', productName: 'QWrite', version: desk.version, description: 'QWrite', license: 'MIT', type: 'module', main: 'main.mjs', dependencies: deps }, null, 2),
 );
-// --install-links: copy @qwrite/core instead of a symlink, so the packed app holds it.
+// --install-links: copy @qwrite/core instead of a symlink, so the packed app holds it. npm does not copy it
+// again while its version number stays the same, so the kept node_modules would hold an old build of core
+// (the server then fails to start on a missing export): drop it first.
+fs.rmSync(path.join(stage, 'node_modules', '@qwrite'), { recursive: true, force: true });
 execSync('npm install --omit=dev --install-links --no-audit --no-fund', { cwd: stage, stdio: 'inherit' });
 console.log(`staged ${stage}`);

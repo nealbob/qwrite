@@ -29,7 +29,9 @@ export interface PagePrefs {
   hyphenate: boolean;
 }
 
-export const DEFAULT_PREFS: PagePrefs = { target: 'auto', zoom: 'fit', pageBreaks: true, titleBlock: false, htmlComments: false, hyphenate: false };
+// The title block as printed (authors, date, abstract) is shown unless turned off: an abstract only in the front
+// matter was otherwise invisible on the page.
+export const DEFAULT_PREFS: PagePrefs = { target: 'auto', zoom: 'fit', pageBreaks: true, titleBlock: true, htmlComments: false, hyphenate: false };
 const PREFIX = 'qwrite.page.prefs:';
 
 export function sanitizePrefs(j: any): PagePrefs {

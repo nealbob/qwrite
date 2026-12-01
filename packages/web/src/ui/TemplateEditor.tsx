@@ -11,8 +11,11 @@
  */
 import { ChevronDown } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { defaultTemplateSpec, normalizeTemplateSpec, TEMPLATE_PLACEHOLDERS } from '@qwrite/core';
-import type { FontsResponse, TemplateSpec, TemplateSpecFile } from '@qwrite/core/types';
+import { COVER_ATTRS, defaultCover, defaultTemplateSpec, normalizeTemplateSpec, TEMPLATE_PLACEHOLDERS } from '@qwrite/core';
+import type { FontsResponse, TemplateCover, TemplateSpec, TemplateSpecFile } from '@qwrite/core/types';
+import { coverPicture, coverUi, findCover, setCoverAttr, setCoverPicture } from '../editor/cover';
+import { coverAttrStyle } from '../editor/nodeviews/CoverView';
+import { openFileDialog } from '../files/store';
 import { api } from '../api';
 import type { DocController } from '../editor/controller';
 import { Store, useStore } from '../state/store';
@@ -328,6 +331,194 @@ function Section({ title, children, open = false }: { title: string; children: R
   );
 }
 
+// --- cover page: for this document, or the template ---------------------------------------------------
+
+/** A text field for one cover setting of this document: blank = the template's. */
+function CoverAttrField({ value, placeholder, width, onCommit }: { value: string; placeholder: string; width?: number; onCommit: (v: string | null) => void }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  const commit = () => text.trim() !== value && onCommit(text.trim() || null);
+  return (
+    <input
+      className="qw-input"
+      style={width ? { width } : undefined}
+      value={text}
+      placeholder={placeholder}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), commit())}
+    />
+  );
+}
+
+/** The open document's cover: its own settings (attributes on its cover block) and its picture. */
+function CoverDocFields({ base, headingColor }: { base: TemplateCover; headingColor: string }) {
+  const c = useController();
+  const [, bump] = useState(0);
+  useEffect(() => {
+    const ed = c.editor;
+    if (!ed) return;
+    const f = () => bump((x) => x + 1);
+    ed.on('transaction', f);
+    return () => {
+      ed.off('transaction', f);
+    };
+  }, [c.editor]);
+  const ed = c.editor;
+  const cover = findCover(ed);
+  if (!ed || !cover)
+    return (
+      <p className="qw-small qw-muted">
+        This document has no cover. A <code>::: {'{.cover}'}</code> block at its top becomes one (the templates&apos; starter documents have one).
+      </p>
+    );
+  const get = (k: string) => cover.pattr[2].find(([x]) => x === k)?.[1] ?? '';
+  const put = (k: string) => (v: string | null) => setCoverAttr(ed, k, v);
+  const pic = coverPicture(ed);
+  const { errors } = coverAttrStyle(cover.pattr[2]);
+  const own = cover.pattr[2].some(([k]) => (COVER_ATTRS as readonly string[]).includes(k));
+  const sel = (k: string, options: Array<[string, string]>, dflt: string) => (
+    <select className="qw-input" value={get(k)} onChange={(e) => put(k)(e.target.value || null)}>
+      <option value="">Template&apos;s ({dflt})</option>
+      {options.map(([v, l]) => (
+        <option key={v} value={v}>
+          {l}
+        </option>
+      ))}
+    </select>
+  );
+  return (
+    <>
+      <p className="qw-small qw-muted" style={{ margin: '0 0 6px' }}>
+        Changes apply to this document at once. Blank fields use the template&apos;s settings.
+      </p>
+      <Row label="Picture file" hint="A picture beside the document, such as assets/cover.png">
+        {pic ? (
+          <div className="qw-row" style={{ marginTop: 0, gap: 6 }}>
+            <CoverAttrField value={pic.src} placeholder="assets/cover.png" onCommit={(v) => v && setCoverPicture(ed, v)} />
+            <button className="qw-btn qw-btn-sm" onClick={() => openFileDialog('image', { onFile: (p) => setCoverPicture(ed, p) })}>
+              Choose…
+            </button>
+          </div>
+        ) : (
+          <span className="qw-small qw-muted">No picture on the cover (insert one inside the cover block).</span>
+        )}
+      </Row>
+      <Row label="Picture">{sel('image', [['full-bleed', 'Whole page, behind the text'], ['full-width', 'Across the text width']], base.image === 'full-bleed' ? 'whole page' : 'text width')}</Row>
+      <Row label="Background">
+        <ColorInput value={get('background')} dflt={base.background ?? '#FFFFFF'} onChange={(v) => put('background')(v ?? null)} />
+      </Row>
+      <Row label="Text colour">
+        <ColorInput value={get('color')} dflt={base.color ?? headingColor} onChange={(v) => put('color')(v ?? null)} />
+      </Row>
+      <Row label="Alignment">{sel('align', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']], base.align)}</Row>
+      <Row label="Text starts at" hint="From the top of the page, with a unit: 8cm, 3in">
+        <CoverAttrField value={get('top')} placeholder={ptToCm(base.topPt)} width={90} onCommit={put('top')} />
+      </Row>
+      <Row label="Title size">
+        <CoverAttrField value={get('title-size')} placeholder={`${base.sizes.title}`} width={70} onCommit={put('title-size')} />
+        <span className="qw-small qw-muted"> pt</span>
+      </Row>
+      <Row label="Subtitle size">
+        <CoverAttrField value={get('subtitle-size')} placeholder={`${base.sizes.subtitle}`} width={70} onCommit={put('subtitle-size')} />
+        <span className="qw-small qw-muted"> pt</span>
+      </Row>
+      <Row label="Note size">
+        <CoverAttrField value={get('note-size')} placeholder={`${base.sizes.note}`} width={70} onCommit={put('note-size')} />
+        <span className="qw-small qw-muted"> pt</span>
+      </Row>
+      <Errors list={errors} />
+      <button className="qw-btn qw-btn-sm" disabled={!own} onClick={() => COVER_ATTRS.forEach((k) => setCoverAttr(ed, k, null))}>
+        Use the template&apos;s settings
+      </button>
+    </>
+  );
+}
+
+/**
+ * The Cover page section: the one place for cover settings. "This document" edits the open document's cover
+ * block (attributes that override the template); "The template" edits the template's `cover:` (all its
+ * documents, saved with Modify current template). The cover's button, picture and right-click open it here.
+ */
+function CoverSection({ raw, spec, errors, set }: { raw: Raw; spec: TemplateSpec; errors: string[]; set: (r: Raw) => void }) {
+  const scope = useStore(coverUi, (s) => s.scope);
+  const reveal = useStore(coverUi, (s) => s.reveal);
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (!reveal || !ref.current) return;
+    ref.current.open = true;
+    ref.current.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, [reveal]);
+  const at = (...p: string[]) => getAt(raw, p);
+  const put = (p: string[]) => (v: unknown) => set(setAt(raw, p, v));
+  const err = (...p: string[]) => <Errors list={errorsAt(errors, p)} />;
+  return (
+    <details className="qw-te-section" ref={ref}>
+      <summary>Cover page</summary>
+      <div className="qw-te-body">
+        <div className="qw-te-scope" role="radiogroup" aria-label="Cover settings for">
+          <button role="radio" aria-checked={scope === 'document'} className={scope === 'document' ? 'is-active' : ''} onClick={() => coverUi.set({ scope: 'document' })}>
+            This document
+          </button>
+          <button role="radio" aria-checked={scope === 'template'} className={scope === 'template' ? 'is-active' : ''} onClick={() => coverUi.set({ scope: 'template' })}>
+            The template (all documents)
+          </button>
+        </div>
+        {scope === 'document' ? (
+          <CoverDocFields base={spec.cover ?? defaultCover(spec)} headingColor={spec.colors.heading} />
+        ) : (
+          <>
+            <p className="qw-small qw-muted" style={{ margin: '0 0 6px' }}>
+              How a <code>::: {'{.cover}'}</code> block at the top of a document is drawn, for every document on this template (saved with Modify current template).
+            </p>
+            <label className="qw-te-check qw-small">
+              <input
+                type="checkbox"
+                checked={!!spec.cover}
+                // Not an empty mapping: saving drops empty sections.
+                onChange={(e) => set(setAt(raw, ['cover'], e.target.checked ? (getAt(raw, ['cover']) ?? { image: 'full-width' }) : undefined))}
+              />{' '}
+              This template has its own cover settings
+            </label>
+            {spec.cover && (
+              <>
+                <Row label="Picture">
+                  <Select value={at('cover', 'image')} options={['full-bleed', 'full-width'] as const} dflt="full-width" onChange={put(['cover', 'image'])} />
+                </Row>
+                <Row label="Background" hint="The cover page only; blank for none">
+                  <ColorInput value={at('cover', 'background')} dflt="#FFFFFF" onChange={put(['cover', 'background'])} />
+                </Row>
+                <Row label="Text colour" hint="Blank: the heading colour for the title, the text colour for the rest">
+                  <ColorInput value={at('cover', 'color')} dflt={spec.colors.heading} onChange={put(['cover', 'color'])} />
+                </Row>
+                <Row label="Alignment">
+                  <Select value={at('cover', 'align')} options={['left', 'center', 'right'] as const} dflt="left" onChange={put(['cover', 'align'])} />
+                </Row>
+                <Row label="Text starts at" hint="From the top of the page, with a unit: 9cm, 3in">
+                  <ValueInput value={at('cover', 'top')} placeholder={ptToCm(spec.cover.topPt)} onChange={put(['cover', 'top'])} width={90} />
+                </Row>
+                <Row label="Title size">
+                  <ValueInput value={at('cover', 'title')} placeholder={`${spec.cover.sizes.title}`} onChange={put(['cover', 'title'])} width={70} />
+                  <span className="qw-small qw-muted"> pt</span>
+                </Row>
+                <Row label="Subtitle size">
+                  <ValueInput value={at('cover', 'subtitle')} placeholder={`${spec.cover.sizes.subtitle}`} onChange={put(['cover', 'subtitle'])} width={70} />
+                  <span className="qw-small qw-muted"> pt</span>
+                </Row>
+                <Row label="Note size">
+                  <ValueInput value={at('cover', 'note')} placeholder={`${spec.cover.sizes.note}`} onChange={put(['cover', 'note'])} width={70} />
+                  <span className="qw-small qw-muted"> pt</span>
+                </Row>
+              </>
+            )}
+            {err('cover')}
+          </>
+        )}
+      </div>
+    </details>
+  );
+}
+
 // --- the form ------------------------------------------------------------------------------------
 
 const PAPERS = ['a4', 'a5', 'a3', 'letter', 'legal'] as const;
@@ -565,52 +756,7 @@ function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: Templ
         {err('colors', 'link')}
       </Section>
 
-      <Section title="Cover page">
-        <p className="qw-small qw-muted" style={{ margin: '0 0 6px' }}>
-          How a <code>::: {'{.cover}'}</code> block at the top of a document is drawn. A document can change these for itself (Cover settings on its cover).
-        </p>
-        <label className="qw-te-check qw-small">
-          <input
-            type="checkbox"
-            checked={!!spec.cover}
-            // Not an empty mapping: saving drops empty sections.
-            onChange={(e) => set(setAt(raw, ['cover'], e.target.checked ? (getAt(raw, ['cover']) ?? { image: 'full-width' }) : undefined))}
-          />{' '}
-          This template has its own cover settings
-        </label>
-        {spec.cover && (
-          <>
-            <Row label="Picture">
-              <Select value={at('cover', 'image')} options={['full-bleed', 'full-width'] as const} dflt="full-width" onChange={put(['cover', 'image'])} />
-            </Row>
-            <Row label="Background" hint="The cover page only; blank for none">
-              <ColorInput value={at('cover', 'background')} dflt="#FFFFFF" onChange={put(['cover', 'background'])} />
-            </Row>
-            <Row label="Text colour" hint="Blank: the heading colour for the title, the text colour for the rest">
-              <ColorInput value={at('cover', 'color')} dflt={spec.colors.heading} onChange={put(['cover', 'color'])} />
-            </Row>
-            <Row label="Alignment">
-              <Select value={at('cover', 'align')} options={['left', 'center', 'right'] as const} dflt="left" onChange={put(['cover', 'align'])} />
-            </Row>
-            <Row label="Text starts at" hint="From the top of the page, with a unit: 9cm, 3in">
-              <ValueInput value={at('cover', 'top')} placeholder={ptToCm(spec.cover.topPt)} onChange={put(['cover', 'top'])} width={90} />
-            </Row>
-            <Row label="Title size">
-              <ValueInput value={at('cover', 'title')} placeholder={`${spec.cover.sizes.title}`} onChange={put(['cover', 'title'])} width={70} />
-              <span className="qw-small qw-muted"> pt</span>
-            </Row>
-            <Row label="Subtitle size">
-              <ValueInput value={at('cover', 'subtitle')} placeholder={`${spec.cover.sizes.subtitle}`} onChange={put(['cover', 'subtitle'])} width={70} />
-              <span className="qw-small qw-muted"> pt</span>
-            </Row>
-            <Row label="Note size">
-              <ValueInput value={at('cover', 'note')} placeholder={`${spec.cover.sizes.note}`} onChange={put(['cover', 'note'])} width={70} />
-              <span className="qw-small qw-muted"> pt</span>
-            </Row>
-          </>
-        )}
-        {err('cover')}
-      </Section>
+      <CoverSection raw={raw} spec={spec} errors={errors} set={set} />
 
       <Section title="Header">
         <HeaderFooterFields which="header" raw={raw} spec={spec} errors={errors} set={set} />

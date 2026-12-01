@@ -20,6 +20,8 @@ import {
   installTemplate,
   listFonts,
   listTemplates,
+  makeTemplateThumbnail,
+  templateThumbnail,
   newDocumentFromTemplate,
   prepareFromTemplate,
   readSpecFile,
@@ -29,6 +31,7 @@ import {
 } from './template.js';
 import { saveDocumentAsTemplate } from './saveTemplate.js';
 import { findDocxConverter, ProofService } from './proof.js';
+import { recentCards, recentThumb } from './gallery.js';
 import { McpClients, clientDisplayName, createMcpServer, requestAuthor, type AppContext, type McpClientInfo } from './mcp.js';
 import { ReviewService } from './review.js';
 import { StatsService } from './stats.js';
@@ -421,6 +424,13 @@ export async function createQwriteApp(
     return hit.dir;
   };
   app.get('/api/template', wrap(async () => templateStatus(await doc.getMeta(), doc.dir)));
+  // A template's gallery picture (thumbnail.png: its starter's first page as rendered).
+  app.get('/api/template/thumbnail', (req, res) => {
+    const f = templateThumbnail(cur?.doc.dir ?? process.cwd(), String(req.query.name ?? ''));
+    if (!f) return void res.status(404).json({ error: 'no thumbnail' });
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(f);
+  });
   // Templates for File > New from template; works with no document open (then: those near `dir`, and the bundled ones).
   app.get(
     '/api/template/list',
@@ -464,12 +474,15 @@ export async function createQwriteApp(
     wrap(async (req) => {
       const b = req.body ?? {};
       if (typeof b.name !== 'string' || !b.name.trim()) throw new HttpError(400, '`name` is required');
-      return saveDocumentAsTemplate({
+      const saved = await saveDocumentAsTemplate({
         docPath: doc.docPath,
         text: await doc.currentText(),
         meta: await doc.getMeta(),
         req: { name: b.name, title: String(b.title ?? ''), description: typeof b.description === 'string' ? b.description : undefined, keepText: b.keepText !== false, spec: b.spec ?? null, replace: b.replace === true },
       });
+      // Its gallery picture, in the background (a render takes some seconds); the card is drawn from the spec until then.
+      void makeTemplateThumbnail(saved.name, saved.dir).catch((e) => console.error(`[qwrite] thumbnail for "${saved.name}":`, (e as Error).message));
+      return saved;
     }),
   );
   app.get('/api/fonts', wrap((req) => listFonts(req.query.fresh === '1')));
@@ -511,6 +524,14 @@ export async function createQwriteApp(
   // ------------------------------------------------------------------ file dialog / switching documents
   app.get('/api/fs/list', wrap((req) => listDir(req.query.dir, cur?.doc.dir, req.query.filter)));
   app.get('/api/fs/recent', wrap(async () => ({ current: cur?.doc.docPath ?? null, recent: await recent.list() })));
+  // The start screen's gallery: recent documents as cards (gallery.ts), and each card's picture.
+  app.get('/api/fs/recent-cards', wrap(async () => ({ cards: await recentCards(await recent.list()) })));
+  app.get('/api/fs/recent-thumb', async (req, res) => {
+    const f = recentThumb(await recent.list(), String(req.query.path ?? ''), String(req.query.template ?? ''));
+    if (!f) return void res.status(404).json({ error: 'no picture' });
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(f);
+  });
   app.post(
     '/api/fs/open',
     wrap(async (req) => {
@@ -526,8 +547,12 @@ export async function createQwriteApp(
       const template = req.body?.template;
       if (typeof template === 'string' && template) {
         // File > New from template: the template's starter document, its assets beside it, the template installed.
-        await newDocumentFromTemplate(abs, template);
-        await switchTo(abs);
+        const made = await newDocumentFromTemplate(abs, template);
+        // The starter's text came with the template: credit it so, instead of asking who wrote it.
+        await switchTo(abs, async (s) => {
+          const o = await s.stats.origin();
+          if (o.sha && !o.author) await s.review.creditStart(o.sha, `Template: ${made.title}`);
+        });
         return { path: abs };
       }
       try {
@@ -684,9 +709,11 @@ export async function createQwriteApp(
   // Swap the active document: tear the old services down, build new ones, tell the clients.
   // Switches are serialised; a failed open leaves the previous document active.
   let switching: Promise<unknown> = Promise.resolve();
-  function switchTo(target: string | null): Promise<void> {
+  /** `onOpen` runs on the new document's services before the switch is announced (so the client sees its result). */
+  function switchTo(target: string | null, onOpen?: (s: Services) => Promise<void>): Promise<void> {
     const run = async () => {
       const next = target ? await openServices(target, { watch: opts.watch }) : null;
+      if (next && onOpen) await onOpen(next).catch((e) => console.error('[qwrite] after opening the document:', e));
       off();
       const old = cur;
       cur = next;

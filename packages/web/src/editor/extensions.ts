@@ -10,7 +10,7 @@ import { UndoRedo, Dropcursor, Gapcursor } from '@tiptap/extensions';
 import { ListKeymap } from '@tiptap/extension-list';
 import type { PandocAttr } from '@qwrite/core/types';
 import type { DocController } from './controller';
-import { schemaExtensions, fileUrl, commentId } from './schema';
+import { schemaExtensions, fileUrl, commentId, retryImage } from './schema';
 import { suggestPlugin } from './suggest';
 import { labelPlugin } from './labelPlugin';
 import { xrefLinksPlugin } from './xrefLinks';
@@ -82,6 +82,7 @@ const DOM_VIEWS: Record<string, (node: PMNode) => HTMLElement> = {
   image: (n) => {
     const img = document.createElement('img');
     img.className = 'qw-inline-img';
+    retryImage(img);
     img.src = fileUrl(n.attrs.src);
     img.alt = stringify(n.attrs.alt);
     const w = (n.attrs.pattr as PandocAttr)[2].find(([k]) => k === 'width')?.[1];

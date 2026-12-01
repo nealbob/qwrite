@@ -230,7 +230,8 @@ export class SettingsService {
 
 /**
  * Author overrides per commit, `.qwrite/attribution.json` beside the document:
- * `{ "<commit sha>": { "author": "...", "authorKind": "human" | "ai" } }`. Git
+ * `{ "<commit sha>": { "author": "...", "authorKind": "human" | "ai", "self"?: false } }` (`self: false`: a human
+ * author who is not the user, such as a template's starting text). Git
  * history is never rewritten; the overrides are applied when the version chain
  * is built. Shared by the documents of one folder (shas are unique).
  */
@@ -243,12 +244,12 @@ export class AttributionStore {
     return path.join(this.dir, '.qwrite', 'attribution.json');
   }
 
-  async get(): Promise<Record<string, { author: string; authorKind: 'human' | 'ai' }>> {
+  async get(): Promise<Record<string, { author: string; authorKind: 'human' | 'ai'; self?: boolean }>> {
     const raw = await readJson(this.file);
-    const out: Record<string, { author: string; authorKind: 'human' | 'ai' }> = {};
+    const out: Record<string, { author: string; authorKind: 'human' | 'ai'; self?: boolean }> = {};
     for (const [sha, v] of Object.entries(raw)) {
       const author = cleanAuthorName(v?.author);
-      if (/^[0-9a-f]{40}$/.test(sha) && author && (v.authorKind === 'human' || v.authorKind === 'ai')) out[sha] = { author, authorKind: v.authorKind };
+      if (/^[0-9a-f]{40}$/.test(sha) && author && (v.authorKind === 'human' || v.authorKind === 'ai')) out[sha] = { author, authorKind: v.authorKind, ...(v.self === false ? { self: false } : {}) };
     }
     return out;
   }
@@ -267,10 +268,10 @@ export class AttributionStore {
     });
   }
 
-  set(shas: string[], o: { author: string; authorKind: 'human' | 'ai' }): Promise<void> {
+  set(shas: string[], o: { author: string; authorKind: 'human' | 'ai'; self?: boolean }): Promise<void> {
     return this.lock.run(async () => {
       const raw = await readJson(this.file);
-      for (const s of shas) raw[s] = { author: o.author, authorKind: o.authorKind };
+      for (const s of shas) raw[s] = { author: o.author, authorKind: o.authorKind, ...(o.self === false ? { self: false } : {}) };
       await writeJson(this.file, raw);
     });
   }

@@ -33,13 +33,22 @@ function useStarterTemplates(): { templates: TemplateInfo[] | null; error: strin
   return { templates, error };
 }
 
-/** The small page on a card: drawn from the spec. */
+/**
+ * The small page on a card: the template's first page as rendered (thumbnail.png) when it has one, else a
+ * page drawn from the spec.
+ */
 function CardPage({ t }: { t: TemplateInfo }) {
   const card = t.card;
   const w = card?.widthMm ?? 210;
   const h = card?.heightMm ?? 297;
   const cover = card?.cover ?? null;
   const style: CSSProperties = { aspectRatio: `${w} / ${h}` };
+  if (t.thumb)
+    return (
+      <div className="qw-tg-page is-thumb" style={style}>
+        <img src={`/api/template/thumbnail?name=${encodeURIComponent(t.name)}`} alt="" draggable={false} />
+      </div>
+    );
   const head = card?.headingColor ?? '#222';
   if (cover) {
     const bg = cover.background ?? (cover.image === 'full-bleed' ? '#5b6b7a' : '#fff');

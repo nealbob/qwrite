@@ -776,6 +776,7 @@ async function templatesIn(root: string, source: TemplateInfo['source']): Promis
           source,
           dir: d,
           starter: fsSync.existsSync(path.join(d, STARTER_FILE)),
+          thumb: fsSync.existsSync(path.join(d, THUMB_FILE)),
           card: { widthMm: s.page.widthMm, heightMm: s.page.heightMm, cover: s.cover, headingColor: s.colors.heading, headingFont: s.fonts.heading, bodyFont: s.fonts.body },
         });
       } catch {
@@ -796,8 +797,11 @@ export async function listTemplates(docDir: string, bundledDir = BUNDLED_DIR, li
   for (const d of searchDirs(docDir)) for (const t of await templatesIn(path.join(d, '_extensions'), 'project')) if (!out.some((o) => o.name === t.name)) out.push(t);
   for (const t of [...(await templatesIn(libDir, 'library')), ...(await templatesIn(bundledDir, 'bundled'))]) {
     const shadow = out.find((o) => o.name === t.name);
-    // An installed template (its spec only) still offers the starter of the one it came from.
-    if (shadow) shadow.starter ||= !!t.starter;
+    // An installed template (its spec only) still offers the starter and picture of the one it came from.
+    if (shadow) {
+      shadow.starter ||= !!t.starter;
+      shadow.thumb ||= !!t.thumb;
+    }
     else out.push(t);
   }
   return out;
@@ -935,11 +939,18 @@ export function starterDir(docDir: string, name: string, bundledDir = BUNDLED_DI
  * Get a folder ready for a new document on template `name`: install the template there and copy the
  * starter's `assets/` (files already there are kept). Returns the starter's text and what was copied.
  */
-export async function prepareFromTemplate(docDir: string, name: string, bundledDir = BUNDLED_DIR, base?: Buffer, libDir = libraryDir()): Promise<{ text: string; copiedAssets: string[] }> {
+export async function prepareFromTemplate(
+  docDir: string,
+  name: string,
+  bundledDir = BUNDLED_DIR,
+  base?: Buffer,
+  libDir = libraryDir(),
+): Promise<{ text: string; copiedAssets: string[]; title: string }> {
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) throw new HttpError(400, `bad template name "${name}"`);
   const src = starterDir(docDir, name, bundledDir, libDir);
   if (!src) throw new HttpError(404, `template "${name}" has no starter document (${STARTER_FILE})`);
   const text = (await fs.readFile(path.join(src, STARTER_FILE), 'utf8')).replace(/\r\n/g, '\n');
+  const title = await readSpec(src).then((r) => r.parsed.spec.title, () => name);
   await installTemplate(docDir, name, bundledDir, base, libDir);
   const copiedAssets: string[] = [];
   const assets = path.join(src, 'assets');
@@ -958,18 +969,58 @@ export async function prepareFromTemplate(docDir: string, name: string, bundledD
     };
     await walk(assets, path.join(docDir, 'assets'));
   }
-  return { text, copiedAssets };
+  return { text, copiedAssets, title };
 }
 
 /**
  * A new document at `docPath` from template `name`'s starter (`template.qmd`): the folder is prepared
  * (`prepareFromTemplate`) and the starter is written to `docPath` (never over an existing file).
  */
-export async function newDocumentFromTemplate(docPath: string, name: string, bundledDir = BUNDLED_DIR, base?: Buffer, libDir = libraryDir()): Promise<{ copiedAssets: string[] }> {
+export async function newDocumentFromTemplate(docPath: string, name: string, bundledDir = BUNDLED_DIR, base?: Buffer, libDir = libraryDir()): Promise<{ copiedAssets: string[]; title: string }> {
   if (fsSync.existsSync(docPath)) throw new HttpError(409, `A file already exists at ${docPath}; choose another name`);
-  const { text, copiedAssets } = await prepareFromTemplate(path.dirname(docPath), name, bundledDir, base, libDir);
+  const { text, copiedAssets, title } = await prepareFromTemplate(path.dirname(docPath), name, bundledDir, base, libDir);
   await fs.writeFile(docPath, text, { encoding: 'utf8', flag: 'wx' });
-  return { copiedAssets };
+  return { copiedAssets, title };
+}
+
+/** A template's picture for the gallery: page 1 of its starter document as rendered (Typst), beside its spec. */
+export const THUMB_FILE = 'thumbnail.png';
+
+/**
+ * Render template `name`'s starter document in a scratch folder (as File > New from template would make it)
+ * and save its first page as `<into>/thumbnail.png`: the real look, for the gallery card. Typst renders it
+ * (`quarto typst compile --pages 1`), so it needs Quarto. Returns the file, or throws with the render's log.
+ */
+export async function makeTemplateThumbnail(name: string, into: string, o: { bundledDir?: string; libDir?: string; ppi?: number } = {}): Promise<string> {
+  const work = await fs.mkdtemp(path.join(os.tmpdir(), 'qwrite-thumb-'));
+  try {
+    // A folder of its own (a project root), so the template is found there and nowhere above it.
+    await fs.writeFile(path.join(work, '_quarto.yml'), 'project:\n  type: default\n', 'utf8');
+    const doc = path.join(work, 'starter.qmd');
+    await newDocumentFromTemplate(doc, name, o.bundledDir ?? BUNDLED_DIR, undefined, o.libDir ?? libraryDir());
+    const r = await run('quarto', ['render', 'starter.qmd', '--to', `${name}-typst`, '-M', 'keep-typ:true', '--no-execute'], { cwd: work, timeoutMs: 180_000 });
+    const typ = path.join(work, 'starter.typ');
+    if (!fsSync.existsSync(typ)) throw new Error(`the starter did not render: ${(r.stdout.toString('utf8') + r.stderr).trim().split('\n').slice(-5).join(' ')}`);
+    const png = path.join(work, THUMB_FILE);
+    const t = await run('quarto', ['typst', 'compile', 'starter.typ', THUMB_FILE, '--pages', '1', '--ppi', String(o.ppi ?? 36)], { cwd: work, timeoutMs: 120_000 });
+    if (!fsSync.existsSync(png)) throw new Error(`Typst did not draw the first page: ${(t.stdout.toString('utf8') + t.stderr).trim().split('\n').slice(-5).join(' ')}`);
+    await fs.mkdir(into, { recursive: true });
+    const out = path.join(into, THUMB_FILE);
+    await fs.copyFile(png, out);
+    return out;
+  } finally {
+    await fs.rm(work, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+/** The thumbnail of template `name` as the document's folder sees it: its own folder's, else the one it came from. */
+export function templateThumbnail(docDir: string, name: string, bundledDir = BUNDLED_DIR, libDir = libraryDir()): string | null {
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) return null;
+  const project = findExtensionDir(docDir, name);
+  for (const d of [project?.hasSpec ? project.dir : null, sourceTemplateDir(name, bundledDir, libDir)]) {
+    if (d && fsSync.existsSync(path.join(d, THUMB_FILE))) return path.join(d, THUMB_FILE);
+  }
+  return null;
 }
 
 /** Regenerate every stale template the document's formats use (before an export); returns notes for the log. */
