@@ -20,7 +20,8 @@ body:has(.cover) #title-block-header { display: none; }
 .cover { position: relative; overflow: hidden; box-sizing: border-box; min-height: 90vh; margin: 0 0 3em; padding: calc(var(--qw-cover-top, 252.57pt) * 0.6) 2em 2em; text-align: var(--qw-cover-align, left); background: var(--qw-cover-bg, transparent); color: var(--qw-cover-color, inherit); }
 .cover > * { position: relative; z-index: 1; }
 .cover p { text-indent: 0; }
-.cover-title { display: block; font-family: inherit; font-size: var(--qw-cover-title, 2.45em); font-weight: 700; line-height: 1.15; color: var(--qw-cover-title-color, #000000); }
+.cover-title, .cover-subtitle { font-family: "Arial", "Times New Roman", sans-serif; }
+.cover-title { display: block; font-size: var(--qw-cover-title, 2.45em); font-weight: 700; line-height: 1.15; color: var(--qw-cover-title-color, #000000); }
 .cover-subtitle { display: block; font-size: var(--qw-cover-subtitle, 1.45em); line-height: 1.25; }
 .cover-note { display: block; font-size: var(--qw-cover-note, 1em); }
 .cover.qw-cover-bleed > :has(img.qw-cover-image) { position: static; margin: 0; }

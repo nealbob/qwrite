@@ -28,7 +28,15 @@ First cut, 2026-11-30 (details in docs/ARCHITECTURE.md, "Templates"):
   `cv-modern`, `letter`, `letter-modern`, `report`, `brief`, `preprint`,
   `working-paper`, each with a starter document; generated cover art
   (`scripts/make-cover-art.mjs`).
-- Phases 2, 5, 6 and 7: not started. Next: the proof pane (phase 5).
+- **Phase 5, first cut (2026-12-01):** the proof pane, a column beside the
+  page (toolbar *Proof*, View menu): PDF (Typst), Word (converted to PDF by
+  Microsoft Word through automation, else LibreOffice; Word fills in the
+  table of contents) and HTML; Refresh, and Auto (3.5 s after edits settle),
+  "out of date" while edits are newer; renders outside the document's folder.
+  The format picked there is the page view's too. Not yet: removing View >
+  "Preview as" (it stays for when the pane is closed), hiding identical modes,
+  exact page breaks from the Typst render, scroll sync.
+- Phases 2, 6 and 7: not started.
 
 ## Goal
 

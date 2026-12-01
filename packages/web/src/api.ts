@@ -96,6 +96,18 @@ export interface ResolvedComment {
   resolvedAt: string;
 }
 
+/** A proof render (server/src/proof.ts ProofResult). */
+export interface ProofResult {
+  ok: boolean;
+  format: 'pdf' | 'docx' | 'html';
+  name?: string;
+  engine?: string;
+  label?: string;
+  log: string;
+  error?: string;
+  ms: number;
+}
+
 export const api = {
   getDoc: () => call<DocPayload>('GET', '/api/doc'),
   stats: () => call<StatsResponse>('GET', '/api/stats'),
@@ -139,6 +151,8 @@ export const api = {
   fsRecent: () => call<{ current: string | null; recent: RecentDoc[] }>('GET', '/api/fs/recent'),
   fsOpen: (path: string) => call<{ path: string }>('POST', '/api/fs/open', { path }),
   fsNew: (path: string, title?: string, template?: string) => call<{ path: string }>('POST', '/api/fs/new', { path, title, template }),
+  /** The proof pane: render the real output (server/src/proof.ts). */
+  proof: (format: 'pdf' | 'docx' | 'html') => call<ProofResult>('POST', '/api/proof', { format }),
   /** File > Save as template: the open document into My templates. */
   templateSaveAs: (b: { name: string; title: string; description?: string; keepText: boolean; spec?: Record<string, unknown> | null; replace?: boolean }) =>
     call<{ dir: string; name: string; assets: string[]; warnings: string[] }>('POST', '/api/template/save-as', b),

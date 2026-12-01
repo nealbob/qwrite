@@ -590,6 +590,28 @@ textarea.qw-input { resize: vertical; }
 .qw-start { max-width: 760px; padding-bottom: 6vh; }
 .qw-start > .qw-start-recent { max-width: 560px; }
 
+/* Proof pane (proof/ProofPane.tsx): the exported output in a column beside the page. */
+.qw-proof { position: relative; flex: none; display: flex; flex-direction: column; min-width: 280px; min-height: 0; background: var(--qw-chrome); border-left: 1px solid var(--qw-line); }
+.qw-proof-resize { position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 2; }
+.qw-proof-resize:hover { background: var(--qw-accent-soft); }
+.qw-proof-head { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid var(--qw-line); }
+.qw-proof-formats { display: inline-flex; border: 1px solid var(--qw-line); border-radius: 6px; overflow: hidden; }
+.qw-proof-formats button { border: 0; background: none; padding: 3px 10px; font: 12px var(--qw-sans); cursor: pointer; color: inherit; }
+.qw-proof-formats button + button { border-left: 1px solid var(--qw-line); }
+.qw-proof-formats button.is-active { background: var(--qw-accent-soft); font-weight: 600; }
+.qw-proof-head .qw-btn { display: inline-flex; align-items: center; gap: 5px; }
+.qw-proof-auto { display: inline-flex; align-items: center; gap: 4px; margin-right: auto; }
+.qw-proof-status { padding: 4px 10px; min-height: 18px; border-bottom: 1px solid var(--qw-line-soft); }
+.qw-proof-stale { color: #b45309; font-weight: 600; }
+.qw-proof-body { flex: 1; min-height: 0; position: relative; background: var(--qw-desk); }
+.qw-proof-frame { width: 100%; height: 100%; border: 0; display: block; background: #fff; }
+.qw-proof-error { padding: 12px; overflow: auto; max-height: 100%; }
+.qw-proof-error pre { white-space: pre-wrap; max-height: 40vh; overflow: auto; }
+.qw-proof-wait { padding: 16px; }
+.qw-proof-toggle.is-active { background: var(--qw-accent-soft); border-color: var(--qw-accent); }
+.qw-spin { animation: qw-spin 1s linear infinite; }
+@keyframes qw-spin { to { transform: rotate(360deg); } }
+
 /* Template gallery (files/TemplateGallery.tsx): cards drawn from each template's spec. */
 .qw-tg-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 16px; text-align: left; }
 .qw-tg-card { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 8px; border: 1px solid transparent; border-radius: 8px; background: none; cursor: pointer; text-align: left; font: inherit; }

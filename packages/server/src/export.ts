@@ -249,17 +249,18 @@ ${source}`;
     return { source, notes, tableNote, typstLabels, tableHeader, right };
   }
 
-  export(req: ExportRequest): Promise<ExportResponse> {
-    return this.lock.run(() => this.exportNow(req));
+  /** `outName`: write the output under another name in the document's folder (the proof pane's renders). */
+  export(req: ExportRequest, opts: { outName?: string } = {}): Promise<ExportResponse> {
+    return this.lock.run(() => this.exportNow(req, opts));
   }
 
-  private async exportNow(req: ExportRequest): Promise<ExportResponse> {
+  private async exportNow(req: ExportRequest, opts: { outName?: string } = {}): Promise<ExportResponse> {
     if (!req || !['pdf', 'docx', 'html'].includes(req.format)) throw new HttpError(400, 'format must be pdf, docx or html');
     const meta = await this.doc.getMeta();
     const ext = req.format;
     const raw = await this.sourceFor(req);
     const tmp = path.join(this.doc.dir, `.${this.stem()}.qwrite-export.qmd`);
-    const outName = `${this.stem()}.${ext}`;
+    const outName = opts.outName ?? `${this.stem()}.${ext}`;
     const outPath = path.join(this.doc.dir, outName);
     const args = ['render', path.basename(tmp)];
     const code = await this.code.info();

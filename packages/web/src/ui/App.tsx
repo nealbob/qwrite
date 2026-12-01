@@ -16,6 +16,7 @@ import { FileDialog } from '../files/FileDialog';
 import { StartScreen } from '../files/StartScreen';
 import { TemplateGalleryDialog } from '../files/TemplateGallery';
 import { SaveAsTemplateDialog } from '../files/SaveAsTemplate';
+import { ProofPane } from '../proof/ProofPane';
 import { ReviewOverlays, StatusBar, reviewTabs } from '../review/ui';
 import { TableOverlays } from '../table/TableUI';
 import { GitDialogs } from '../git/GitUI';
@@ -119,6 +120,7 @@ export function App({ controller, extraTabs }: { controller: DocController; extr
         <div className="qw-main">
           <LeftPanel />
           <Desk editor={editor} />
+          <ProofPane />
           <RightPanel tabs={[...reviewTabs, ...(extraTabs ?? [])]} />
         </div>
         <StatusBar editor={editor} />

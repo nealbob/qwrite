@@ -686,6 +686,45 @@ open" and the UI shows a start screen. `/api/fs/*` accepts absolute paths by
 design (local single-user app) but only lists directories and only opens or
 creates `.qmd` / `.md` files; the Host/Origin checks apply as everywhere.
 
+## Proof pane
+
+The real output beside the page, read-only (docs/TEMPLATES_PLAN.md, phase 5).
+The page view is an approximation that is fast to edit in; the proof is exact
+because it is the export. Server: `server/src/proof.ts` (`ProofService`, one
+per document, in `openServices`); client: `web/src/proof/ProofPane.tsx`, a
+column between the desk and the right pane, toggled by the toolbar's *Proof*
+button and View menu (open state, format, Auto and width in localStorage).
+
+- `POST /api/proof { format: pdf | docx | html }` runs the document's export
+  (`ExportService.export(req, { outName })`, so the same filters, template
+  regeneration, code settings and Word passes) under a hidden name beside the
+  document, then moves the result to `<tmp>/qwrite-proof/<hash of path>/proof-N.pdf|html`:
+  the user's own exports are never replaced and nothing stays in the
+  document's folder. Earlier proofs are deleted. Returns `{ ok, format, name,
+  engine, label, log, error, ms }`. `GET /api/proof/file?name=` serves only
+  `proof-N.*` names (no-store).
+- Word: the `.docx` is laid out by **Microsoft Word** when it is registered
+  for automation (Windows: `HKCR\Word.Application`), through a PowerShell
+  script (`WORD_TO_PDF_PS1`): open read-only in an invisible instance, update
+  tables of contents and fields, `ExportAsFixedFormat` PDF, close; a Word the
+  user already has open is left as it was (Word processes before and after
+  `New-Object` are compared: only one that appeared is hidden and quit;
+  `Close`/`Quit` take `[ref]` arguments). Else **LibreOffice**
+  (`soffice --headless --convert-to pdf`, with a profile of its own so an
+  open LibreOffice neither takes nor blocks the job); its label says it may
+  differ slightly from Word. Neither: an error saying so.
+  `QWRITE_DOCX_CONVERTER=libreoffice` forces LibreOffice. `GET
+  /api/proof/converter` reports which (cached; `?fresh=1`).
+- Renders share ExportService's lock, so they queue behind exports and each
+  other. The client asks again after a render when another was requested
+  meanwhile; Auto renders 3.5 s after the document version changes; the
+  status says "out of date" while the saved version, or unsaved edits, are
+  newer than the proof's. The PDF and Word proofs use Chromium's PDF viewer
+  (`#view=FitH&navpanes=0`; the desktop window enables `plugins`), HTML an
+  iframe.
+- Picking the proof's format sets the page view's format too
+  (`setPagePrefs(path, { target })`), so one control chooses the output.
+
 ## Web UI notes
 
 - **Toolbar.** The same controls exist in Visual and Source mode (so the

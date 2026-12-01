@@ -20,6 +20,26 @@ import { MenuPanel } from './MenuPanel';
 import { closeDocument, openFileDialog, openPath, quitApp, revealDocument } from '../files/store';
 import { openTemplateGallery } from '../files/TemplateGallery';
 import { openSaveAsTemplate } from '../files/SaveAsTemplate';
+import { proofUi, toggleProof } from '../proof/ProofPane';
+
+/** Show or hide the proof (the exported output beside the page). */
+function ProofToggle({ disabled }: { disabled: boolean }) {
+  const open = useStore(proofUi, (s) => s.open);
+  return (
+    <button className={`qw-btn qw-btn-sm qw-proof-toggle${open ? ' is-active' : ''}`} disabled={disabled} aria-pressed={open} onClick={() => toggleProof()} title="Show the exported PDF, Word or HTML beside the page">
+      Proof
+    </button>
+  );
+}
+
+function ProofMenuItem() {
+  const open = useStore(proofUi, (s) => s.open);
+  return (
+    <button role="menuitemcheckbox" aria-checked={open} onMouseDown={(e) => e.preventDefault()} onClick={() => toggleProof()}>
+      <span className="qw-menu-check">{open ? '✓' : ''}</span>Proof: the exported output (beside the page)
+    </button>
+  );
+}
 import { setPanes, usePanes } from './panes';
 import { openGitDialog, startSync } from '../git/store';
 import { openSettings } from './settingsUi';
@@ -262,6 +282,7 @@ function ViewMenu() {
           <button role="menuitemcheckbox" aria-checked={right} onMouseDown={(e) => e.preventDefault()} onClick={() => setPanes({ right: !right })}>
             <span className="qw-menu-check">{right ? '✓' : ''}</span>Review and source control (right)
           </button>
+          <ProofMenuItem />
           <div className="qw-menu-sep" />
           <PageMenuItems />
           {menuItem(close)('Source mode options…', () => openSettings('editor'), { title: 'Colours, font size, line numbers, soft wrap, Vim (Settings > Editor)' })}
@@ -485,6 +506,7 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
           <button className="qw-tb-btn qw-tb-icon qw-settings-btn" title="Settings" aria-label="Settings" onMouseDown={(e) => e.preventDefault()} onClick={() => openSettings('editor')}>
             <Settings aria-hidden />
           </button>
+          <ProofToggle disabled={!ready} />
           <div className="qw-mode-toggle" role="group" aria-label="Editing mode">
           <button className={mode === 'visual' ? 'is-active' : ''} disabled={!ready} title={mode === 'source' ? `Switch to Visual (${modeKeyHint})` : undefined} onClick={() => void c.setMode('visual')}>
             Visual

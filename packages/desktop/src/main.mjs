@@ -281,7 +281,8 @@ function startGui() {
       ...(process.platform === 'win32'
         ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#f4f5f7', symbolColor: '#1d2026', height: 40 } }
         : {}),
-      webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: path.join(here, 'preload.cjs') },
+      // plugins: Chromium's PDF viewer, for the proof pane's PDF and Word proofs.
+      webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, plugins: true, preload: path.join(here, 'preload.cjs') },
     });
     if (readState().maximized) win.maximize();
     win.once('ready-to-show', () => win?.show());

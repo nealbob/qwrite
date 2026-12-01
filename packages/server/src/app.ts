@@ -28,6 +28,7 @@ import {
   templateStatus,
 } from './template.js';
 import { saveDocumentAsTemplate } from './saveTemplate.js';
+import { findDocxConverter, ProofService } from './proof.js';
 import { McpClients, clientDisplayName, createMcpServer, requestAuthor, type AppContext, type McpClientInfo } from './mcp.js';
 import { ReviewService } from './review.js';
 import { StatsService } from './stats.js';
@@ -102,6 +103,7 @@ export interface Services {
   review: ReviewService;
   bib: BibService;
   exporter: ExportService;
+  proof: ProofService;
   repo: RepoService;
   assets: AssetWatcher;
   stats: StatsService;
@@ -139,7 +141,7 @@ export async function openServices(docPath: string, opts: { watch?: boolean } = 
       if (e.type === 'doc-changed') void assets.refresh();
     });
   }
-  return { doc, review, bib, exporter, repo, assets, stats: new StatsService(doc, review) };
+  return { doc, review, bib, exporter, proof: new ProofService(doc, exporter), repo, assets, stats: new StatsService(doc, review) };
 }
 
 async function closeServices(s: Services): Promise<void> {
@@ -393,6 +395,18 @@ export async function createQwriteApp(
 
   // ------------------------------------------------------------------ export, selection
   app.post('/api/export', wrap((req) => exporter.export(req.body as ExportRequest)));
+  // The proof pane: the real output, rendered outside the document's folder (proof.ts).
+  app.post('/api/proof', wrap((req) => need().proof.render(req.body?.format)));
+  app.get('/api/proof/file', (req, res) => {
+    try {
+      const f = need().proof.file(String(req.query.name ?? ''));
+      res.setHeader('Cache-Control', 'no-store');
+      res.sendFile(f);
+    } catch (e) {
+      res.status(e instanceof HttpError ? e.status : 500).json({ error: (e as Error).message });
+    }
+  });
+  app.get('/api/proof/converter', wrap(async (req) => ({ converter: await findDocxConverter(req.query.fresh === '1') })));
   // code execution settings (server/src/code.ts): on this computer only
   app.get('/api/code', wrap(() => exporter.code.info()));
   app.patch('/api/code', wrap((req) => exporter.code.patch(req.body ?? {})));
