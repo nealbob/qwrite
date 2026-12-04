@@ -8,11 +8,10 @@ author:
   - name: Ben Sample
     affiliations:
       - name: Institute for Applied Research
-date: 2026-06-30
-abstract: |
-  State the question, the approach and the main result in four to six sentences. Say what is new and why
-  it matters. Avoid citations and abbreviations here: the abstract is often read on its own.
-keywords: [first keyword, second keyword, third keyword]
+date: June 2026
+date-format: "MMMM YYYY"
+abstract: State the question, the approach and the main result in four to six sentences. Say what is new and why it matters. Avoid citations and abbreviations here; the abstract is often read on its own.
+keywords: first keyword, second keyword, third keyword
 bibliography: assets/references.bib
 citeproc: true
 format:
@@ -20,6 +19,30 @@ format:
   preprint-typst: default
   preprint-html: default
 ---
+
+::: {.title-block}
+[{{< meta title >}}]{.tb-title}
+
+[{{< meta author.1.name >}}]{.tb-author}
+
+[{{< meta author.1.affiliations.1.name >}}]{.tb-note}
+
+[{{< meta author.1.email >}}]{.tb-note}
+
+[{{< meta author.2.name >}}]{.tb-author}
+
+[{{< meta author.2.affiliations.1.name >}}]{.tb-note}
+
+[{{< meta date >}}]{.tb-author}
+
+::: {.abstract}
+[Abstract]{.abstract-title}
+
+{{< meta abstract >}}
+
+**Keywords:** {{< meta keywords >}}
+:::
+:::
 
 # Introduction {#sec-intro}
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DocBlock, PandocInline } from '@qwrite/core/types';
 import { blockToPM, pmToBlocks } from './blocks';
 import { buildBookkeeping, docToAst, fromPM, toPM } from './doc';
-import { lookupMeta, matchShortcode, metaKeyOf, metaKeys, parseShortcode } from './shortcode';
+import { editableMetaValue, lookupMeta, matchShortcode, metaKeyOf, metaKeys, parseShortcode, setMetaField } from './shortcode';
 import { normalize, pandoc, schema } from './testutil';
 
 /** Pandoc may split `Str` differently once an atom sits between two of them: compare with adjacent Str merged. */
@@ -138,5 +138,40 @@ describe('shortcode round trip', () => {
   it('a newly inserted chip is written as raw markdown, byte for byte', () => {
     const para = schema.nodes.paragraph.create(null, [schema.text('Hi '), schema.nodes.shortcode.create({ text: '{{< meta title >}}', orig: null })]);
     expect(pmToBlocks(para)).toEqual([{ t: 'Para', c: [{ t: 'Str', c: 'Hi' }, { t: 'Space' }, { t: 'RawInline', c: ['markdown', '{{< meta title >}}'] }] }]);
+  });
+});
+
+describe('editing a field in place', () => {
+  const meta = {
+    title: 'T',
+    year: 2026,
+    author: [{ name: 'Ada', affiliations: [{ name: 'Uni A' }] }, { name: 'Ben' }],
+    keywords: ['a', 'b'],
+  };
+
+  it('gives the text of a field, also through lists (1-based), or null when it is not text', () => {
+    expect(editableMetaValue(meta, 'title')).toBe('T');
+    expect(editableMetaValue(meta, 'year')).toBe('2026');
+    expect(editableMetaValue(meta, 'subtitle')).toBe('');
+    expect(editableMetaValue(meta, 'author.1.name')).toBe('Ada');
+    expect(editableMetaValue(meta, 'author.1.affiliations.1.name')).toBe('Uni A');
+    expect(editableMetaValue(meta, 'author.2.email')).toBe('');
+    expect(editableMetaValue(meta, 'author')).toBeNull();
+    expect(editableMetaValue(meta, 'keywords')).toBeNull();
+    expect(editableMetaValue(meta, 'author.3.name')).toBeNull();
+    expect(editableMetaValue(meta, 'author.x')).toBeNull();
+  });
+
+  it('sets a field by rewriting its top-level key, leaving the rest as it was', () => {
+    expect(setMetaField(meta, 'title', 'New')).toEqual({ top: 'title', value: 'New' });
+    expect(setMetaField(meta, 'title', null)).toEqual({ top: 'title', value: null });
+    const r = setMetaField(meta, 'author.2.name', 'Ben Sample')!;
+    expect(r.top).toBe('author');
+    expect(r.value).toEqual([{ name: 'Ada', affiliations: [{ name: 'Uni A' }] }, { name: 'Ben Sample' }]);
+    expect(meta.author[1].name).toBe('Ben');
+    expect((setMetaField(meta, 'author.1.affiliations.1.name', 'Uni B')!.value as any)[0].affiliations[0].name).toBe('Uni B');
+    expect((setMetaField(meta, 'author.2.email', 'b@x.org')!.value as any)[1].email).toBe('b@x.org');
+    expect(setMetaField(meta, 'author.5.name', 'X')).toBeNull();
+    expect(setMetaField(meta, 'subtitle.x', 'X')).toBeNull();
   });
 });

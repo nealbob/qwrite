@@ -16,15 +16,15 @@ const gallery = new Store<{ open: boolean }>({ open: false });
 export const openTemplateGallery = () => gallery.set({ open: true });
 const closeTemplateGallery = () => gallery.set({ open: false });
 
-/** Templates with a starter document, bundled ones after the project's (as the server lists them). */
-function useStarterTemplates(): { templates: TemplateInfo[] | null; error: string | null } {
+/** The templates, bundled ones after the project's (as the server lists them). */
+export function useTemplates(): { templates: TemplateInfo[] | null; error: string | null } {
   const [templates, setTemplates] = useState<TemplateInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     api
       .templateList()
-      .then((r) => live && setTemplates(r.templates.filter((t) => t.starter)))
+      .then((r) => live && setTemplates(r.templates))
       .catch((e) => live && setError(e instanceof Error ? e.message : String(e)));
     return () => {
       live = false;
@@ -37,7 +37,7 @@ function useStarterTemplates(): { templates: TemplateInfo[] | null; error: strin
  * The small page on a card: the template's first page as rendered (thumbnail.png) when it has one, else a
  * page drawn from the spec.
  */
-function CardPage({ t }: { t: TemplateInfo }) {
+export function CardPage({ t }: { t: TemplateInfo }) {
   const card = t.card;
   const w = card?.widthMm ?? 210;
   const h = card?.heightMm ?? 297;
@@ -83,7 +83,8 @@ function CardPage({ t }: { t: TemplateInfo }) {
 
 /** The template cards; choosing one asks where to save the new document. */
 export function TemplateCards({ onChosen }: { onChosen?: () => void }) {
-  const { templates, error } = useStarterTemplates();
+  const { templates: all, error } = useTemplates();
+  const templates = all?.filter((t) => t.starter);
   if (error) return <p className="qw-missing-note">{error}</p>;
   if (!templates) return <p className="qw-muted qw-small">Loading templates…</p>;
   if (!templates.length) return <p className="qw-muted qw-small">No templates with a starter document.</p>;

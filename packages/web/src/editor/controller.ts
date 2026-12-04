@@ -258,9 +258,14 @@ export class DocController {
     return p;
   }
 
+  /** Other things to save with the document (the Styles panel). */
+  readonly flushHooks = new Set<() => Promise<void>>();
+
   /** Save everything pending now (Ctrl+S, before mode switches, etc.). */
   async flush(): Promise<void> {
     clearTimeout(this.saveTimer);
+    // The Styles panel's pending changes belong to this document too.
+    await Promise.all([...this.flushHooks].map((f) => f()));
     if (this.store.get().mode === 'source') return this.flushSource();
     for (let i = 0; i < 5 && this.dirty; i++) await this.exclusive(() => this.saveBlocks());
   }
@@ -397,7 +402,8 @@ export class DocController {
       const base = bumpAsset(e.path, e.mtime);
       const url = fileUrl(e.path);
       document.querySelectorAll('img').forEach((img) => {
-        if ((img.getAttribute('src') ?? '').split('?')[0] === base) img.setAttribute('src', url);
+        const at = img.getAttribute('src') ?? '';
+        if (at === base || at.startsWith(`${base}?`) || at.startsWith(`${base}&`)) img.setAttribute('src', url);
       });
     } else if (e.type === 'bib-changed') {
       await this.loadBib();

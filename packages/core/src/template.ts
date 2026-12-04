@@ -113,7 +113,7 @@ export function defaultCover(spec: Pick<TemplateSpec, 'page' | 'sizes'>): Templa
     color: null,
     align: 'left',
     topPt: round2(((spec.page.heightMm / 25.4) * 72) * 0.3),
-    sizes: { title: Math.round(s.title * 1.6), subtitle: Math.round(s.subtitle * 1.25), note: s.body },
+    sizes: { title: s.title, subtitle: s.subtitle, note: s.body },
   };
 }
 
@@ -157,6 +157,18 @@ function headingLevels(style: string[], before: number[], after: number[]): Temp
   });
 }
 
+/**
+ * There is one title size and one subtitle size, on a cover or not. Older specs gave the cover its own
+ * (`cover: {title: 34}`): those become the sizes.
+ */
+export function unifyTitleSizes(raw: Obj): Obj {
+  const cover = raw.cover;
+  if (!isObj(cover) || (cover.title == null && cover.subtitle == null)) return raw;
+  const { title, subtitle, ...rest } = cover;
+  const sizes = { ...(isObj(raw.sizes) ? raw.sizes : {}), ...(title != null ? { title } : {}), ...(subtitle != null ? { subtitle } : {}) };
+  return { ...raw, sizes, cover: Object.keys(rest).length ? rest : true };
+}
+
 /** Normalise the parsed YAML of a `qwrite-template.yml` (any value) into a complete spec. */
 export function normalizeTemplateSpec(raw: unknown, fallbackName = 'template'): TemplateParseResult {
   const errors: string[] = [];
@@ -167,6 +179,8 @@ export function normalizeTemplateSpec(raw: unknown, fallbackName = 'template'): 
     errors.push('the template file must be a YAML mapping (key: value lines)');
     return { spec, errors, warnings };
   }
+  raw = unifyTitleSizes(raw);
+  if (!isObj(raw)) return { spec, errors, warnings };
 
   const checkKeys = (o: unknown, at: string) => {
     if (!isObj(o)) return;
@@ -299,7 +313,7 @@ export function normalizeTemplateSpec(raw: unknown, fallbackName = 'template'): 
 
   // --- sizes ----------------------------------------------------------------
   const sizes = section('sizes');
-  const size = (k: string) => pt(sizes[k], `sizes.${k}`, { min: 4, max: 96 });
+  const size = (k: string) => pt(sizes[k], `sizes.${k}`, { min: 4, max: k === 'title' || k === 'subtitle' ? 144 : 96 });
   const given: Partial<TemplateSpec['sizes']> = {};
   const map: Array<[keyof TemplateSpec['sizes'], string]> = [
     ['title', 'title'],
@@ -430,8 +444,7 @@ export function normalizeTemplateSpec(raw: unknown, fallbackName = 'template'): 
     }
     const pageH = (spec.page.heightMm / 25.4) * 72;
     c.topPt = pt(cv.top, 'cover.top', { bare: null, min: 0, max: pageH }) ?? c.topPt;
-    const csize = (k: 'title' | 'subtitle' | 'note') => pt(cv[k], `cover.${k}`, { min: 4, max: 144 }) ?? c.sizes[k];
-    c.sizes = { title: csize('title'), subtitle: csize('subtitle'), note: csize('note') };
+    c.sizes.note = pt(cv.note, 'cover.note', { min: 4, max: 144 }) ?? c.sizes.note;
     spec.cover = c;
   }
 
@@ -501,4 +514,61 @@ export function templateFormats(name: string): { docx: string; typst: string; ht
 export function splitExtensionFormat(key: string): { template: string; base: string } | null {
   const m = /^(.+)-(docx|typst|html|pdf|revealjs|odt|epub)$/.exec(key);
   return m ? { template: m[1], base: m[2] } : null;
+}
+
+// ---------------------------------------------------------------------------
+// Settings in a document's front matter that its styles hold too
+
+/** Front-matter options that are page and font settings a template holds, and how they map into a spec. */
+const PAPER: Record<string, string> = { a4: 'a4', a5: 'a5', a3: 'a3', letter: 'letter', 'us-letter': 'letter', legal: 'legal', 'us-legal': 'legal' };
+
+/**
+ * The document's own page and font settings (top level, or under its template's formats) as a spec patch,
+ * and the keys they came from (taken out of the starter).
+ */
+export function settingsFromMeta(meta: Obj, template: string | null): { patch: Obj; keys: string[] } {
+  const scopes: Obj[] = [meta];
+  const f = meta.format;
+  if (isObj(f)) for (const [k, v] of Object.entries(f)) if (isObj(v) && (!template || splitExtensionFormat(k)?.template === template)) scopes.push(v);
+  const pick = (k: string): unknown => {
+    for (let i = scopes.length - 1; i >= 0; i--) if (scopes[i][k] != null) return scopes[i][k];
+    return undefined;
+  };
+  const patch: Obj = {};
+  const keys: string[] = [];
+  const set = (p: string[], v: unknown, key: string) => {
+    let o = patch;
+    for (const s of p.slice(0, -1)) o = (o[s] ??= {}) as Obj;
+    o[p[p.length - 1]] = v;
+    keys.push(key);
+  };
+  const paper = pick('papersize');
+  if (typeof paper === 'string' && PAPER[paper.toLowerCase()]) set(['page', 'paper'], PAPER[paper.toLowerCase()], 'papersize');
+  const margin = pick('margin');
+  if (typeof margin === 'string' && lengthPt(margin, null) != null) set(['page', 'margins'], margin, 'margin');
+  else if (isObj(margin)) {
+    const m: Obj = {};
+    for (const k of ['top', 'right', 'bottom', 'left', 'x', 'y']) if (typeof margin[k] === 'string' && lengthPt(margin[k], null) != null) m[k] = margin[k];
+    if (Object.keys(m).length) set(['page', 'margins'], m, 'margin');
+  }
+  const body = pick('mainfont');
+  if (typeof body === 'string' && body.trim()) set(['fonts', 'body'], body.trim(), 'mainfont');
+  const mono = pick('monofont');
+  if (typeof mono === 'string' && mono.trim()) set(['fonts', 'mono'], mono.trim(), 'monofont');
+  const size = pick('fontsize');
+  const pt = typeof size === 'number' ? size : typeof size === 'string' ? lengthPt(size, 'pt') : null;
+  if (pt != null && pt >= 4 && pt <= 96) set(['sizes', 'body'], Math.round(pt * 100) / 100, 'fontsize');
+  const stretch = pick('linestretch');
+  const n = typeof stretch === 'number' ? stretch : typeof stretch === 'string' ? Number(stretch) : NaN;
+  if (Number.isFinite(n) && n >= 0.5 && n <= 4) set(['spacing', 'line'], n, 'linestretch');
+  const numbered = pick('number-sections');
+  if (typeof numbered === 'boolean') set(['headings', 'numbered'], numbered, 'number-sections');
+  return { patch, keys };
+}
+
+/** `patch` over `into`, mapping by mapping. */
+export function deepMerge(into: Obj, patch: Obj): Obj {
+  const out: Obj = { ...into };
+  for (const [k, v] of Object.entries(patch)) out[k] = isObj(v) && isObj(out[k]) ? deepMerge(out[k] as Obj, v) : v;
+  return out;
 }

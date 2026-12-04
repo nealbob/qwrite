@@ -25,6 +25,7 @@ import {
   typstBeforeBody,
   typstPagePartial,
   templateProvidesFilters,
+  copyMissingTemplates,
   createTemplate,
   formatWithoutTemplate,
   parseFontLines,
@@ -310,6 +311,7 @@ describe('templates on disk', () => {
     root = await fs.mkdtemp(path.join(os.tmpdir(), 'qwrite-template-'));
     await fs.mkdir(path.join(root, '.git'));
     await fs.mkdir(path.join(root, 'paper', 'sub'), { recursive: true });
+    await fs.writeFile(path.join(root, '_quarto.yml'), 'project:\n  type: default\n');
     await fs.mkdir(path.join(root, '_extensions', 'house'), { recursive: true });
     await fs.writeFile(path.join(root, '_extensions', 'house', SPEC_FILE), 'title: House style\nsizes:\n  body: 10\n');
     await fs.mkdir(path.join(root, '_extensions', 'acme', 'plain'), { recursive: true });
@@ -319,7 +321,7 @@ describe('templates on disk', () => {
     await fs.rm(root, { recursive: true, force: true });
   });
 
-  it('finds a template from the document folder up to the repository root', async () => {
+  it('in a Quarto project, finds a template from the document folder up to the project folder', async () => {
     const docDir = path.join(root, 'paper', 'sub');
     expect(findExtensionDir(docDir, 'house')).toEqual({ dir: path.join(root, '_extensions', 'house'), hasSpec: true });
     expect(findExtensionDir(docDir, 'plain')).toEqual({ dir: path.join(root, '_extensions', 'acme', 'plain'), hasSpec: false });
@@ -330,6 +332,23 @@ describe('templates on disk', () => {
     expect(st.used[0].spec.sizes.body).toBe(10);
     expect(st.missing).toEqual(['plain-html']);
     expect(st.available.map((t) => `${t.source}:${t.name}`)).toEqual(expect.arrayContaining(['project:house', 'bundled:jqas', 'bundled:article']));
+  });
+
+  it('without a project, looks only beside the document, as Quarto does; a missing template is copied in', async () => {
+    const top = await fs.mkdtemp(path.join(os.tmpdir(), 'qwrite-lookup-'));
+    try {
+      const docDir = path.join(top, 'sub');
+      await fs.mkdir(docDir);
+      await fs.mkdir(path.join(top, '_extensions', 'mine'), { recursive: true });
+      await fs.writeFile(path.join(top, '_extensions', 'mine', SPEC_FILE), 'title: Mine\n');
+      expect(findExtensionDir(docDir, 'mine')).toBeNull();
+      const meta = { format: { 'mine-docx': 'default', 'brief-typst': 'default', 'unknown-html': 'default', html: 'default' } };
+      expect(await copyMissingTemplates(meta, docDir, BUNDLED_DIR, path.join(top, 'no-library'))).toEqual(['mine', 'brief']);
+      expect(findExtensionDir(docDir, 'mine')).toEqual({ dir: path.join(docDir, '_extensions', 'mine'), hasSpec: true });
+      expect(await copyMissingTemplates(meta, docDir)).toEqual([]);
+    } finally {
+      rmDir(top);
+    }
   });
 
   it('generates next to the spec and is then up to date', async () => {

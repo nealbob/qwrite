@@ -71,6 +71,10 @@ export interface PageStyle {
   titleStyle: 'center' | 'left';
   /** The title's own style, when a Word reference document defines it (otherwise the CSS default for the engine). */
   title?: { sizePt: number; weight: number; font: string; color: string | null; align: 'left' | 'center' | 'right' | 'justify'; spaceAfterPt: number };
+  /** The abstract's text size (a qwrite template's sizes.abstract). */
+  abstractPt?: number;
+  /** Sizes of a `::: {.title-block}`'s title, subtitle and notes (a qwrite template's title, subtitle and caption sizes). */
+  titleBlockPt?: { title: number; subtitle: number; note: number };
   /** Table text, when a Word reference document is read (otherwise the editor's defaults). */
   table?: { fontPt: number | null; lineHeight: number | null; padTopPt: number | null; padBottomPt: number | null };
   /**
@@ -373,6 +377,8 @@ function applyTemplate(base: PageStyle, spec: TemplateSpec, s: Scope): PageStyle
   };
   if (!has(s, 'number-sections')) out.sectionNumbers = { ...base.sectionNumbers, enabled: spec.headings.numbered };
   if (base.engine === 'typst') out.title = { sizePt: spec.sizes.title, weight: 700, font: out.headingFont, color: null, align: 'center', spaceAfterPt: 18 };
+  out.abstractPt = spec.sizes.abstract;
+  out.titleBlockPt = { title: spec.sizes.title, subtitle: spec.sizes.subtitle, note: spec.sizes.caption };
   out.table = { fontPt: spec.sizes.table, lineHeight: WORD_LINE * spec.spacing.tableLine, padTopPt: spec.spacing.tablePaddingPt, padBottomPt: spec.spacing.tablePaddingPt };
   return out;
 }

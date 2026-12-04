@@ -72,8 +72,14 @@ export function StartScreen() {
   const open = (p: string) => openPath(c, p).catch((e) => setError(e instanceof Error ? e.message : String(e)));
   return (
     <div className="qw-start">
-      <h1>QWrite</h1>
-      <p className="qw-muted">A Word-like editor for Quarto documents.</p>
+      <h1 className="qw-start-brand">QWrite</h1>
+      <p className="qw-muted qw-start-tagline">
+        Full-featured AI-ready document editor built on{' '}
+        <a href="https://quarto.org" target="_blank" rel="noopener noreferrer">
+          Quarto
+        </a>{' '}
+        markdown
+      </p>
       <div className="qw-row" style={{ justifyContent: 'center' }}>
         <button className="qw-btn qw-btn-primary" onClick={() => openFileDialog('new')}>
           New document…

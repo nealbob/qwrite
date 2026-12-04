@@ -1,6 +1,6 @@
 /**
- * The document's cover block (`::: {.cover}`, the first top-level one) as the Template tab's Cover page
- * section edits it "for this document": its attributes override the template's cover (core COVER_ATTRS),
+ * The document's cover block (`::: {.cover}`, the first top-level one) as the Styles tab's Cover page
+ * section shows: its attributes override the template's cover (core COVER_ATTRS),
  * and its first picture is the cover picture. See server/src/cover.ts for what the exports do with them.
  */
 import type { Editor } from '@tiptap/core';
@@ -9,8 +9,8 @@ import type { PandocAttr } from '@qwrite/core/types';
 import { Store } from '../state/store';
 import { setKv } from './nodeviews/FigureView';
 
-/** The Template tab's Cover page section: whose settings it shows, and a request to bring it into view. */
-export const coverUi = new Store<{ scope: 'document' | 'template'; reveal: number }>({ scope: 'template', reveal: 0 });
+/** The Styles tab's Cover page section: a request to bring it into view. */
+export const coverUi = new Store<{ reveal: number }>({ reveal: 0 });
 
 export interface CoverHit {
   pos: number;

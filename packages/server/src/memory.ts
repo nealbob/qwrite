@@ -31,7 +31,7 @@ import {
   type MemoryTags,
 } from '@qwrite/core';
 import { HttpError } from './util.js';
-import { SPEC_FILE, findExtensionDir, formatKeys } from './template.js';
+import { SPEC_FILE, findExtensionDir, formatKeys, parentTemplate } from './template.js';
 
 /** What the open document contributes: its folder, front matter and the templates its formats use. */
 export interface MemoryDocContext {
@@ -178,7 +178,8 @@ export class MemoryService {
       seen.add(x.template);
       const hit = findExtensionDir(ctx.dir, x.template);
       if (!hit?.hasSpec) continue;
-      stores.push({ scope: 'template', template: x.template, dir: path.join(hit.dir, 'memory') });
+      // A document's own styles hold a copy of their template's memory: it keeps the template's name.
+      stores.push({ scope: 'template', template: parentTemplate(ctx.dir, x.template)?.name ?? x.template, dir: path.join(hit.dir, 'memory') });
       try {
         const spec = YAML.parse(await fs.readFile(path.join(hit.dir, SPEC_FILE), 'utf8'));
         tags.push(normalizeMemoryTags(spec?.memory));

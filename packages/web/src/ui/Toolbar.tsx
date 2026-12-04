@@ -17,7 +17,7 @@ import { useSourceFmt } from '../source/state';
 import { lookupMeta, metaKeys } from '../pandoc/shortcode';
 import { isMac, modeKeyHint } from './modeKey';
 import { MenuPanel } from './MenuPanel';
-import { closeDocument, openFileDialog, openPath, quitApp, revealDocument } from '../files/store';
+import { moveToOwnFolder, closeDocument, openFileDialog, openPath, quitApp, revealDocument } from '../files/store';
 import { openTemplateGallery } from '../files/TemplateGallery';
 import { openSaveAsTemplate } from '../files/SaveAsTemplate';
 import { proofUi, toggleProof } from '../proof/ProofPane';
@@ -44,6 +44,7 @@ import { setPanes, usePanes } from './panes';
 import { openGitDialog, startSync } from '../git/store';
 import { openSettings } from './settingsUi';
 import { openStats } from '../stats/store';
+import { openApplyTemplate } from '../files/ApplyTemplate';
 import { openTemplateEditor } from './TemplateEditor';
 import { desktop } from '../desktop';
 import { PageBreakIcon } from './icons';
@@ -222,7 +223,9 @@ function FileMenu() {
             {item('Save', () => void c.flush().catch(() => {}), { disabled: !hasDoc, hint: 'Ctrl+S' })}
             <span className="qw-menu-note">{hasDoc ? saveLabel : ''}</span>
             {item('Save a copy as…', () => openFileDialog('saveas'), { disabled: !hasDoc })}
-            {item('Template…', () => openTemplateEditor(c), { disabled: !hasDoc })}
+            {item('Move to its own folder', () => void moveToOwnFolder(c).catch((e) => c.toast(e instanceof Error ? e.message : String(e))), { disabled: !hasDoc })}
+            {item('Apply template…', () => openApplyTemplate(), { disabled: !hasDoc })}
+            {item('Styles…', () => openTemplateEditor(c), { disabled: !hasDoc })}
             {item('Document statistics…', () => openStats(), { disabled: !hasDoc })}
             <Sub label="Export" disabled={!hasDoc} onOpen={() => void loadCode()}>
               {code?.engine && !code.disabledByDocument && (

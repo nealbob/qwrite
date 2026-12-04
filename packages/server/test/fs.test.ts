@@ -84,8 +84,17 @@ describe('file dialog API', () => {
     const fresh = path.join(dir, 'fresh');
     let r = await call('POST', '/api/fs/new', { path: fresh, title: 'Fresh doc' });
     expect(r.status).toBe(200);
-    expect(r.json.path).toBe(fresh + '.qmd');
-    expect(await fs.readFile(fresh + '.qmd', 'utf8')).toBe('---\ntitle: "Fresh doc"\n---\n\n');
+    // A folder of its own, with its own styles.
+    const file = path.join(fresh, 'fresh.qmd');
+    expect(r.json.path).toBe(file);
+    expect(await fs.readFile(file, 'utf8')).toBe('---\ntitle: "Fresh doc"\nformat:\n  qwrite-docx: default\n  qwrite-typst: default\n  qwrite-html: default\n---\n\n');
+    expect(fsSync.existsSync(path.join(fresh, '_extensions', 'qwrite', 'original.yml'))).toBe(true);
+    expect((await call('GET', '/api/template')).json.used[0]).toMatchObject({ name: 'qwrite', basedOn: { name: 'article', title: 'Article', modified: false }, sharedWith: [] });
+    // Another document in that folder: only the file, sharing the styles.
+    r = await call('POST', '/api/fs/new', { path: path.join(fresh, 'appendix.qmd') });
+    expect(r.json.path).toBe(path.join(fresh, 'appendix.qmd'));
+    expect(await fs.readFile(r.json.path, 'utf8')).toContain('qwrite-docx: default');
+    r = await call('POST', '/api/fs/open', { path: file });
     expect((await call('GET', '/api/doc')).json.meta.title).toBe('Fresh doc');
     // never overwrites
     r = await call('POST', '/api/fs/new', { path: docPath });
@@ -95,19 +104,29 @@ describe('file dialog API', () => {
     expect((await call('POST', '/api/fs/new', { path: path.join(dir, 'nodir', 'a.qmd') })).status).toBe(400);
   });
 
-  it('save-as copies, switches, and refuses to overwrite unless asked', async () => {
+  it('save-as copies the document with its files into a folder of its own, switches, and never overwrites', async () => {
     const { call, dir, docPath } = await start();
-    const copy = path.join(dir, 'copy.qmd');
-    let r = await call('POST', '/api/fs/save-as', { path: copy });
+    let r = await call('POST', '/api/fs/save-as', { path: path.join(dir, 'copy.qmd') });
     expect(r.status).toBe(200);
+    const copy = path.join(dir, 'copy', 'copy.qmd');
+    expect(r.json.path).toBe(copy);
     expect(await fs.readFile(copy, 'utf8')).toBe(SAMPLE);
+    expect(fsSync.existsSync(path.join(dir, 'copy', 'refs.bib'))).toBe(true);
     expect((await call('GET', '/api/doc')).json.path).toBe(copy);
-    // original untouched; now copy.qmd is current: copying onto paper.qmd needs overwrite
-    r = await call('POST', '/api/fs/save-as', { path: docPath });
-    expect(r.status).toBe(409);
-    r = await call('POST', '/api/fs/save-as', { path: docPath, overwrite: true });
-    expect(r.status).toBe(200);
-    expect((await call('POST', '/api/fs/save-as', { path: docPath, overwrite: true })).status).toBe(400);
+    expect((await call('POST', '/api/fs/save-as', { path: docPath })).status).toBe(409);
+    expect(await fs.readFile(docPath, 'utf8')).toBe(SAMPLE);
+  });
+
+  it('a copy of a document folder has its styles, pictures and settings but not its history', async () => {
+    const { call, dir } = await start(false);
+    const first = (await call('POST', '/api/fs/new', { path: path.join(dir, 'annual'), template: 'report' })).json.path;
+    await call('PATCH', '/api/settings', { historyMode: 'side' });
+    const r = await call('POST', '/api/fs/save-as', { path: path.join(dir, 'annual 2027') });
+    expect(r.json.path).toBe(path.join(dir, 'annual 2027', 'annual 2027.qmd'));
+    const at = (...p: string[]) => fsSync.existsSync(path.join(dir, 'annual 2027', ...p));
+    expect(at('assets', 'cover.png') && at('_extensions', 'qwrite', 'qwrite-template.yml')).toBe(true);
+    expect(at('annual.qmd')).toBe(false);
+    expect(await fs.readFile(r.json.path, 'utf8')).toBe(await fs.readFile(first, 'utf8'));
   });
 
   it('keeps a recent list per user', async () => {
@@ -176,7 +195,9 @@ describe('new documents and text that predates the history', () => {
     const file = path.join(dir, 'cv.qmd');
     const r = await mcp('tools/call', { name: 'create_document', arguments: { path: file, text: CV, rationale: 'First draft of the CV', author: 'Claude' } });
     expect(r.result.isError).toBeFalsy();
-    expect(await fs.readFile(file, 'utf8')).toBe(CV);
+    const made = path.join(dir, 'cv', 'cv.qmd');
+    expect(r.result.content[0].text).toContain(made);
+    expect(await fs.readFile(made, 'utf8')).toBe(CV);
     const origin = await call('GET', '/api/origin');
     expect(origin.json.words).toBe(0); // nothing predates the history
     const stats = await call('GET', '/api/stats');
@@ -204,7 +225,7 @@ describe('new documents and text that predates the history', () => {
     expect(stats.authors).toEqual([expect.objectContaining({ name: 'Template: Report', kind: 'human', self: false })]);
     // The start screen's gallery knows it: title, template, its picture.
     const cards = (await call('GET', '/api/fs/recent-cards')).json.cards;
-    expect(cards.find((x: any) => x.path === file)).toMatchObject({ title: 'The State of the Fields', author: 'Example Institute', template: 'report', templateTitle: 'Report', thumb: true });
+    expect(cards.find((x: any) => x.path === r.json.path)).toMatchObject({ title: 'The State of the Fields', author: 'Example Institute', template: 'report', templateTitle: 'Report', thumb: true });
   });
 
   it('create_document can start from a template: the starter, the template installed, its pictures copied', async () => {
@@ -213,11 +234,11 @@ describe('new documents and text that predates the history', () => {
     const r = await mcp('tools/call', { name: 'create_document', arguments: { path: file, template: 'report', rationale: 'A report from the template', author: 'Claude' } });
     expect(r.result.isError, r.result.content?.[0]?.text).toBeFalsy();
     expect(r.result.content[0].text).toContain('from template "report"');
-    const text = await fs.readFile(file, 'utf8');
-    expect(text).toContain('report-docx: default');
+    const text = await fs.readFile(path.join(dir, 'annual', 'annual.qmd'), 'utf8');
+    expect(text).toContain('qwrite-docx: default');
     expect(text).toContain('::: {.cover}');
-    expect(fsSync.existsSync(path.join(dir, 'assets', 'cover.png'))).toBe(true);
-    expect(fsSync.existsSync(path.join(dir, '_extensions', 'report', 'qwrite-template.yml'))).toBe(true);
+    expect(fsSync.existsSync(path.join(dir, 'annual', 'assets', 'cover.png'))).toBe(true);
+    expect(fsSync.existsSync(path.join(dir, 'annual', '_extensions', 'qwrite', 'qwrite-template.yml'))).toBe(true);
     // Neither text nor template: refused.
     const none = await mcp('tools/call', { name: 'create_document', arguments: { path: path.join(dir, 'x.qmd'), rationale: 'nothing' } });
     expect(none.result.isError).toBe(true);

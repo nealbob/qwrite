@@ -2,7 +2,9 @@
  * Settings (the gear, or File > Settings…): one dialog with the editor / view preferences (the page
  * ones shared with the View menu), the repository settings, code execution and the Zotero connection.
  */
-import { useAppState } from './context';
+import { useEffect, useState } from 'react';
+import { api, type ProfileInfo } from '../api';
+import { useAppState, useController } from './context';
 import { Modal } from './Dialogs';
 import { closeSettings, openSettings, useSettingsUi, type SettingsTab } from './settingsUi';
 import { ZoteroSettings } from './ZoteroPanel';
@@ -21,6 +23,73 @@ const TABS: Array<[SettingsTab, string]> = [
   ['memory', 'Writing memory'],
 ];
 
+/** Your name: on your edits, comments and commits. Machine-level; empty uses git's user.name. */
+function NameSettings() {
+  const c = useController();
+  const [info, setInfo] = useState<ProfileInfo | null>(null);
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  useEffect(() => {
+    let live = true;
+    void api.getProfile().then(
+      (p) => {
+        if (!live) return;
+        setInfo(p);
+        setDraft(p.displayName ?? '');
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  const save = async (name: string | null) => {
+    setBusy(true);
+    setMsg('');
+    try {
+      const p = await api.setProfile({ displayName: name });
+      setInfo(p);
+      setDraft(p.displayName ?? '');
+      const payload = c.store.get().payload;
+      if (payload && p.user) c.store.set({ payload: { ...payload, user: p.user, userAliases: p.userAliases } });
+      setMsg('Saved');
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const fallback = info?.gitName || 'your git user name';
+  const changed = (draft.trim() || null) !== (info?.displayName ?? null);
+  return (
+    <div className="qw-settings-section">
+      <h4>Your name</h4>
+      <p className="qw-muted qw-small">
+        Shown on your edits and comments, and used as the author of your commits. Leave it empty to use git's name ({fallback}). Edits you made under your git name stay yours.
+      </p>
+      <form
+        className="qw-row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save(draft.trim() || null);
+        }}
+      >
+        <input className="qw-input" value={draft} placeholder={info?.gitName ?? ''} maxLength={60} onChange={(e) => setDraft(e.target.value)} aria-label="Your name" />
+        <button type="submit" className="qw-btn" disabled={busy || !info || !changed}>
+          Save
+        </button>
+        {info?.displayName && (
+          <button type="button" className="qw-btn" disabled={busy} onClick={() => void save(null)}>
+            Use git's name
+          </button>
+        )}
+        {msg && <span className="qw-muted qw-small">{msg}</span>}
+      </form>
+    </div>
+  );
+}
+
 function EditorSettings() {
   const scheme = useSourcePrefs((p) => p.scheme);
   const numbers = useSourcePrefs((p) => p.lineNumbers);
@@ -33,6 +102,7 @@ function EditorSettings() {
   const setPage = (p: Parameters<typeof setPagePrefs>[1]) => setPagePrefs(path, p);
   return (
     <>
+      <NameSettings />
       <div className="qw-settings-section">
         <h4>Source mode</h4>
         <label className="qw-block">

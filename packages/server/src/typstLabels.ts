@@ -10,6 +10,9 @@
  *   HTML and qwrite's preview show them left aligned. The filter makes them explicitly left aligned.
  *   Table text is also not justified (the body text of Quarto's Typst template is), matching Word.
  *
+ * - Negative thin space in maths: Pandoc writes `\!` as `#h(-1em)`, a whole em instead of 3/18 em, so the symbols on
+ *   either side overlap (`\Phi\!\left(...`). The filter drops `\!` from maths for Typst.
+ *
  * Other formats are untouched.
  */
 
@@ -19,6 +22,15 @@ function Header(h)
   if h.identifier == '' or not h.classes:includes('unnumbered') then return nil end
   if not h.identifier:match('^[%w_%-%.:]+$') then return nil end
   return { h, pandoc.RawBlock('typst', '#metadata(none) <' .. h.identifier .. '>') }
+end
+
+-- Pandoc turns \! into #h(-1em) in Typst (a full em); drop it rather than overlap the neighbouring symbols.
+function Math(m)
+  if not FORMAT:match('typst') then return nil end
+  local t = m.text:gsub('\\!', function() return '' end)
+  if t == m.text then return nil end
+  m.text = t
+  return m
 end
 
 local table_rule_added = false
@@ -47,6 +59,11 @@ export function usesUnnumberedIds(source: string): boolean {
 /** Does the markdown (probably) hold a table: a pipe/grid table line or a `{#tbl-` id? */
 export function usesTables(source: string): boolean {
   return /^[ \t]*\|.*\|[ \t]*$/m.test(source) || /^[ \t]*\+[-=+:]+\+[ \t]*$/m.test(source) || /\{#tbl-/.test(source);
+}
+
+/** Does the markdown use `\!` (negative thin space) in maths? */
+export function usesMathNegSpace(source: string): boolean {
+  return /\\!/.test(source);
 }
 
 /** Is this Quarto format key rendered by Typst? */

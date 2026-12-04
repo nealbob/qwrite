@@ -573,13 +573,16 @@ export class ReviewController {
 
   // ---------------------------------------------------------------- authors
 
-  private bookCache: { list: AuthorInfo[]; user: string; book: AuthorBook } | null = null;
+  private bookCache: { list: AuthorInfo[]; user: string; aliases: string[]; book: AuthorBook } | null = null;
 
   /** The document's authors (colours, comment handles). */
   book(): AuthorBook {
     const list = this.store.get().authors;
-    const user = this.doc.store.get().payload?.user ?? '';
-    if (!this.bookCache || this.bookCache.list !== list || this.bookCache.user !== user) this.bookCache = { list, user, book: new AuthorBook(list, user) };
+    const payload = this.doc.store.get().payload;
+    const user = payload?.user ?? '';
+    const aliases = payload?.userAliases ?? [];
+    if (!this.bookCache || this.bookCache.list !== list || this.bookCache.user !== user || this.bookCache.aliases.join('|') !== aliases.join('|'))
+      this.bookCache = { list, user, aliases, book: new AuthorBook(list, user, aliases) };
     return this.bookCache.book;
   }
 

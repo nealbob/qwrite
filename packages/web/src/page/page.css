@@ -52,6 +52,11 @@
 .qw-pv .qw-references { font-size: inherit; text-align: left; border-top: 0; margin-top: 1.4em; padding-top: 0; }
 .qw-pv .qw-references h2 { font-family: var(--pv-head); font-weight: var(--pv-hweight); color: var(--pv-hcolor); font-size: var(--pv-h2); margin: var(--pv-hmt) 0 var(--pv-hmb); line-height: 1.2; }
 .qw-pv .qw-references .csl-entry { font-size: inherit; margin: 0 0 0.5em; }
+.qw-pv .qw-footnotes { text-align: left; margin-top: 1.4em; user-select: text; }
+.qw-pv .qw-footnotes h2 { font-family: var(--pv-head); font-weight: var(--pv-hweight); color: var(--pv-hcolor); font-size: var(--pv-h2); margin: var(--pv-hmt) 0 var(--pv-hmb); line-height: 1.2; }
+.qw-pv .qw-fn-item { display: flex; gap: 0.6em; font-size: 0.85em; margin: 0 0 0.35em; cursor: pointer; border-radius: 2px; }
+.qw-pv .qw-fn-item:hover { background: rgba(31, 90, 138, 0.07); }
+.qw-pv .qw-fn-num { flex: none; min-width: 1.2em; text-align: right; font-size: 0.85em; vertical-align: super; line-height: 1; padding-top: 0.15em; }
 /* `::: {#refs}`: the reference list drawn where the div is (an atom block; no padding, so page breaks inside line up) */
 .qw-refs-block { margin: 0.6em 0; border-radius: 2px; user-select: text; cursor: default; }
 .qw-refs-block.is-selected, .qw-refs-block.ProseMirror-selectednode { outline: 2px solid var(--qw-accent); outline-offset: 2px; }
@@ -72,7 +77,9 @@
 .qw-titleblock .qw-tb-authors { display: flex; justify-content: center; flex-wrap: wrap; gap: 0.8em 2.5em; margin-top: 1.2em; }
 .qw-titleblock .qw-tb-aff { font-size: 0.9em; }
 .qw-titleblock .qw-tb-date { margin-top: 1em; }
-.qw-titleblock .qw-tb-abstract { margin: 1.6em 2em 0; text-align: justify; font-size: 0.95em; }
+.qw-titleblock .qw-tb-abstract { display: block; margin: 1.6em 2em 0; text-align: justify; font-size: var(--pv-abstract-fs, 0.95em); }
+.qw-titleblock .qw-tb-abstract-title { text-align: center; font-weight: 700; margin-bottom: 0.3em; }
+.qw-titleblock .qw-tb-abstract-text { white-space: pre-line; }
 /* Pandoc's Title style (28pt regular) unless the reference doc sets its own (--pv-title-*, from style.ts). */
 .qw-pv-docx .qw-titleblock .qw-tb-title {
   font-weight: var(--pv-title-weight, 400); font-size: var(--pv-title-fs, 28pt); font-family: var(--pv-title-font, var(--pv-head));
@@ -202,7 +209,7 @@
   top: calc(var(--pv-mt) * -1); left: calc(var(--pv-ml) * -1);
   width: var(--pv-w); height: var(--pv-h); max-width: none; max-height: none; object-fit: cover;
 }
-/* "Cover settings": a button on the cover (on hover) that opens the Template tab's Cover page section. */
+/* "Cover settings": a button on the cover (on hover) that opens the Styles tab's Cover page section. */
 .qw-cover-btn { display: none; }
 .qw-pv.qw-cover-on .qw-cover-btn {
   display: block; position: absolute; z-index: 3; top: calc(var(--pv-mt) * -1 + 8px); right: calc(var(--pv-mr) * -1 + 8px);
@@ -212,6 +219,19 @@
 .qw-pv.qw-cover-on .qw-cover:hover .qw-cover-btn, .qw-pv.qw-cover-on .qw-cover-btn:focus-visible { opacity: 1; }
 
 /* With a cover, the cover shows the title: the default title block is not printed (as in the exports). */
+/* ::: {.title-block}: the document's own title block, as the template prints it; the generated one is not shown. */
+.qw-page:has(.qw-title-block) .qw-titleblock, .qw-page:has(.qw-title-block) .qw-title-add { display: none; }
+.qw-pv .qw-title-block { text-align: center; margin: 0 0 1.6em; }
+.qw-pv .qw-title-block p { text-align: center; text-indent: 0 !important; margin: 0 0 0.35em; }
+.qw-pv .tb-title { font-family: var(--pv-head); font-weight: 700; font-size: var(--pv-tb-title, 1.5em); color: var(--pv-hcolor); line-height: 1.2; }
+.qw-pv p:has(> .tb-title) { line-height: 1.2; margin-bottom: 0.6em !important; }
+.qw-pv .tb-subtitle { font-family: var(--pv-head); font-size: var(--pv-tb-subtitle, 1.2em); }
+.qw-pv .tb-note { font-size: var(--pv-tb-note, 0.9em); }
+.qw-pv p:has(> .tb-author) { margin-top: 0.8em !important; }
+.qw-pv .qw-abstract { margin: 1.4em 2em; font-size: var(--pv-abstract-fs, 0.95em); text-align: justify; }
+.qw-pv .qw-title-block .qw-abstract p { text-align: justify; }
+.qw-pv .qw-abstract p { text-indent: 0 !important; margin: 0 0 0.4em; }
+.qw-pv .qw-abstract p:has(> .abstract-title) { text-align: center !important; font-weight: 700; margin-bottom: 0.3em; }
 .qw-page.qw-cover-on:has(.qw-cover) .qw-titleblock,
 .qw-page.qw-cover-on:has(.qw-cover) .qw-title-add { display: none; }
 

@@ -10,12 +10,23 @@ code, pre, kbd, samp { font-family: "Consolas", monospace; }
 #quarto-document-content h4 { font-size: 1em; font-weight: 400; font-style: italic; margin-top: 1.76em; margin-bottom: 0.29em; }
 #quarto-document-content h5 { font-size: 1em; font-weight: 400; font-style: italic; margin-top: 1.76em; margin-bottom: 0.29em; }
 #quarto-document-content h6 { font-size: 1em; font-weight: 400; font-style: italic; margin-top: 1.76em; margin-bottom: 0.29em; }
-h1.title { font-size: 2.1em; }
+h1.title { font-size: 2.86em; }
 figcaption, .figure-caption, caption { font-size: 0.86em; }
 #quarto-document-content table { font-size: 0.9em; }
 .footnotes { font-size: 0.81em; }
 /* captions.label: bold applies to Typst only (HTML captions have no separate label element). */
-body:has(.cover) #title-block-header { display: none; }
+body:has(.cover) #title-block-header, body:has(.title-block) #title-block-header { display: none; }
+.title-block { text-align: center; margin: 0 0 2em; }
+#quarto-document-content .title-block p, .title-block p { text-align: center; text-indent: 0; margin: 0 0 0.4em; }
+.tb-title { display: block; font-family: "Arial", serif; font-size: 2.86em; font-weight: 700; line-height: 1.2; color: #0F6B6B; }
+.tb-subtitle { display: block; font-family: "Arial", serif; font-size: 1.43em; }
+.tb-author { display: block; }
+#quarto-document-content .title-block p:has(> .tb-author) { margin-top: 0.8em; }
+.tb-note { display: block; font-size: 0.86em; }
+.abstract { margin: 1.4em 2em; text-align: justify; font-size: 0.9em; }
+#quarto-document-content .abstract p, .abstract p { text-align: justify; text-indent: 0; }
+#quarto-document-content .abstract p:has(> .abstract-title), .abstract p:has(> .abstract-title) { text-align: center; }
+.abstract-title { display: block; text-align: center; font-weight: 700; }
 .cover { position: relative; overflow: hidden; box-sizing: border-box; min-height: 90vh; margin: 0 0 3em; padding: calc(var(--qw-cover-top, 90.71pt) * 0.6) 2em 2em; text-align: var(--qw-cover-align, left); background: var(--qw-cover-bg, #0F4C5C); color: var(--qw-cover-color, #FFFFFF); }
 .cover > * { position: relative; z-index: 1; }
 .cover p { text-indent: 0; }

@@ -73,7 +73,7 @@ describe('save as template', () => {
     fsSync.writeFileSync(path.join(docDir, 'refs.bib'), '@misc{a, title={A}}');
     let text = await fs.readFile(path.join(docDir, 'annual.qmd'), 'utf8');
     text = text
-      .replace('format:\n  report-docx: default', 'mainfont: Palatino Linotype\nbibliography: refs.bib\nformat:\n  report-docx: default')
+      .replace('format:\n  qwrite-docx: default', 'mainfont: Palatino Linotype\nbibliography: refs.bib\nformat:\n  qwrite-docx: default')
       .replace('::: {.cover}', '::: {.cover background="#7A1F1F" title-size="40"}')
       .replace('# Summary', '# Summary\n\n![Map](pics/map.png)\n\nA {>>comment<<}word.');
     const meta = YAML.parse(text.split('---')[1]);
@@ -92,7 +92,7 @@ describe('save as template', () => {
 
     const starter = await fs.readFile(path.join(lib, 'annual', STARTER_FILE), 'utf8');
     expect(starter).toContain('annual-docx: default');
-    expect(starter).not.toContain('report-docx');
+    expect(starter).not.toContain('qwrite-docx');
     expect(starter).not.toContain('mainfont');
     expect(starter).toContain('bibliography: assets/refs.bib');
     expect(starter).toContain('![Map](assets/map.png)');
@@ -107,10 +107,10 @@ describe('save as template', () => {
     fsSync.writeFileSync(path.join(other, '.git'), '');
     const made = await newDocumentFromTemplate(path.join(other, 'next.qmd'), 'annual', BUNDLED_DIR, fakeBase(), lib);
     expect(made.copiedAssets.sort()).toEqual([path.join('assets', 'cover.png'), path.join('assets', 'map.png'), path.join('assets', 'refs.bib')].sort());
-    expect(fsSync.existsSync(path.join(other, '_extensions', 'annual', 'qwrite-cover.lua'))).toBe(true);
+    expect(fsSync.existsSync(path.join(other, '_extensions', 'qwrite', 'qwrite-cover.lua'))).toBe(true);
 
     // The source document did not change.
-    expect(await fs.readFile(path.join(docDir, 'annual.qmd'), 'utf8')).toContain('report-docx');
+    expect(await fs.readFile(path.join(docDir, 'annual.qmd'), 'utf8')).toContain('qwrite-docx');
   });
 
   it('refuses a name in use unless replacing, and never a bundled name', async () => {

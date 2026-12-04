@@ -3,7 +3,7 @@ import { NodeSelection } from '@tiptap/pm/state';
 import { useEffect, useRef, useState } from 'react';
 import { useAppState, useController } from '../../ui/context';
 import { setPanes } from '../../ui/panes';
-import { lookupMeta, metaKeyOf, parseShortcode } from '../../pandoc/shortcode';
+import { editableMetaValue, lookupMeta, metaKeyOf, parseShortcode, setMetaField } from '../../pandoc/shortcode';
 
 /** Character offset in `el`'s text under the point (x, y), for putting the cursor where the user clicked. */
 function offsetAt(el: HTMLElement, x: number, y: number): number | null {
@@ -28,12 +28,43 @@ function offsetAt(el: HTMLElement, x: number, y: number): number | null {
   return null;
 }
 
-/** The front-matter value of a field the chip can edit as text: a top-level key holding text or a number. */
+/**
+ * Home / End / Up / Down, and Left / Right at the ends: inside an inline field the browser moves the caret
+ * into the text around it. Handled here instead (to the start or end of the field). True when handled.
+ */
+function keepCaretInside(el: HTMLElement, e: React.KeyboardEvent): boolean {
+  const sel = el.ownerDocument.getSelection();
+  if (!sel || !sel.rangeCount) return false;
+  const len = el.textContent?.length ?? 0;
+  const r = sel.getRangeAt(0);
+  const pre = el.ownerDocument.createRange();
+  pre.selectNodeContents(el);
+  pre.setEnd(r.startContainer, r.startOffset);
+  const at = pre.toString().length;
+  const collapsed = r.collapsed;
+  let to: number | null = null;
+  if (e.key === 'Home' || e.key === 'ArrowUp') to = 0;
+  else if (e.key === 'End' || e.key === 'ArrowDown') to = len;
+  else if (e.key === 'ArrowLeft' && collapsed && at === 0) to = 0;
+  else if (e.key === 'ArrowRight' && collapsed && at >= len) to = len;
+  if (to === null) return false;
+  e.preventDefault();
+  const t = el.firstChild;
+  const range = el.ownerDocument.createRange();
+  if (t) range.setStart(t, Math.min(to, t.textContent?.length ?? 0));
+  else range.setStart(el, 0);
+  range.collapse(true);
+  if (e.shiftKey && sel.anchorNode) sel.extend(range.startContainer, range.startOffset);
+  else {
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+  return true;
+}
+
+/** The front-matter value of a field the chip can edit as text (see editableMetaValue). */
 function editableValue(meta: Record<string, unknown> | undefined, key: string): string | null {
-  if (key.includes('.')) return null;
-  const v = meta?.[key];
-  if (v == null) return '';
-  return typeof v === 'string' || typeof v === 'number' ? String(v) : null;
+  return editableMetaValue(meta, key);
 }
 
 /**
@@ -49,14 +80,26 @@ export function ShortcodeView(props: NodeViewProps) {
   const meta = useAppState((s) => s.payload?.meta) as Record<string, unknown> | undefined;
   const value = key !== null ? lookupMeta(meta, key) : null;
   const [editing, setEditing] = useState<{ text: string; caret: number } | null>(null);
-  const input = useRef<HTMLInputElement>(null);
+  // An inline editable span, not an <input>: it wraps exactly like the text it replaces, so a long title
+  // on a cover page stays where it is instead of jumping to a line of its own.
+  const input = useRef<HTMLSpanElement>(null);
   const chip = useRef<HTMLSpanElement>(null);
   const cancelled = useRef(false);
   useEffect(() => {
     const el = input.current;
     if (!editing || !el) return;
+    el.textContent = editing.text;
     el.focus();
-    el.setSelectionRange(editing.caret, editing.caret);
+    const t = el.firstChild;
+    const sel = el.ownerDocument.getSelection();
+    if (sel) {
+      const r = el.ownerDocument.createRange();
+      if (t) r.setStart(t, Math.min(editing.caret, t.textContent?.length ?? 0));
+      else r.setStart(el, 0);
+      r.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(r);
+    }
     // Only on entering the editor (later renders keep the user's own cursor).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing !== null]);
@@ -104,11 +147,15 @@ export function ShortcodeView(props: NodeViewProps) {
   };
   const commit = () => {
     const ed = editing;
+    const typed = input.current?.textContent ?? ed?.text ?? '';
     setEditing(null);
     if (!ed || key === null || cancelled.current) return;
-    const next = ed.text.trim();
+    const next = typed.replace(/\s+/g, ' ').trim();
     if (next === (editableValue(meta, key) ?? '').trim()) return;
-    void (next ? c.saveFrontMatter({ [key]: next }, []) : c.saveFrontMatter({}, [key])).catch((err) => c.toast(err instanceof Error ? err.message : String(err)));
+    const change = setMetaField(meta, key, next || null);
+    if (!change) return;
+    const save = change.value === null || change.value === undefined ? c.saveFrontMatter({}, [change.top]) : c.saveFrontMatter({ [change.top]: change.value }, []);
+    void save.catch((err) => c.toast(err instanceof Error ? err.message : String(err)));
   };
 
   let cls = 'qw-shortcode';
@@ -140,15 +187,19 @@ export function ShortcodeView(props: NodeViewProps) {
       data-shortcode={text}
     >
       {editing ? (
-        <input
+        <span
           ref={input}
           className="qw-field-input"
-          value={editing.text}
-          size={Math.max(2, editing.text.length + 1)}
+          // plaintext-only: no bold or pasted formatting, just the field's text.
+          contentEditable={'plaintext-only' as unknown as boolean}
+          suppressContentEditableWarning
+          role="textbox"
+          spellCheck
           aria-label={`Front matter: ${key}`}
-          onChange={(e) => setEditing({ ...editing, text: e.target.value })}
           onKeyDown={(e) => {
             e.stopPropagation();
+            // The browser would carry the caret out of the field into the text around it: keep it inside.
+            if (input.current && keepCaretInside(input.current, e)) return;
             if (e.key === 'Enter') {
               e.preventDefault();
               input.current?.blur();

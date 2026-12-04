@@ -9,6 +9,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
   merge3,
+  splitExtensionFormat,
   type CloneRequest,
   type CommitDraft,
   type CommitResult,
@@ -17,9 +18,11 @@ import {
   type SyncErrorCode,
   type SyncResult,
 } from '@qwrite/core';
+import { referencedImages } from './assets.js';
 import type { DocService } from './doc.js';
 import type { ReviewService } from './review.js';
 import { stripTrailers, trailerKind, type GitService } from './git.js';
+import { findExtensionDir, formatKeys } from './template.js';
 import { HttpError, Mutex, normalizeEol, run, type RunResult } from './util.js';
 
 export const NET_TIMEOUT_MS = 120_000;
@@ -64,6 +67,20 @@ function firstLine(s: string): string {
   const e = l.find((x) => /^(fatal|error):/.test(x)) ?? l[0] ?? 'no output';
   return e.replace(/^(fatal|error):\s*/, '').slice(0, 300);
 }
+
+/** Every file under `dir` (absolute paths). */
+async function filesUnder(dir: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const e of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) out.push(...(await filesUnder(p)));
+    else if (e.isFile()) out.push(p);
+  }
+  return out;
+}
+
+/** Files whose lines say nothing about the writing: styles and pictures. */
+const NOT_TEXT = /(^|\/)_extensions\/|\.(png|jpe?g|gif|svg|webp|pdf|docx)$/i;
 
 async function exists(p: string): Promise<boolean> {
   try {
@@ -228,7 +245,7 @@ export class RepoService {
       : [];
   }
 
-  /** Repo-relative paths "Commit to branch" may include: the document, its companion files, its bibliography. */
+  /** Repo-relative paths "Commit to branch" may include: the document, its companion files, bibliography, styles and pictures. */
   private async candidates(): Promise<string[]> {
     const g = this.git;
     const s = await this.doc.settings.get();
@@ -236,7 +253,7 @@ export class RepoService {
     const out = [g.relPath];
     if (s.companionFiles === 'commit') {
       // attribution.json is keyed by side-history shas: only meaningful elsewhere when review state travels.
-      const names = ['review-log.jsonl', 'resolved-comments.jsonl', 'settings.json', ...(s.syncReviewState || s.historyMode === 'direct' ? ['attribution.json'] : [])];
+      const names = ['review-log.jsonl', 'resolved-comments.jsonl', 'settings.json', 'links.json', ...(s.syncReviewState || s.historyMode === 'direct' ? ['attribution.json'] : [])];
       for (const n of names) {
         const abs = path.join(this.doc.dir, '.qwrite', n);
         if (await exists(abs)) out.push(rel(abs));
@@ -257,6 +274,19 @@ export class RepoService {
     }
     for (const b of bibList(meta)) {
       const abs = path.resolve(this.doc.dir, b);
+      const r = rel(abs);
+      if (r && !r.startsWith('..') && !path.isAbsolute(r) && (await exists(abs))) out.push(r);
+    }
+    // The document's styles, and the pictures and citation style it uses: without them a clone cannot be exported.
+    for (const k of formatKeys(meta)) {
+      const x = splitExtensionFormat(k);
+      const hit = x && findExtensionDir(this.doc.dir, x.template);
+      if (hit?.hasSpec && !rel(hit.dir).startsWith('..')) out.push(...(await filesUnder(hit.dir)).map(rel));
+    }
+    const text = await this.doc.currentText().catch(() => '');
+    const pics = [...referencedImages(text), ...(typeof meta.csl === 'string' && !/^[a-z][a-z0-9+.-]+:/i.test(meta.csl) ? [meta.csl] : [])];
+    for (const p of pics) {
+      const abs = path.resolve(this.doc.dir, p);
       const r = rel(abs);
       if (r && !r.startsWith('..') && !path.isAbsolute(r) && (await exists(abs))) out.push(r);
     }
@@ -333,7 +363,7 @@ export class RepoService {
     }
     const files = await this.changedFiles();
     const tracked = head ? (await g.gitRaw(['cat-file', '-e', `HEAD:${g.relPath}`])).code === 0 : false;
-    const delta = await this.lineDelta(files, head);
+    const delta = await this.lineDelta(files.filter((f) => !NOT_TEXT.test(f)), head);
     return {
       branch,
       detached: !branch,
@@ -399,7 +429,7 @@ export class RepoService {
     }
     const authors = [...new Set(edits.map((e) => e.author))];
     let subject: string;
-    if (!files.includes(this.git.relPath)) subject = files.length ? `Update qwrite review notes for ${name}` : `Update ${name}`;
+    if (!files.includes(this.git.relPath)) subject = files.length ? (files.every((f) => f.includes('.qwrite/')) ? `Update qwrite review notes for ${name}` : `Update the styles and files of ${name}`) : `Update ${name}`;
     else if (notes.length === 1) subject = `${name}: ${notes[0]}`;
     else subject = `Update ${name}`;
     if (subject.length > 72) subject = subject.slice(0, 71) + '…';

@@ -13,12 +13,12 @@ import {
 import { patchYamlText, yamlParts, type DocService } from './doc.js';
 import type { ReviewService } from './review.js';
 import { HttpError, Mutex, run } from './util.js';
-import { appendFilter, shrinkDocxTableNoteStyle, TABLE_NOTE_FILTER, usesTableNote } from './tableNote.js';
-import { isTypstFormat, TYPST_LABEL_FILTER, usesTables, usesUnnumberedIds } from './typstLabels.js';
+import { appendFilter, readZip, shrinkDocxTableNoteStyle, TABLE_NOTE_FILTER, usesTableNote, writeZip } from './tableNote.js';
+import { isTypstFormat, TYPST_LABEL_FILTER, usesMathNegSpace, usesTables, usesUnnumberedIds } from './typstLabels.js';
 import { unwrapDocxFloatTables } from './docxFloats.js';
 import { TABLE_HEADER_FILTER, wantsTableHeaderFilter } from './tableHeader.js';
-import { formatKeys, OUTPUTS, refreshUsedTemplates, templateProvidesFilters, templateSpecFor } from './template.js';
-import { applyDocxCover, coverDivAttrs, usesCover } from './cover.js';
+import { formatKeys, hideTitleBlockStyles, OUTPUTS, refreshUsedTemplates, templateProvidesFilters, templateSpecFor } from './template.js';
+import { applyDocxCover, coverDivAttrs, coverFirstPage, quietIndexedMetaWarnings, usesCover, usesTitleBlock } from './cover.js';
 import { RIGHT_ALIGN_FILTER, usesAlignment } from './rightAlign.js';
 import { CodeService, hasRunnableCode, pinKernel, quartoEnv } from './code.js';
 import type { CodeInfo } from '@qwrite/core';
@@ -228,7 +228,7 @@ export class ExportService {
     const notes: string[] = [];
     const tableNote = !!tableNoteFilter && usesTableNote(source);
     if (tableNote) source = appendFilter(source, tableNoteFilter!);
-    const typstLabels = !!typstLabelFilter && isTypstFormat(formatKey) && (usesUnnumberedIds(source) || usesTables(source));
+    const typstLabels = !!typstLabelFilter && isTypstFormat(formatKey) && (usesUnnumberedIds(source) || usesTables(source) || usesMathNegSpace(source));
     if (typstLabels) source = appendFilter(source, typstLabelFilter!);
     const tableHeader = !!tableHeaderFilter && wantsTableHeaderFilter(formatKey) && usesTables(source);
     if (tableHeader) source = appendFilter(source, tableHeaderFilter!);
@@ -269,6 +269,8 @@ ${source}`;
     const formatKey = exportFormatKey(meta, ext);
     args.push('--to', formatKey);
     if (ext === 'html') args.push('-M', 'embed-resources:true');
+    // The cover filter then keeps the title in the metadata (see COVER_FILTER); the styles are hidden below.
+    if (ext === 'docx') args.push('-M', 'qwrite-export:true');
     // A template's generated files (reference.docx, Typst partials, CSS) are rebuilt when its spec changed.
     const templateNotes = await refreshUsedTemplates(meta, this.doc.dir);
     args.push('--output', outName);
@@ -307,6 +309,7 @@ ${source}`;
       if (right) await fs.writeFile(path.join(this.doc.dir, rightFilterName), RIGHT_ALIGN_FILTER, 'utf8');
       await fs.writeFile(tmp, source, 'utf8');
       res = await this.quarto(args, await quartoEnv(code.settings));
+      res = { ...res, log: quietIndexedMetaWarnings(res.log) };
     } finally {
       await this.cleanup(`.${this.stem()}.qwrite-export`);
     }
@@ -342,11 +345,25 @@ ${source}`;
           // The template's cover, with this document's cover block overrides.
           const eff = coverWithAttrs(spec.cover ?? defaultCover(spec), coverDivAttrs(source) ?? {}, (spec.page.heightMm / 25.4) * 72);
           if (eff.errors.length) notes.push(`QWrite: cover settings ignored: ${eff.errors.join('; ')}.`);
-          const next = applyDocxCover(await fs.readFile(outPath), spec, eff.cover);
+          let next = applyDocxCover(await fs.readFile(outPath), spec, eff.cover);
+          next = coverFirstPage(next ?? (await fs.readFile(outPath))) ?? next;
           if (next) await fs.writeFile(outPath, next);
         }
       } catch (e) {
         notes.push(`QWrite: could not draw the cover picture and background in the Word file (${(e as Error).message}); the cover is as Quarto wrote it.`);
+      }
+    }
+    if (ok && ext === 'docx' && (usesTitleBlock(source) || usesCover(source))) {
+      // The document has a cover or writes its own title block: Pandoc's, made from the metadata, is hidden.
+      try {
+        const entries = readZip(await fs.readFile(outPath));
+        const st = entries.find((e) => e.name === 'word/styles.xml');
+        if (st) {
+          st.replace(Buffer.from(hideTitleBlockStyles(st.data().toString('utf8')), 'utf8'));
+          await fs.writeFile(outPath, writeZip(entries));
+        }
+      } catch (e) {
+        notes.push(`QWrite: could not hide Word's own title block (${(e as Error).message}); the title may show twice.`);
       }
     }
     const log = [...notes, res.log].filter(Boolean).join('\n');

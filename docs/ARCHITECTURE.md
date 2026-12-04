@@ -329,7 +329,12 @@ a render may run code and with which interpreter:
   the branch history is left as it was. Switching to direct at runtime
   (PATCH `historyMode`) requires nothing pending (409 otherwise): the document
   is committed to the branch and the direct baseline cut there.
-- **Authors.** The human is `git config user.name/email`. A commit is classed
+- **Authors.** The human is `git config user.name/email`, except that the name
+  the user chooses in Settings (`~/.qwrite/profile.json` `displayName`,
+  `GET/PATCH /api/profile`) replaces git's name on their edits, comments and
+  commits. Commits under git's name are still theirs (`GitService.gitName`,
+  matched by email or either name) and are shown under the chosen name;
+  `DocPayload.userAliases` lets the web app recognise old comment handles. A commit is classed
   by `GitService.classifier`: the user's own identity (email, or name for a
   non-qwrite email) → `authorKind: 'human', self: true`; else a per-identity
   override in `QwriteSettings.authorKinds` (key: lower-case email, or name);
@@ -631,6 +636,8 @@ All JSON. Types in `@qwrite/core`.
 | `PUT /api/bib/:key` | `{ bibtex }` | `{ entries }` |
 | `DELETE /api/bib/:key` | | `{ entries }` |
 | `GET /api/bib/search?q=` | | `{ results: Array<{ title, authors, year, doi, container, bibtex }>, error?: string }` (Crossref; `results: []` plus `error` when offline; `bibtex` keys are unique authorYEAR[a-z] against the .bib) |
+| `GET /api/profile` | | `{ displayName, gitName, user, userAliases }` (machine-level, `~/.qwrite/profile.json`) |
+| `PATCH /api/profile` | `{ displayName: string \| null }` | same; null uses git's `user.name`. The open document's edits, comments and commits use the new name at once |
 | `GET /api/zotero` | | `ZoteroStatus` (machine-level, not per document: `~/.qwrite/zotero.json` holds the connection and API key, `~/.qwrite/zotero-cache/` the search index) |
 | `POST /api/zotero/connect` | `{ apiKey }` or `{ local: true }` | `ZoteroStatus`; web: api.zotero.org (user library + readable groups, incremental sync by library version); local: the Zotero 7 app's local API |
 | `POST /api/zotero/disconnect` | | `ZoteroStatus`; forgets the key and index |
@@ -654,12 +661,17 @@ All JSON. Types in `@qwrite/core`.
 | `PUT /api/template/spec` | `{ name, spec }` | `{ file, generated }`; writes the changed keys of `spec` (the raw YAML values) into `qwrite-template.yml`, keeping comments, then regenerates; 400 with the errors (nothing written). `name:` stays the folder name |
 | `POST /api/template/new` | `{ name, from, title?, description? }` | `{ dir, generated }`; copies template `from` (project or bundled) to `<doc folder>/_extensions/<name>/` with the new name and title, and generates it; 409 when the name is taken |
 | `POST /api/template/stop` | `{ name }` | `{ format }`; the `format:` value with `<name>-docx/-typst/-html` back to plain `docx`/`typst`/`html` (options kept; a plain one already there wins), which the client saves with `PATCH /api/doc/frontmatter`. The template's folder stays |
+| `POST /api/template/reset` | `{ name }` | `TemplateSpecFile`; the styles as their template gave them |
+| `POST /api/template/apply` | `{ name, mode: styles\|front\|all }` | `ApplyTemplateResponse` |
+| `POST /api/fs/own-folder` | | `{ path, warnings }`; moves the document to a folder of its own and opens it there |
+| `POST /api/picture` | `{ path, keep? }` or `{ name, data }` | `{ src }`; puts a picture in the document's folder |
+| `GET /api/picture/conflicts`, `POST /api/picture/resolve` | `{ path, use: original\|copy }` | `{ conflicts: PictureConflict[] }` |
 | `GET /api/fonts` | `?fresh=1` | `FontsResponse`: font families from `quarto typst fonts` (`source: typst`), else the system's (Windows registry, `fc-list`), else none; cached per process |
 | `GET /api/fs/list?dir=` | | `FsListResponse`: sub-folders and `.qmd`/`.md` files of `dir` (absolute) with `parent` and `places`; empty `dir` lists the drives (Windows) or `/` |
 | `GET /api/fs/recent` | | `{ current: string \| null, recent: RecentDoc[] }` (from `~/.qwrite/recent.json`, or `$QWRITE_HOME/.qwrite/`) |
 | `POST /api/fs/open` | `{ path }` | `{ path }`; makes it the active document |
 | `POST /api/fs/new` | `{ path, title? }` | `{ path }`; creates a minimal `.qmd` (409 if it exists) and opens it |
-| `POST /api/fs/save-as` | `{ path, overwrite? }` | `{ path }`; copies the current document there (409 if it exists unless `overwrite`) and switches to the copy |
+| `POST /api/fs/save-as` | `{ path }` | `{ path, warnings }`; copies the current document with its styles and files there (409 if it exists) and switches to the copy |
 | `POST /api/fs/reveal` | | `{ ok }`; shows the document in the OS file manager |
 | `POST /api/fs/close` | | `{ ok }`; no document open afterwards |
 | `GET /files/*` | | Static files from the document's folder (images); `Cache-Control: no-cache` so the browser revalidates |
@@ -1003,6 +1015,30 @@ pagination, one ProseMirror decoration plugin, `page.css`) and
   to a paragraph because Typst splits paragraphs across pages and the view
   does not.
 
+## Document folders and styles
+
+Decisions and reasons: `DOCUMENT_FORMAT_PLAN.md`. A new document is a folder, `Crop report/`: `Crop report.qmd`,
+`assets/`, its styles in `_extensions/qwrite/` (formats `qwrite-docx`, `qwrite-typst`, `qwrite-html`), `.qwrite/`,
+and its own `.git/` unless it is inside a repository with commits or a remote.
+
+- **Where a new document goes** (`docfolder.ts`, `placeNewDocument`): a folder of its own, except in a Quarto
+  project or another document's folder. `gatherDocument` brings a loose document's styles, pictures and other
+  files into a folder (Save a copy, Move to its own folder) and returns the same link changes as a function.
+- **Styles** (`template.ts`): `installStyles` copies a template to `_extensions/qwrite/` and keeps its spec in
+  `original.yml`, which names the template ("Based on") and is what *Reset to template* restores (`resetStyles`).
+- **Apply template** (`applyTemplate.ts`, `POST /api/template/apply`): `styles`, `front` (also the cover, title
+  block, imprint and contents; core `frontParts`) or `all`. YAML values never change; fields the new text prints
+  are added. `front` and `all` first save the old text as `<name> (before template).qmd`. A document that shares
+  its folder gets the template under the template's own name, beside the others'.
+- **Pictures** (`pictures.ts`, `POST /api/picture`): inserted, pasted and dropped pictures are copied to `assets/`;
+  one in the document's folder or Quarto project is used in place. Linked copies are refreshed on opening and when
+  the original changes; one edited by hand is a conflict the web app asks about (`PictureConflicts.tsx`). Links:
+  `.qwrite/links.json` for originals in the same repository, else `<git dir>/qwrite/<slug>.links.json`.
+- **Move to its own folder** (`moveDocument.ts`, `POST /api/fs/own-folder`): `GitService.takeHistory` replays the
+  side history at the new path with `git fast-import`, every version's links and formats changed alike, so pending
+  changes stay pending and nothing else becomes one. The old file is deleted once the new one is open; its old
+  refs, and pictures others may use, stay. In direct history mode it is refused while changes are pending.
+
 ## Templates
 
 A QWrite template is one small YAML file, `_extensions/<name>/qwrite-template.yml`,
@@ -1014,7 +1050,7 @@ spec, so a document with `format: { <name>-docx: default, <name>-typst: default,
 complete `TemplateSpec`, lengths in points), `server/src/template.ts`
 (generators as pure functions of the spec, then one I/O layer: generate,
 staleness, resolution, listing, install), `web/src/page/style.ts` (preview),
-`web/src/ui/TemplateDialog.tsx` (File > Template…).
+`web/src/ui/TemplateEditor.tsx` (the Styles tab).
 
 ```yaml
 name: jqas                 # folder and format names: jqas-docx, jqas-typst, jqas-html
@@ -1181,8 +1217,7 @@ template… (`web/src/files/SaveAsTemplate.tsx`, `POST /api/template/save-as`,
 `server/src/saveTemplate.ts`) makes a template there from the open document, a
 snapshot (no document changes):
 
-- spec: the spec of the qwrite template the document uses (or the Template
-  tab's unsaved changes to it, sent as `spec`), with the document's own
+- spec: the document's styles, with its own
   settings folded in (`settingsFromMeta`: `papersize`, `margin`, `mainfont`,
   `monofont`, `fontsize`, `linestretch`, `number-sections`, at the top level
   or under the template's formats) and its cover block's attributes (into
@@ -1213,14 +1248,35 @@ the effective cover (`docxCoverStyles(spec, { cover, exported })`, whole
 styles replaced: `coverStylesXml`); a plain `quarto render` to Word ignores
 them. The page view: `CoverView` (`editor/nodeviews/CoverView.tsx`) sets
 `--cv-*` variables and `data-image` from the attributes. Cover settings are
-edited in one place, the Template tab's *Cover page* section, with a switch:
-*This document* (the cover block's attributes and its picture file, applied
-at once: `editor/cover.ts`) or *The template* (the spec's `cover:`, saved
-with Modify current template). The cover's *Cover settings* button, a click
-on the cover picture and "Cover settings…" in the right-click menu open it
-on *This document*. A picture across the text width is at most 9 cm
-high in every format, so a tall one leaves room for the title. The Template
-tab has a *Cover page* section for the template's own `cover:`.
+edited in one place, the Styles tab's *Cover page* section, which shows the
+attributes' values as the styles' and moves them there with the first change.
+The cover's *Cover settings* button, a click on the cover picture and "Cover
+settings…" in the right-click menu open it. A picture across the text width is
+at most 9 cm high in every format, so a tall one leaves room for the title.
+
+**Title block written in the document**: `::: {.title-block}` at the top of the
+text replaces the title block Quarto makes from the front matter, so the source
+holds everything the first page shows (the preprint starter uses it). It is not
+a page of its own. Paragraphs holding only a `.tb-title`, `.tb-subtitle`,
+`.tb-author` or `.tb-note` span get those looks (the template's title, subtitle,
+body and caption sizes); `::: {.abstract}` (inside it or on its own) is the
+abstract, its `[Abstract]{.abstract-title}` paragraph a centred heading. The
+text is usually `{{< meta >}}` fields, which may index lists, 1-based
+(`{{< meta author.2.affiliations.1.name >}}`): Quarto's shortcode cannot, so
+the cover filter fills them in from Quarto's normalised `authors` and
+`affiliations` (`resolve_meta`), and qwrite drops Quarto's warnings about them
+from the export log (`quietIndexedMetaWarnings`). The same filter turns the
+block into `qw-title-block` / `qw-tb-*` / `qw-abstract` calls (Typst,
+`typstCoverDefs`), Block Title / Block Subtitle / Block Author / Block Note /
+Abstract Heading / Block Abstract paragraphs (Word, `docxCoverStyles`) or
+styled divs (HTML, `coverCss`), and sets `qwrite-cover`, so Typst and HTML print
+no title block of their own. Word always prints Pandoc's from the metadata
+(which stays, for the TITLE and AUTHOR fields): qwrite's Word export hides its
+styles in that file (`hideTitleBlockStyles`); a plain `quarto render` to Word
+shows both. The page view draws the block as printed (`DivView`, page.css
+`.qw-title-block`) and hides the generated title block. A field chip edits an
+indexed field in place (`editableMetaValue` / `setMetaField` in
+`pandoc/shortcode.ts`: the whole top-level key, `author`, is written back).
 
 **Right-aligned text**: `[text]{.right}` puts text at the right margin, for a
 CV's dates (`### Senior Economist [2015 – present]{.right}`) or a letter's
@@ -1258,37 +1314,19 @@ what front matter cannot say (heading sizes/styles, spacing, justification,
 tables). Re-read on window focus, so edits to the spec in another program show
 up.
 
-**UI**: File > Template… (`openTemplateDialog`, mounted on its own root)
-shows the templates in use (stale state, errors, warnings, Edit, Regenerate,
-Show spec in folder) and the available ones (Edit for project ones, *New
-from this…* for any: `POST /api/template/new`, optionally used for the
-document at once); *Use template* installs and
-generates, then sets `format:` through the front-matter PATCH (other YAML
-stays verbatim): `docx`/`typst`/`html` (or another template's formats) are
-renamed to `<name>-…` keeping their options; with none of those, all three
-are added.
-
-**Editor**: the left pane's Template tab (`web/src/ui/TemplateEditor.tsx`)
-edits a project template's spec as written: the raw YAML values
-(`GET /api/template/spec`), changed through the pure helpers in
-`templateRaw.ts` (a blank field removes the key, i.e. the default; margins
-one length or per side; heading lists written out for all six levels;
-header/footer as the non-empty slots or `false`). Each change is normalised
-with core's `normalizeTemplateSpec`: errors show at their fields and block
-Save, and the result goes to the page preview at once (`setTemplateDraft`,
-merged over the saved spec by `useTemplateSpecs`). Save is
-`PUT /api/template/spec`; the server's `updateSpecText` sets only the keys
-that differ in the YAML document (scalars in place, so their comments stay),
-deletes removed ones and drops emptied sections. Font fields are a combobox
-over `GET /api/fonts`, each name drawn in its own face; a name not in the
-Typst list is flagged (a PDF would fall back), but allowed (Word substitutes).
-Unsaved changes live in a module store, so they survive switching tabs; on
-window focus the file is re-read only when nothing is unsaved. The tab's
-template list picks what to *edit*; *Use it for this document* and *Stop
-using* switch the document (`applyTemplateToDocument` /
-`stopTemplateForDocument` in TemplateDialog.tsx, shared with the dialog), and
-the tab follows the document to its new template unless there are unsaved
-changes.
+**Editor**: the left pane's Styles tab (`web/src/ui/TemplateEditor.tsx`) edits
+the document's styles as written: the raw YAML values (`GET
+/api/template/spec`), changed through the pure helpers in `templateRaw.ts` (a
+blank field removes the key, i.e. the default). Each change is normalised with
+core's `normalizeTemplateSpec`, goes to the page at once (`setTemplateDraft`)
+and is saved after 600 ms (`flushStyles`, also run by `DocController.flush`
+through `flushHooks`); with errors nothing is saved. `PUT /api/template/spec`
+carries the styles' folder, so a late save never lands in another document's.
+`updateSpecText` sets only the keys that differ (comments stay). The form has
+its own Undo. A value the YAML sets (`settingsFromMeta`) is shown as the YAML's,
+with a button that moves it into the styles. When other documents in the folder
+use the same styles (`used[].sharedWith`), the first change asks: move this one
+to its own folder, or change them all.
 
 **Bundled templates** (`templates/<name>/`, spec plus generated files, so each
 folder is also a usable Quarto extension; those marked * have a starter

@@ -21,7 +21,7 @@ fonts:
 sizes:
   body: 12
   title: 18
-  subtitle: 14
+  subtitle: 13
   h1: 13
   h2: 12
   h3: 12
@@ -66,6 +66,4 @@ cover:
   image: full-width
   align: center
   top: 1.6in
-  title: 18
-  subtitle: 13
   note: 12

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { EditorContent } from '@tiptap/react';
+import { Selection } from '@tiptap/pm/state';
 import type { Editor } from '@tiptap/core';
 import { useAppState, useController } from './context';
 import { cleanTitle, requestTitle, titlePatch, titleUi } from '../page/title';
@@ -10,7 +11,9 @@ import { fitScale, getPagePrefs, setPagePrefs, stepZoom, usePagePrefs } from '..
 import { pageAt, pageConfig, pageLayout } from '../page/plugin';
 import { installLinkClicks } from './links';
 import { api } from '../api';
-import type { ReferenceDocStyle } from '@qwrite/core/types';
+import type { PandocBlock, ReferenceDocStyle } from '@qwrite/core/types';
+import { stringify } from '../pandoc/text';
+import { rectOf } from '../editor/nodeviews/common';
 import { useTemplateSpecs } from './templateStatus';
 import { isMac } from './modeKey';
 import { setPanes } from './panes';
@@ -59,6 +62,50 @@ export function ReferencesSection() {
       <div dangerouslySetInnerHTML={{ __html: html }} />
     </section>
   );
+}
+
+/**
+ * The footnotes' text, numbered, after the body (not editable here: a click opens the note's editor, as a
+ * click on its number does). Word and PDF print them at the foot of each page; the page view lists them
+ * at the end, as the HTML output does.
+ */
+export function FootnotesSection({ editor }: { editor: Editor | null }) {
+  const c = useController();
+  const positions = useAppState((s) => s.derived.footnotes);
+  if (!editor || !positions.length) return null;
+  const doc = editor.state.doc;
+  const notes = positions.map((pos) => {
+    const n = pos < doc.content.size ? doc.nodeAt(pos) : null;
+    return { pos, blocks: (n?.type.name === 'footnote' ? (n.attrs.blocks as PandocBlock[]) : []) ?? [] };
+  });
+  return (
+    <section className="qw-footnotes" contentEditable={false} aria-label="Footnotes">
+      <h2>Notes</h2>
+      {notes.map((n, i) => (
+        <div
+          key={n.pos}
+          className="qw-fn-item"
+          title="Click to edit the footnote"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => c.openPopover({ kind: 'footnote', pos: n.pos, rect: rectOf(e.currentTarget) })}
+        >
+          <span className="qw-fn-num">{i + 1}</span>
+          <span className="qw-fn-text">
+            {n.blocks.length ? n.blocks.map((b, k) => <span key={k}>{b.t === 'Para' || b.t === 'Plain' ? stringify(b.c) : `[${b.t}]`} </span>) : <em className="qw-muted">Empty footnote</em>}
+          </span>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** Is the caret in the last line of `el` (so Down leaves it)? */
+function caretOnLastLine(el: HTMLElement | null): boolean {
+  const sel = window.getSelection();
+  if (!el || !sel || !sel.rangeCount) return true;
+  const r = sel.getRangeAt(0).getBoundingClientRect();
+  const box = el.getBoundingClientRect();
+  return !r.height || r.bottom >= box.bottom - r.height * 0.75;
 }
 
 /**
@@ -130,9 +177,20 @@ function TitleField({ title }: { title: string | null }) {
           commit();
         }}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') {
+          // Enter (or Down / Tab) saves the title and goes on to the text below it, as in Word.
+          const toBody = e.key === 'Enter' || e.key === 'Tab' || (e.key === 'ArrowDown' && caretOnLastLine(ref.current));
+          if (toBody && !e.shiftKey) {
             e.preventDefault();
+            const ed = c.editor;
             ref.current?.blur();
+            if (ed) {
+              // At once, not on the next frame (TipTap's focus()): keys typed in between would go back into the title.
+              ed.view.dispatch(ed.state.tr.setSelection(Selection.atStart(ed.state.doc)));
+              ed.view.focus();
+              ed.commands.scrollIntoView();
+            }
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
           } else if (e.key === 'Escape') {
             e.preventDefault();
             cancelled.current = true;
@@ -220,7 +278,8 @@ function TitleBlock({ meta, showRest }: { meta: Record<string, unknown>; showRes
       )}
       {abstract && (
         <div {...fm('abstract')} className="qw-tb-abstract qw-fm-field">
-          <strong>Abstract</strong> {abstract}
+          <div className="qw-tb-abstract-title">{metaString(meta['abstract-title']) || 'Abstract'}</div>
+          <div className="qw-tb-abstract-text">{abstract}</div>
         </div>
       )}
     </header>
@@ -372,11 +431,25 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
   ].join(' ');
   return (
     <div ref={wrapRef} className="qw-zoom" style={{ zoom, display: visible ? undefined : 'none' }}>
-      <article className={cls} style={vars} lang={meta?.lang || prefs.hyphenate ? style.lang : undefined}>
+      <article
+        className={cls}
+        style={vars}
+        lang={meta?.lang || prefs.hyphenate ? style.lang : undefined}
+        onMouseDown={(e) => {
+          // A click on the empty page below the text puts the cursor at the end of the text (a new document is
+          // one short empty line under the title, otherwise hard to hit).
+          if (e.target !== e.currentTarget || !editor) return;
+          const bottom = editor.view.dom.getBoundingClientRect().bottom;
+          if (e.clientY < bottom) return;
+          e.preventDefault();
+          editor.chain().focus('end').run();
+        }}
+      >
         {meta && <TitleBlock meta={meta} showRest={prefs.titleBlock} />}
         {style.toc.enabled && <Toc editor={editor} depth={style.toc.depth} title={style.toc.title} numbered={style.sectionNumbers.enabled} withPages={paging} />}
         <EditorContent editor={editor} />
         <ReferencesSection />
+        <FootnotesSection editor={editor} />
         {paging && (
           <div className="qw-pgb-last" contentEditable={false}>
             <span className="qw-pgb-num">{pages}</span>

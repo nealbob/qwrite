@@ -715,7 +715,12 @@ export function citeRawText(data: any): string {
 /** View-only cache-busters for local files whose content changed on disk (never part of the document). */
 const assetVersions = new Map<string, number>();
 
+/** Is `src` outside the document's folder (`../a.png`, `C:/a.png`)? */
+const isOutside = (src: string) => /^[a-z]:[\\/]/i.test(src) || /(^|[\\/])\.\.([\\/]|$)/.test(src);
+
 function fileUrlBase(src: string): string {
+  // A browser drops `..` from a URL's path, so these go as a parameter.
+  if (isOutside(src)) return 'files-outside?path=' + encodeURIComponent(src);
   return 'files/' + src.split('/').map(encodeURIComponent).join('/');
 }
 
@@ -745,9 +750,10 @@ export function retryImage(img: HTMLImageElement): void {
 
 export function fileUrl(src: string): string {
   if (!src) return '';
-  if (/^([a-z][a-z0-9+.-]*:|\/\/|\/)/i.test(src)) return src;
+  if (/^([a-z][a-z0-9+.-]+:|\/\/|\/)/i.test(src)) return src;
   const v = assetVersions.get(src);
-  return fileUrlBase(src) + (v !== undefined ? `?v=${v}` : '');
+  const u = fileUrlBase(src);
+  return u + (v !== undefined ? `${u.includes('?') ? '&' : '?'}v=${v}` : '');
 }
 
 /** All schema extensions, without node views or editor behaviour. */

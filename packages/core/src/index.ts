@@ -34,6 +34,9 @@ export {
   lengthPt,
   splitPlaceholders,
   templateFormats,
+  unifyTitleSizes,
+  settingsFromMeta,
+  deepMerge,
   splitExtensionFormat,
   TEMPLATE_PLACEHOLDERS,
   TYPST_PAPER,
@@ -56,3 +59,4 @@ export {
   type StatsAuthor,
   type StatsResponse,
 } from './stats.js';
+export { frontPartOf, frontParts } from './frontParts.js';

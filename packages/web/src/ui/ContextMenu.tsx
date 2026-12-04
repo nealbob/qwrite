@@ -149,7 +149,7 @@ export function editorItems(c: DocController, editor: Editor, hit: EditorHit, sp
     sep();
   }
 
-  // On the cover page: its settings (picture, placement, colours), in the Template tab.
+  // On the cover page: its settings (picture, placement, colours), in the Styles tab.
   if (inCover(editor, hit.pos)) {
     out.push({ label: 'Cover settings…', strong: true, run: () => openCoverSettings(c) });
     sep();

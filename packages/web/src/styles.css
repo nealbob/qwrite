@@ -582,6 +582,9 @@ textarea.qw-input { resize: vertical; }
 
 .qw-start { max-width: 560px; margin: 8vh auto 0; text-align: center; }
 .qw-start h1 { font-size: 34px; margin: 0 0 4px; }
+.qw-start h1.qw-start-brand { font-family: 'Palatino Linotype', Palatino, 'Book Antiqua', 'URW Palladio L', serif; font-size: 44px; font-weight: 400; letter-spacing: .01em; }
+.qw-start-tagline a { color: inherit; text-decoration: underline; text-decoration-color: var(--qw-line); text-underline-offset: 2px; }
+.qw-start-tagline a:hover { color: var(--qw-accent, inherit); text-decoration-color: currentColor; }
 .qw-start h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .05em; color: var(--qw-muted); margin: 32px 0 8px; text-align: left; }
 .qw-start-recent { list-style: none; margin: 0; padding: 0; text-align: left; background: #fff; border: 1px solid var(--qw-line); border-radius: 6px; }
 .qw-start-recent button { display: flex; flex-direction: column; width: 100%; text-align: left; border: 0; background: none; padding: 8px 12px; cursor: pointer; border-bottom: 1px solid var(--qw-line-soft); }
@@ -590,11 +593,7 @@ textarea.qw-input { resize: vertical; }
 .qw-start { max-width: 760px; padding-bottom: 6vh; }
 .qw-start > .qw-start-recent { max-width: 560px; }
 
-/* Template tab, Cover page: whose settings (this document's cover block, or the template's). */
-.qw-te-scope { display: flex; margin: 0 0 8px; border: 1px solid var(--qw-line); border-radius: 6px; overflow: hidden; }
-.qw-te-scope button { flex: 1; border: 0; background: none; padding: 4px 8px; font: 12px var(--qw-sans); cursor: pointer; color: inherit; }
-.qw-te-scope button + button { border-left: 1px solid var(--qw-line); }
-.qw-te-scope button.is-active { background: var(--qw-accent-soft); font-weight: 600; }
+/* Styles tab, Cover page: whose settings (this document's cover block, or the template's). */
 
 /* Proof pane (proof/ProofPane.tsx): the exported output in a column beside the page. */
 .qw-proof { position: relative; flex: none; display: flex; flex-direction: column; min-width: 280px; min-height: 0; background: var(--qw-chrome); border-left: 1px solid var(--qw-line); }
@@ -658,9 +657,11 @@ textarea.qw-input { resize: vertical; }
 .qw-fm-field { cursor: pointer; border-radius: 3px; }
 .qw-fm-field:hover { background: rgba(31, 90, 138, 0.07); box-shadow: 0 0 0 2px rgba(31, 90, 138, 0.07); }
 .qw-field-input {
-  font: inherit; color: inherit; letter-spacing: inherit; background: rgba(255, 255, 255, 0.14); border: 0; border-radius: 3px;
-  outline: 2px solid var(--qw-accent-line, #6ea0d6); padding: 0 2px; margin: 0; max-width: 100%; box-sizing: content-box;
+  display: inline; font: inherit; color: inherit; letter-spacing: inherit; background: rgba(255, 255, 255, 0.14); border-radius: 3px;
+  outline: 2px solid var(--qw-accent-line, #6ea0d6); outline-offset: 1px; padding: 0; margin: 0; white-space: pre-wrap; cursor: text;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
 }
+.qw-field-input:empty { display: inline-block; min-width: 2ch; min-height: 1em; vertical-align: text-bottom; }
 .qw-shortcode:not(.qw-field).is-selected { outline: 2px solid var(--qw-accent-line); }
 /* a paragraph holding only {{< pagebreak >}}: a centred, muted dashed "Page break" rule (the text is hidden, not removed) */
 .ProseMirror p:has(> .qw-shortcode.qw-pagebreak:only-child) { text-align: center; text-indent: 0; }
@@ -850,7 +851,13 @@ body.is-pane-resizing { cursor: col-resize; user-select: none; }
 .qw-side-left .qw-side-body:has(> .qw-te) { overflow-x: hidden; }
 .qw-te .qw-input { box-sizing: border-box; }
 .qw-te-head { padding-bottom: 8px; border-bottom: 1px solid var(--qw-line-soft); }
-.qw-te-head > select { width: 100%; }
+.qw-te-tools { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 2px; }
+.qw-te-tools .qw-btn { display: inline-flex; align-items: center; gap: 4px; }
+.qw-te-yaml { padding-top: 5px; }
+.qw-at-options { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+.qw-at-option { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+.qw-at-option input { margin-top: 3px; }
+.qw-at-option .qw-muted { display: block; }
 .qw-te-section { border-bottom: 1px solid var(--qw-line-soft); padding: 4px 0; }
 .qw-te-section > summary { cursor: pointer; font-weight: 600; padding: 4px 0; color: #3b4048; }
 .qw-te-body { padding: 4px 0 8px; }
@@ -872,7 +879,6 @@ body.is-pane-resizing { cursor: col-resize; user-select: none; }
 .qw-te-font > .qw-input { padding-right: 24px; }
 .qw-te-font-toggle { position: absolute; right: 1px; top: 1px; height: 26px; width: 22px; border: 0; background: none; color: var(--qw-muted); cursor: pointer; font-size: 12px; }
 .qw-te-font-toggle:hover { color: var(--qw-ink); }
-.qw-te-notice { margin-top: 6px; padding: 6px 8px; border-radius: 4px; background: #fff7e0; border: 1px solid #f0dca0; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .qw-te-warn { color: #8a5a00; margin-top: 3px; }
 .qw-te-swatch { width: 30px; height: 26px; padding: 0 2px; border: 1px solid var(--qw-line); border-radius: 4px; background: #fff; cursor: pointer; }
 .qw-te-more { margin: 6px 0 0; }
@@ -884,12 +890,6 @@ body.is-pane-resizing { cursor: col-resize; user-select: none; }
 .qw-te-levels th:nth-child(3) { width: 38%; }
 .qw-te-levels .qw-input { padding: 3px 5px; width: 100%; }
 .qw-te-insert { flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-.qw-te-bar { position: sticky; bottom: -12px; background: var(--qw-pane); padding: 8px 0 12px; border-top: 1px solid var(--qw-line); display: flex; flex-direction: column; gap: 4px; }
-.qw-te-empty .qw-btn { margin-top: 6px; }
-.qw-te-actions { display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
-.qw-te-new { flex-basis: 100%; margin: 6px 0 2px; padding: 10px; border: 1px solid var(--qw-line); border-radius: var(--qw-r); background: #fff; }
-.qw-te-new label { display: block; margin-bottom: 8px; font-size: var(--qw-fs-sm); }
-.qw-te-new label.qw-te-check { display: flex; }
 
 /* Document statistics (stats/StatsDialog.tsx): the report in a frame, sharing actions above it */
 .qw-modal.qw-stats-modal { width: 900px; max-height: 88vh; height: 88vh; }

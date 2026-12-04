@@ -15,6 +15,7 @@ import type { ReviewService } from './review.js';
 import { scanBibtex, type BibService } from './bib.js';
 import type { ExportService } from './export.js';
 import { importZoteroItems, saveAddedToZotero, type ZoteroService } from './zotero.js';
+import { withStyleFormats } from './template.js';
 import { HttpError, lazy } from './util.js';
 import { memoryKey, type MemoryService } from './memory.js';
 import { appUrl, ensureApp, openBrowser, openInApp, probe } from './launch.js';
@@ -389,11 +390,12 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
         'qwrite starts the document’s history empty and records `text` as a version by you (the AI author), so the draft is credited to you and the human reviews it as a tracked change. ' +
         'A file written directly to disk is credited to the human when qwrite first opens it. Fails if the file exists (then use open_document and propose_edit). ' +
         'With `template` (a template name, as in File > New from template: report, brief, preprint, working-paper, cv, cv-modern, letter, letter-modern, or one from the user\'s My templates or project), ' +
-        'the template is installed in the folder and its pictures copied into assets/; without `text` the document is the template\'s starter, otherwise `text` should use the template\'s formats (`<name>-docx`, `<name>-typst`, `<name>-html` under `format:`).',
+        'the template becomes the document\'s own styles and its pictures are copied into assets/; without `text` the document is the template\'s starter, otherwise `text` is yours and its `format:` is set to those styles (`qwrite-docx`, `qwrite-typst`, `qwrite-html`). ' +
+        'A document gets a folder of its own: asking for `Documents/report.qmd` makes `Documents/report/report.qmd` (inside a Quarto project or another document\'s folder only the file is added). The result gives the real path.',
       inputSchema: {
         path: z.string().min(1).describe('Absolute path of the new .qmd (or .md) file; its folder must exist.'),
         text: z.string().optional().describe('The whole document, front matter included. Optional with `template` (then the starter document).'),
-        template: z.string().optional().describe('Start from this template: installs it in the folder and copies its pictures.'),
+        template: z.string().optional().describe('Start from this template: its styles and pictures come with the document.'),
         rationale: z.string().min(1).describe('What this draft is and what it is based on: becomes the version message.'),
         author,
       },
@@ -403,7 +405,7 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
         if (!ctx.createDocument) throw new Error('creating documents is not available in this qwrite');
         if (!body && !template) throw new Error('give `text`, or a `template` to start from');
         const made = await ctx.createDocument(file, template || undefined);
-        const content = body || made.starter || '';
+        const content = body ? (template ? withStyleFormats(body.replace(/\r\n/g, '\n')) : body) : made.starter || '';
         const res = await doc.writeAs(content.replace(/\r\n/g, '\n'), { actor: actor(who), message: rationale, source: 'mcp' });
         return text(
           `Created ${made.path}${template ? ` from template "${template}"` : ''} and recorded its text as ${actor(who).name}; it is open in qwrite as a tracked change for the human to review (they can accept it all at once). ` +

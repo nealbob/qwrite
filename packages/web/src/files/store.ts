@@ -52,6 +52,16 @@ export async function openPath(c: DocController, path: string): Promise<void> {
   await api.fsOpen(path);
 }
 
+/**
+ * File > Move to its own folder: the open document, its pictures, references, styles and history. The server
+ * then opens it there.
+ */
+export async function moveToOwnFolder(c: DocController): Promise<void> {
+  await c.flush();
+  const r = await api.fsOwnFolder();
+  c.toast([`The document is now in its own folder: ${r.path}.`, ...r.warnings].join(' '));
+}
+
 export async function closeDocument(c: DocController): Promise<void> {
   await c.flush().catch(() => {});
   await api.fsClose();

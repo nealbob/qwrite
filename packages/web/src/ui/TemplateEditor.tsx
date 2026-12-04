@@ -1,27 +1,26 @@
 /**
- * The Template tab of the left pane. The drop-down at the top picks the document's template (the project's
- * own, or a bundled one, copied in first); below it a form over that template's `qwrite-template.yml`. The
- * form edits the spec as written ("raw", see templateRaw.ts); every change is checked with core's
- * `normalizeTemplateSpec` and shown on the page at once (setTemplateDraft). At the bottom: "Modify current
- * template" writes the changed keys back (comments kept) and regenerates the template's Word, Typst and
- * HTML files; "Create new template…" saves them as a new template, which the document then uses;
- * "Discard changes".
+ * The Styles tab of the left pane: the open document's own styles (`_extensions/qwrite/qwrite-template.yml`; an
+ * older document's project template). The form edits the spec as written ("raw", see templateRaw.ts). A change
+ * is checked with core's `normalizeTemplateSpec`, shown on the page at once (setTemplateDraft) and saved a
+ * moment later, which also regenerates the Word, Typst and HTML files. Undo and "Reset to template" at the top.
  *
- * The state lives in a module store, so switching tabs keeps unsaved changes.
+ * A setting in the document's YAML (`mainfont:`, `margin:`) wins over the styles: its row says so, and can move
+ * it here. Settings on the cover block (`::: {.cover color="…"}`) are moved here by the first change.
  */
-import { ChevronDown } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { COVER_ATTRS, defaultCover, defaultTemplateSpec, normalizeTemplateSpec, TEMPLATE_PLACEHOLDERS } from '@qwrite/core';
-import type { FontsResponse, TemplateCover, TemplateSpec, TemplateSpecFile } from '@qwrite/core/types';
+import { ChevronDown, RotateCcw, Undo2 } from 'lucide-react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { COVER_ATTRS, coverSpecKey, coverWithAttrs, deepMerge, defaultCover, defaultTemplateSpec, normalizeTemplateSpec, settingsFromMeta, splitExtensionFormat, TEMPLATE_PLACEHOLDERS, unifyTitleSizes } from '@qwrite/core';
+import type { FontsResponse, TemplateSpec, TemplateSpecFile } from '@qwrite/core/types';
+import { isLocalPicture } from '../editor/pictures';
 import { coverPicture, coverUi, findCover, setCoverAttr, setCoverPicture } from '../editor/cover';
-import { coverAttrStyle } from '../editor/nodeviews/CoverView';
-import { openFileDialog } from '../files/store';
+import { openApplyTemplate } from '../files/ApplyTemplate';
+import { moveToOwnFolder, openFileDialog } from '../files/store';
 import { api } from '../api';
 import type { DocController } from '../editor/controller';
 import { Store, useStore } from '../state/store';
-import { useController } from './context';
+import { useAppState, useController } from './context';
 import { dragPaneWidth, endPaneResize, panes, setPanes } from './panes';
-import { applyTemplateToDocument, refreshTemplates, setTemplateDraft, useTemplateStatus } from './templateStatus';
+import { refreshTemplates, setTemplateDraft, useTemplateStatus } from './templateStatus';
 import { Modal } from './Dialogs';
 import {
   errorsAt,
@@ -44,64 +43,169 @@ import {
 } from './templateRaw';
 
 interface EditorState {
-  /** The template being edited (a project template's folder name). */
+  /** The styles being edited: the folder they are in (every document's own are called `qwrite`) and its name. */
+  dir: string | null;
   name: string | null;
   file: TemplateSpecFile | null;
-  /** Unsaved changes: the whole raw spec as edited (null: none). */
+  /** Changes not saved yet: the whole raw spec as edited (null: none). */
   draft: Raw | null;
+  /** Earlier versions of the spec, for Undo. */
+  undo: Raw[];
   loading: boolean;
-  busy: boolean;
   msg: { text: string; error?: boolean } | null;
 }
 
-const editor = new Store<EditorState>({ name: null, file: null, draft: null, loading: false, busy: false, msg: null });
+const EMPTY: EditorState = { dir: null, name: null, file: null, draft: null, undo: [], loading: false, msg: null };
+const editor = new Store<EditorState>(EMPTY);
+/** Folders whose shared styles the user chose to change for every document that uses them. */
+const sharedOk = new Set<string>();
 
-/** The Template tab's unsaved changes (the whole raw spec) for the template `name`, or null: Save as template includes them. */
-export function unsavedTemplateDraft(name: string | null): Raw | null {
-  const s = editor.get();
-  return s.draft && s.name && (!name || s.name === name) ? s.draft : null;
-}
+const SAVE_AFTER = 600;
+let timer: ReturnType<typeof setTimeout> | undefined;
+let lastEdit = 0;
+let saving: Promise<void> = Promise.resolve();
 
-async function load(name: string) {
-  editor.set({ name, loading: true, msg: null });
+const rawOf = (f: TemplateSpecFile | null): Raw | null => (f?.raw ? unifyTitleSizes(f.raw) : null);
+
+async function load(dir: string, name: string) {
+  editor.set({ ...EMPTY, dir, name, loading: true });
   try {
     const file = await api.templateSpec(name);
-    if (editor.get().name === name) editor.set({ file, draft: null, loading: false });
+    if (editor.get().dir === dir) editor.set({ file, loading: false });
   } catch (e) {
-    if (editor.get().name === name) editor.set({ file: null, draft: null, loading: false, msg: { text: (e as Error).message, error: true } });
+    if (editor.get().dir === dir) editor.set({ loading: false, msg: { text: (e as Error).message, error: true } });
   }
 }
 
 /** Read the file again in the background (edited in another program?); kept only while nothing is unsaved. */
 async function refresh() {
-  const { name, draft, busy, loading } = editor.get();
-  if (!name || draft || busy || loading) return;
+  const { dir, name, draft, loading } = editor.get();
+  if (!dir || !name || draft || loading) return;
   try {
     const file = await api.templateSpec(name);
     const now = editor.get();
-    if (now.name === name && !now.draft && !now.busy && file.text !== now.file?.text) editor.set({ file });
+    if (now.dir === dir && file.dir === dir && !now.draft && file.text !== now.file?.text) editor.set({ file });
   } catch {
     /* keep what is shown */
   }
 }
 
-/** Pick template `name` for editing (dropping unsaved changes to another one). */
-export function editTemplate(name: string): void {
+/** A template was applied: show its styles. Undo gives the old ones back. */
+export async function stylesReplaced(): Promise<void> {
   const s = editor.get();
-  if (s.name === name && s.file) return;
-  setTemplateDraft(null);
-  void load(name);
+  const old = rawOf(s.file);
+  await refreshTemplates();
+  await refresh();
+  if (old && editor.get().file !== s.file) editor.set({ undo: [...s.undo.slice(-49), old], msg: null });
 }
 
-/** Show the Template tab (widening the left pane if it is narrow), editing `name` when given. */
-export function openTemplateEditor(c: DocController, name?: string): void {
-  if (name) editTemplate(name);
+/** Save the changes now (they are saved a moment after the last one). Nothing is written while there are errors. */
+export function flushStyles(): Promise<void> {
+  clearTimeout(timer);
+  saving = saving.then(async () => {
+    const { dir, name, draft } = editor.get();
+    if (!dir || !name || !draft) return;
+    if (normalizeTemplateSpec({ ...draft, name }, name).errors.length) return;
+    try {
+      const r = await api.templateSave(name, draft, dir);
+      // The page shows the draft until it has the saved spec.
+      await refreshTemplates();
+      const now = editor.get();
+      if (now.dir !== dir) return;
+      editor.set({ file: r.file, draft: now.draft === draft ? null : now.draft, msg: r.generated.warnings.length ? { text: r.generated.warnings.join('; ') } : null });
+    } catch (e) {
+      if (editor.get().dir === dir) editor.set({ msg: { text: `Not saved: ${(e as Error).message}`, error: true } });
+    }
+  });
+  return saving;
+}
+
+function change(next: Raw, undo: 'keep' | 'push' = 'push') {
+  const s = editor.get();
+  const cur = s.draft ?? rawOf(s.file);
+  // Typing "12.5" is one step back, not four.
+  const push = undo === 'push' && cur && (Date.now() - lastEdit > 1000 || !s.undo.length);
+  lastEdit = undo === 'push' ? Date.now() : 0;
+  editor.set({ draft: next, msg: null, undo: push ? [...s.undo.slice(-49), cur] : s.undo });
+  clearTimeout(timer);
+  timer = setTimeout(() => void flushStyles(), SAVE_AFTER);
+}
+
+function undoStyles() {
+  const { undo } = editor.get();
+  if (!undo.length) return;
+  editor.set({ undo: undo.slice(0, -1) });
+  change(undo[undo.length - 1], 'keep');
+}
+
+async function resetToTemplate() {
+  await flushStyles();
+  const s = editor.get();
+  const cur = s.draft ?? rawOf(s.file);
+  if (!s.name || !cur) return;
+  try {
+    const file = await api.templateReset(s.name);
+    await refreshTemplates();
+    lastEdit = 0;
+    editor.set({ file, draft: null, undo: [...s.undo.slice(-49), cur], msg: null });
+  } catch (e) {
+    editor.set({ msg: { text: (e as Error).message, error: true } });
+  }
+}
+
+/** Show the Styles tab (widening the left pane if it is narrow). */
+export function openTemplateEditor(c: DocController): void {
   c.store.set({ leftTab: 'template' });
   setPanes({ left: true });
   if (panes.get().leftWidth < 360) {
     dragPaneWidth('left', 360);
     endPaneResize();
   }
+}
+
+// --- settings in the document's YAML, which win over the styles -----------------------------------------
+
+const YAML_KEYS: Record<string, string> = {
+  papersize: 'page.paper',
+  margin: 'page.margins',
+  mainfont: 'fonts.body',
+  monofont: 'fonts.mono',
+  fontsize: 'sizes.body',
+  linestretch: 'spacing.line',
+  'number-sections': 'headings.numbered',
+};
+
+interface FromYaml {
+  /** Spec path ("fonts.body") → the value the YAML gives it. */
+  values: Record<string, unknown>;
+  move: (path: string) => void;
+}
+const YamlContext = createContext<FromYaml>({ values: {}, move: () => {} });
+
+/** A front matter's `format:` without option `key` in the formats of `template`. */
+export function formatWithoutOption(format: unknown, template: string, key: string): unknown {
+  if (!format || typeof format !== 'object' || Array.isArray(format)) return format;
+  return Object.fromEntries(
+    Object.entries(format as Raw).map(([k, v]) => {
+      if (splitExtensionFormat(k)?.template !== template || !v || typeof v !== 'object' || !(key in v)) return [k, v];
+      const { [key]: _drop, ...rest } = v as Raw;
+      return [k, Object.keys(rest).length ? rest : 'default'];
+    }),
+  );
+}
+
+/** The cover block's own settings put into the spec. Ones with a bad value are left out. */
+export function withCoverAttrs(raw: Raw, attrs: Array<[string, string]>): Raw {
+  let out = raw;
+  const base = defaultCover(DEFAULTS);
+  for (const [k, v] of attrs) {
+    if (!v || coverWithAttrs(base, { [k]: v }).errors.length) continue;
+    const key = coverSpecKey(k);
+    const val = /-size$/.test(k) ? Number(v.replace(/pt$/, '')) : v;
+    if (getAt(out, ['cover']) === true) out = { ...out, cover: {} };
+    out = setAt(out, key === 'title' || key === 'subtitle' ? ['sizes', key] : ['cover', key], val);
+  }
+  return out;
 }
 
 // --- fonts (asked once per session) ------------------------------------------------------------
@@ -162,7 +266,20 @@ function ValueInput({ value, placeholder, onChange, width, title }: { value: unk
   );
 }
 
-function Row({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
+const yamlText = (v: unknown): string => (v && typeof v === 'object' ? Object.entries(v).map(([k, x]) => `${k} ${String(x)}`).join(', ') : v === true ? 'yes' : v === false ? 'no' : String(v));
+
+/** `path`: the spec key the row edits, when the document's YAML can set it too. */
+function Row({ label, children, hint, path }: { label: string; children: React.ReactNode; hint?: string; path?: string }) {
+  const yaml = useContext(YamlContext);
+  if (path && path in yaml.values)
+    children = (
+      <div className="qw-te-yaml qw-small">
+        <strong>{yamlText(yaml.values[path])}</strong> <span className="qw-muted">from the document&apos;s YAML</span>{' '}
+        <button className="qw-link-btn" onClick={() => yaml.move(path)}>
+          Move to styles
+        </button>
+      </div>
+    );
   return (
     <div className="qw-te-row">
       <span className="qw-te-label" title={hint}>
@@ -351,8 +468,8 @@ function CoverAttrField({ value, placeholder, width, onCommit }: { value: string
   );
 }
 
-/** The open document's cover: its own settings (attributes on its cover block) and its picture. */
-function CoverDocFields({ base, headingColor }: { base: TemplateCover; headingColor: string }) {
+/** The open document's cover picture, and any settings it overrides (attributes on its cover block). */
+function CoverDocPart() {
   const c = useController();
   const [, bump] = useState(0);
   useEffect(() => {
@@ -369,34 +486,22 @@ function CoverDocFields({ base, headingColor }: { base: TemplateCover; headingCo
   if (!ed || !cover)
     return (
       <p className="qw-small qw-muted">
-        This document has no cover. A <code>::: {'{.cover}'}</code> block at its top becomes one (the templates&apos; starter documents have one).
+        This document has no cover page, so these settings have no effect. File &gt; Apply template can add one.
       </p>
     );
-  const get = (k: string) => cover.pattr[2].find(([x]) => x === k)?.[1] ?? '';
-  const put = (k: string) => (v: string | null) => setCoverAttr(ed, k, v);
   const pic = coverPicture(ed);
-  const { errors } = coverAttrStyle(cover.pattr[2]);
-  const own = cover.pattr[2].some(([k]) => (COVER_ATTRS as readonly string[]).includes(k));
-  const sel = (k: string, options: Array<[string, string]>, dflt: string) => (
-    <select className="qw-input" value={get(k)} onChange={(e) => put(k)(e.target.value || null)}>
-      <option value="">Template&apos;s ({dflt})</option>
-      {options.map(([v, l]) => (
-        <option key={v} value={v}>
-          {l}
-        </option>
-      ))}
-    </select>
-  );
+  const pick = (p: string) =>
+    (isLocalPicture(p) ? api.pictureAdd({ path: p }) : Promise.resolve({ src: p })).then(
+      (r) => setCoverPicture(ed, r.src),
+      (e) => c.toast((e as Error).message),
+    );
   return (
     <>
-      <p className="qw-small qw-muted" style={{ margin: '0 0 6px' }}>
-        Changes apply to this document at once. Blank fields use the template&apos;s settings.
-      </p>
       <Row label="Picture file" hint="A picture beside the document, such as assets/cover.png">
         {pic ? (
           <div className="qw-row" style={{ marginTop: 0, gap: 6 }}>
-            <CoverAttrField value={pic.src} placeholder="assets/cover.png" onCommit={(v) => v && setCoverPicture(ed, v)} />
-            <button className="qw-btn qw-btn-sm" onClick={() => openFileDialog('image', { onFile: (p) => setCoverPicture(ed, p) })}>
+            <CoverAttrField value={pic.src} placeholder="assets/cover.png" onCommit={(v) => v && void pick(v)} />
+            <button className="qw-btn qw-btn-sm" onClick={() => openFileDialog('image', { onFile: (p) => void pick(p) })}>
               Choose…
             </button>
           </div>
@@ -404,44 +509,12 @@ function CoverDocFields({ base, headingColor }: { base: TemplateCover; headingCo
           <span className="qw-small qw-muted">No picture on the cover (insert one inside the cover block).</span>
         )}
       </Row>
-      <Row label="Picture">{sel('image', [['full-bleed', 'Whole page, behind the text'], ['full-width', 'Across the text width']], base.image === 'full-bleed' ? 'whole page' : 'text width')}</Row>
-      <Row label="Background">
-        <ColorInput value={get('background')} dflt={base.background ?? '#FFFFFF'} onChange={(v) => put('background')(v ?? null)} />
-      </Row>
-      <Row label="Text colour">
-        <ColorInput value={get('color')} dflt={base.color ?? headingColor} onChange={(v) => put('color')(v ?? null)} />
-      </Row>
-      <Row label="Alignment">{sel('align', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']], base.align)}</Row>
-      <Row label="Text starts at" hint="From the top of the page, with a unit: 8cm, 3in">
-        <CoverAttrField value={get('top')} placeholder={ptToCm(base.topPt)} width={90} onCommit={put('top')} />
-      </Row>
-      <Row label="Title size">
-        <CoverAttrField value={get('title-size')} placeholder={`${base.sizes.title}`} width={70} onCommit={put('title-size')} />
-        <span className="qw-small qw-muted"> pt</span>
-      </Row>
-      <Row label="Subtitle size">
-        <CoverAttrField value={get('subtitle-size')} placeholder={`${base.sizes.subtitle}`} width={70} onCommit={put('subtitle-size')} />
-        <span className="qw-small qw-muted"> pt</span>
-      </Row>
-      <Row label="Note size">
-        <CoverAttrField value={get('note-size')} placeholder={`${base.sizes.note}`} width={70} onCommit={put('note-size')} />
-        <span className="qw-small qw-muted"> pt</span>
-      </Row>
-      <Errors list={errors} />
-      <button className="qw-btn qw-btn-sm" disabled={!own} onClick={() => COVER_ATTRS.forEach((k) => setCoverAttr(ed, k, null))}>
-        Use the template&apos;s settings
-      </button>
     </>
   );
 }
 
-/**
- * The Cover page section: the one place for cover settings. "This document" edits the open document's cover
- * block (attributes that override the template); "The template" edits the template's `cover:` (all its
- * documents, saved with Modify current template). The cover's button, picture and right-click open it here.
- */
+/** The Cover page section: the one place for cover settings. The cover's button, picture and right-click open it here. */
 function CoverSection({ raw, spec, errors, set }: { raw: Raw; spec: TemplateSpec; errors: string[]; set: (r: Raw) => void }) {
-  const scope = useStore(coverUi, (s) => s.scope);
   const reveal = useStore(coverUi, (s) => s.reveal);
   const ref = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
@@ -449,6 +522,7 @@ function CoverSection({ raw, spec, errors, set }: { raw: Raw; spec: TemplateSpec
     ref.current.open = true;
     ref.current.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }, [reveal]);
+  const cover = spec.cover ?? defaultCover(spec);
   const at = (...p: string[]) => getAt(raw, p);
   const put = (p: string[]) => (v: unknown) => set(setAt(raw, p, v));
   const err = (...p: string[]) => <Errors list={errorsAt(errors, p)} />;
@@ -456,64 +530,27 @@ function CoverSection({ raw, spec, errors, set }: { raw: Raw; spec: TemplateSpec
     <details className="qw-te-section" ref={ref}>
       <summary>Cover page</summary>
       <div className="qw-te-body">
-        <div className="qw-te-scope" role="radiogroup" aria-label="Cover settings for">
-          <button role="radio" aria-checked={scope === 'document'} className={scope === 'document' ? 'is-active' : ''} onClick={() => coverUi.set({ scope: 'document' })}>
-            This document
-          </button>
-          <button role="radio" aria-checked={scope === 'template'} className={scope === 'template' ? 'is-active' : ''} onClick={() => coverUi.set({ scope: 'template' })}>
-            The template (all documents)
-          </button>
-        </div>
-        {scope === 'document' ? (
-          <CoverDocFields base={spec.cover ?? defaultCover(spec)} headingColor={spec.colors.heading} />
-        ) : (
-          <>
-            <p className="qw-small qw-muted" style={{ margin: '0 0 6px' }}>
-              How a <code>::: {'{.cover}'}</code> block at the top of a document is drawn, for every document on this template (saved with Modify current template).
-            </p>
-            <label className="qw-te-check qw-small">
-              <input
-                type="checkbox"
-                checked={!!spec.cover}
-                // Not an empty mapping: saving drops empty sections.
-                onChange={(e) => set(setAt(raw, ['cover'], e.target.checked ? (getAt(raw, ['cover']) ?? { image: 'full-width' }) : undefined))}
-              />{' '}
-              This template has its own cover settings
-            </label>
-            {spec.cover && (
-              <>
-                <Row label="Picture">
-                  <Select value={at('cover', 'image')} options={['full-bleed', 'full-width'] as const} dflt="full-width" onChange={put(['cover', 'image'])} />
-                </Row>
-                <Row label="Background" hint="The cover page only; blank for none">
-                  <ColorInput value={at('cover', 'background')} dflt="#FFFFFF" onChange={put(['cover', 'background'])} />
-                </Row>
-                <Row label="Text colour" hint="Blank: the heading colour for the title, the text colour for the rest">
-                  <ColorInput value={at('cover', 'color')} dflt={spec.colors.heading} onChange={put(['cover', 'color'])} />
-                </Row>
-                <Row label="Alignment">
-                  <Select value={at('cover', 'align')} options={['left', 'center', 'right'] as const} dflt="left" onChange={put(['cover', 'align'])} />
-                </Row>
-                <Row label="Text starts at" hint="From the top of the page, with a unit: 9cm, 3in">
-                  <ValueInput value={at('cover', 'top')} placeholder={ptToCm(spec.cover.topPt)} onChange={put(['cover', 'top'])} width={90} />
-                </Row>
-                <Row label="Title size">
-                  <ValueInput value={at('cover', 'title')} placeholder={`${spec.cover.sizes.title}`} onChange={put(['cover', 'title'])} width={70} />
-                  <span className="qw-small qw-muted"> pt</span>
-                </Row>
-                <Row label="Subtitle size">
-                  <ValueInput value={at('cover', 'subtitle')} placeholder={`${spec.cover.sizes.subtitle}`} onChange={put(['cover', 'subtitle'])} width={70} />
-                  <span className="qw-small qw-muted"> pt</span>
-                </Row>
-                <Row label="Note size">
-                  <ValueInput value={at('cover', 'note')} placeholder={`${spec.cover.sizes.note}`} onChange={put(['cover', 'note'])} width={70} />
-                  <span className="qw-small qw-muted"> pt</span>
-                </Row>
-              </>
-            )}
-            {err('cover')}
-          </>
-        )}
+        <CoverDocPart />
+            <Row label="Picture">
+              <Select value={at('cover', 'image')} options={['full-bleed', 'full-width'] as const} dflt="full-width" onChange={put(['cover', 'image'])} />
+            </Row>
+            <Row label="Background" hint="The cover page only; blank for none">
+              <ColorInput value={at('cover', 'background')} dflt="#FFFFFF" onChange={put(['cover', 'background'])} />
+            </Row>
+            <Row label="Text colour" hint="Blank: the heading colour for the title, the text colour for the rest">
+              <ColorInput value={at('cover', 'color')} dflt={spec.colors.heading} onChange={put(['cover', 'color'])} />
+            </Row>
+            <Row label="Alignment">
+              <Select value={at('cover', 'align')} options={['left', 'center', 'right'] as const} dflt="left" onChange={put(['cover', 'align'])} />
+            </Row>
+            <Row label="Text starts at" hint="From the top of the page, with a unit: 9cm, 3in">
+              <ValueInput value={at('cover', 'top')} placeholder={ptToCm(cover.topPt)} onChange={put(['cover', 'top'])} width={90} />
+            </Row>
+            <Row label="Note size">
+              <ValueInput value={at('cover', 'note')} placeholder={`${cover.sizes.note}`} onChange={put(['cover', 'note'])} width={70} />
+              <span className="qw-small qw-muted"> pt</span>
+            </Row>
+        {err('cover')}
       </div>
     </details>
   );
@@ -569,8 +606,6 @@ function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: Templ
   const perSide = marginsPerSide(raw);
   const levels = spec.headings.levels;
   const sizeKeys: Array<[string, keyof TemplateSpec['sizes'], string]> = [
-    ['title', 'title', 'Title'],
-    ['subtitle', 'subtitle', 'Subtitle'],
     ['abstract', 'abstract', 'Abstract'],
     ['caption', 'caption', 'Captions'],
     ['table', 'table', 'Tables'],
@@ -582,29 +617,15 @@ function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: Templ
 
   return (
     <div className="qw-te-form">
-      <Section title="About" open>
-        <Row label="Title">
-          <input className="qw-input" value={fieldText(at('title'))} placeholder={spec.name} onChange={(e) => put(['title'])(e.target.value || undefined)} />
-        </Row>
-        <Row label="Description">
-          <textarea className="qw-input" rows={2} value={fieldText(at('description'))} onChange={(e) => put(['description'])(e.target.value || undefined)} />
-        </Row>
-        <Row label="Formats">
-          <span className="qw-small qw-muted">
-            {spec.name}-docx, {spec.name}-typst, {spec.name}-html
-          </span>
-        </Row>
-      </Section>
-
       <Section title="Page" open>
-        <Row label="Paper">
+        <Row label="Paper" path="page.paper">
           <Select value={at('page', 'paper')} options={PAPERS} dflt={DEFAULTS.page.paper} onChange={put(['page', 'paper'])} />
         </Row>
         {err('page', 'paper')}
         <Row label="Orientation">
           <Select value={at('page', 'orientation')} options={['portrait', 'landscape'] as const} dflt="portrait" onChange={put(['page', 'orientation'])} />
         </Row>
-        <Row label="Margins" hint="A length with a unit: 2.54cm, 25mm, 1in, 72pt">
+        <Row label="Margins" path="page.margins" hint="A length with a unit: 2.54cm, 25mm, 1in, 72pt">
           {perSide ? (
             <div className="qw-te-sides">
               {SIDES.map((s) => (
@@ -625,22 +646,32 @@ function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: Templ
       </Section>
 
       <Section title="Fonts" open>
-        <Row label="Body">
+        <Row label="Body" path="fonts.body">
           <FontInput value={at('fonts', 'body')} placeholder={DEFAULTS.fonts.body} onChange={put(['fonts', 'body'])} fonts={fonts} />
         </Row>
         <Row label="Headings">
           <FontInput value={at('fonts', 'heading')} placeholder={spec.fonts.body} onChange={put(['fonts', 'heading'])} fonts={fonts} />
         </Row>
-        <Row label="Code">
+        <Row label="Code" path="fonts.mono">
           <FontInput value={at('fonts', 'mono')} placeholder={DEFAULTS.fonts.mono} onChange={put(['fonts', 'mono'])} fonts={fonts} />
         </Row>
         {err('fonts')}
         {fonts && fonts.source === 'none' && <p className="qw-small qw-muted">No font list: QWrite could not ask Quarto's Typst or the system. Type font names.</p>}
-        <Row label="Body size" hint="Points">
+        <Row label="Body size" path="sizes.body" hint="Points">
           <ValueInput value={at('sizes', 'body')} placeholder={`${spec.sizes.body}`} onChange={put(['sizes', 'body'])} width={70} />
           <span className="qw-small qw-muted"> pt</span>
         </Row>
         {err('sizes', 'body')}
+        <Row label="Title size" hint="Wherever the title appears: on a cover page or above the text">
+          <ValueInput value={at('sizes', 'title')} placeholder={`${spec.sizes.title}`} onChange={put(['sizes', 'title'])} width={70} />
+          <span className="qw-small qw-muted"> pt</span>
+        </Row>
+        {err('sizes', 'title')}
+        <Row label="Subtitle size">
+          <ValueInput value={at('sizes', 'subtitle')} placeholder={`${spec.sizes.subtitle}`} onChange={put(['sizes', 'subtitle'])} width={70} />
+          <span className="qw-small qw-muted"> pt</span>
+        </Row>
+        {err('sizes', 'subtitle')}
         <details className="qw-te-more">
           <summary className="qw-small">Other sizes</summary>
           {sizeKeys.map(([key, prop, label]) => (
@@ -654,7 +685,7 @@ function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: Templ
       </Section>
 
       <Section title="Paragraphs">
-        <Row label="Line spacing" hint="A multiple (1 single, 1.5, 2 double) or an exact length such as 14pt">
+        <Row label="Line spacing" path="spacing.line" hint="A multiple (1 single, 1.5, 2 double) or an exact length such as 14pt">
           <ValueInput value={at('spacing', 'line')} placeholder={line} onChange={put(['spacing', 'line'])} width={80} />
         </Row>
         {err('spacing', 'line')}
@@ -686,9 +717,11 @@ function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: Templ
       </Section>
 
       <Section title="Headings">
-        <label className="qw-te-check qw-small">
-          <input type="checkbox" checked={spec.headings.numbered} onChange={(e) => put(['headings', 'numbered'])(e.target.checked)} /> Numbered (1, 1.1, 1.1.1)
-        </label>
+        <Row label="Numbers" path="headings.numbered">
+          <label className="qw-te-check qw-small">
+            <input type="checkbox" checked={spec.headings.numbered} onChange={(e) => put(['headings', 'numbered'])(e.target.checked)} /> 1, 1.1, 1.1.1
+          </label>
+        </Row>
         <table className="qw-te-levels">
           <thead>
             <tr>
@@ -770,67 +803,65 @@ function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: Templ
 
 // --- the tab -------------------------------------------------------------------------------------
 
-const NAME_OK = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+/** Re-render when the document changes (its cover block's settings are read from the editor). */
+function useDocTick(c: DocController) {
+  const [, bump] = useState(0);
+  useEffect(() => {
+    const ed = c.editor;
+    if (!ed) return;
+    const f = () => bump((x) => x + 1);
+    ed.on('update', f);
+    return () => {
+      ed.off('update', f);
+    };
+  }, [c.editor]);
+}
 
-/** "Create new template": a name and title for a new template holding the form's changes. */
-function NewTemplateDialog({ from, fromTitle, onCreate, onClose }: { from: string; fromTitle: string; onCreate: (name: string, title: string) => Promise<void>; onClose: () => void }) {
-  const [name, setName] = useState(`${from}-mine`);
-  const [title, setTitle] = useState(`${fromTitle} (my version)`);
+/** Other documents use these styles too: change them all, or give this document its own first? */
+function SharedDialog({ others, onAll, onMove, onClose }: { others: string[]; onAll: () => void; onMove: () => Promise<void>; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const ok = NAME_OK.test(name.trim());
-  const create = async () => {
-    setBusy(true);
-    setErr('');
-    try {
-      await onCreate(name.trim(), title.trim() || name.trim());
-      onClose();
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
-      setBusy(false);
-    }
-  };
   return (
-    <Modal title="Create new template" onClose={onClose}>
-      <form
-        className="qw-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (ok && !busy) void create();
-        }}
-      >
-        <p className="qw-small qw-muted">
-          A new template with your changes, starting from “{fromTitle}”, which stays as it was. This document will use the new one.
-        </p>
-        <label>
-          Title
-          <input className="qw-input" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
-        </label>
-        <label>
-          Name <span className="qw-muted">(its folder in _extensions/, and formats {ok ? name.trim() : 'name'}-docx …)</span>
-          <input className="qw-input" value={name} onChange={(e) => setName(e.target.value)} />
-        </label>
-        {!ok && name && <div className="qw-error-text">Use letters, digits, - and _ only.</div>}
-        {err && <div className="qw-error-text">{err}</div>}
-        <div className="qw-row" style={{ justifyContent: 'flex-end' }}>
-          <button type="button" className="qw-btn" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="qw-btn qw-btn-primary" disabled={busy || !ok}>
-            {busy ? 'Creating…' : 'Create template'}
-          </button>
-        </div>
-      </form>
+    <Modal title="Other documents use these styles" onClose={onClose}>
+      <p>
+        {others.slice(0, 5).join(', ')}
+        {others.length > 5 ? ` and ${others.length - 5} more` : ''} {others.length === 1 ? 'uses' : 'use'} the same styles as this document.
+      </p>
+      <p className="qw-small qw-muted">Moving this document to its own folder takes its pictures, references and history with it, and gives it styles of its own.</p>
+      {err && <div className="qw-error-text">{err}</div>}
+      <div className="qw-row" style={{ justifyContent: 'flex-end' }}>
+        <button className="qw-btn" onClick={onClose} disabled={busy}>
+          Cancel
+        </button>
+        <button className="qw-btn" onClick={onAll} disabled={busy}>
+          Change them all
+        </button>
+        <button
+          className="qw-btn qw-btn-primary"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            onMove().then(onClose, (e) => (setErr((e as Error).message), setBusy(false)));
+          }}
+        >
+          {busy ? 'Moving…' : 'Move to its own folder'}
+        </button>
+      </div>
     </Modal>
   );
 }
 
-export function TemplateTab() {
+export function StylesTab() {
   const c = useController();
   const s = useStore(editor, (x) => x);
   const st = useTemplateStatus();
   const fonts = useFonts();
-  const [creating, setCreating] = useState(false);
+  const payload = useAppState((x) => x.payload);
+  const [shared, setShared] = useState<Raw | null>(null);
+  // Changed to redraw the form, whose fields keep what was typed in them.
+  const [redraw, setRedraw] = useState(0);
+  useDocTick(c);
+  useEffect(() => void c.flushHooks.add(flushStyles), [c]);
   // The form needs room: widen a narrow left pane when the tab opens (the user can drag it back).
   useEffect(() => {
     if (panes.get().leftWidth < 340) {
@@ -838,17 +869,15 @@ export function TemplateTab() {
       endPaneResize();
     }
   }, []);
-
   useEffect(() => {
     if (!st) void refreshTemplates();
   }, [st]);
-  // The template the document uses is the one the form edits; follow it when the document switches
-  // (unless there are unsaved changes to the one being edited).
-  const usedName = st?.used[0]?.name ?? null;
+  const used = st?.used[0] ?? null;
   useEffect(() => {
-    const x = editor.get();
-    if (usedName && x.name !== usedName && !x.draft) editTemplate(usedName);
-  }, [usedName]);
+    if (used && editor.get().dir !== used.dir) void load(used.dir, used.name);
+  }, [used?.dir, used?.name]);
+  // Styles replaced by something else than this form (an agent, another window).
+  useEffect(() => void refresh(), [used]);
   // The spec may have been edited in another program: read it again on focus when nothing is unsaved.
   useEffect(() => {
     const onFocus = () => void refresh();
@@ -856,139 +885,120 @@ export function TemplateTab() {
     return () => window.removeEventListener('focus', onFocus);
   }, []);
 
-  const raw = s.draft ?? s.file?.raw ?? null;
-  const parsed = useMemo(() => (raw ? normalizeTemplateSpec({ ...raw, name: s.name }, s.name ?? 'template') : null), [raw, s.name]);
+  // The cover block's own settings are shown as the styles', and move there with the first change.
+  const cover = findCover(c.editor);
+  const attrs = (cover?.pattr[2] ?? []).filter(([k]) => (COVER_ATTRS as readonly string[]).includes(k)) as Array<[string, string]>;
+  const saved = useMemo(() => rawOf(s.file), [s.file]);
+  const raw = s.draft ?? saved;
+  const shown = raw && attrs.length ? withCoverAttrs(raw, attrs) : raw;
+  const parsed = shown ? normalizeTemplateSpec({ ...shown, name: s.name }, s.name ?? 'template') : null;
   useEffect(() => {
-    setTemplateDraft(s.draft && parsed && s.name ? { name: s.name, spec: parsed.spec } : null);
-  }, [s.draft, parsed, s.name]);
+    setTemplateDraft(s.draft && s.name ? { name: s.name, spec: normalizeTemplateSpec({ ...s.draft, name: s.name }, s.name).spec } : null);
+  }, [s.draft, s.name]);
 
-  // The choices: the project's templates, then the bundled ones not copied into the project yet.
-  const project = (st?.available ?? []).filter((t) => t.source === 'project');
-  const library = (st?.available ?? []).filter((t) => t.source === 'library' && !project.some((p) => p.name === t.name));
-  const bundled = (st?.available ?? []).filter((t) => t.source === 'bundled' && !project.some((p) => p.name === t.name));
-  const usedTitle = st?.used[0]?.spec.title ?? usedName ?? '';
-
-  const choose = async (name: string) => {
-    if (!name || name === usedName) return;
-    if (s.draft && !window.confirm('Discard the unsaved changes to this template?')) return;
-    setTemplateDraft(null);
-    editor.set({ draft: null, busy: true, msg: { text: 'Switching the document…' } });
-    try {
-      const note = await applyTemplateToDocument(c, name);
-      editTemplate(name);
-      editor.set({ busy: false, msg: { text: note } });
-    } catch (e) {
-      editor.set({ busy: false, msg: { text: (e as Error).message, error: true } });
-    }
+  const apply = (next: Raw) => {
+    if (attrs.length && c.editor) for (const [k] of attrs) setCoverAttr(c.editor, k, null);
+    change(next);
+  };
+  const set = (next: Raw) => {
+    if (used?.sharedWith.length && !sharedOk.has(used.dir)) setShared(next);
+    else apply(next);
   };
 
-  const set = (r: Raw) => editor.set({ draft: r, msg: null });
-  const discard = () => {
-    editor.set({ draft: null, msg: null });
-    setTemplateDraft(null);
-  };
-  /** "Modify current template": write the changes into the template the document uses. */
-  const save = async () => {
-    if (!s.name || !s.draft) return;
-    editor.set({ busy: true, msg: null });
-    try {
-      const r = await api.templateSave(s.name, s.draft);
-      const w = r.generated.warnings.length ? ` Warnings: ${r.generated.warnings.join('; ')}` : '';
-      editor.set({ file: r.file, draft: null, busy: false, msg: { text: `Saved to “${usedTitle}”.${r.generated.written.length ? ` Regenerated ${r.generated.written.join(', ')}.` : ''}${w}` } });
-      await refreshTemplates();
-      setTemplateDraft(null);
-    } catch (e) {
-      editor.set({ busy: false, msg: { text: (e as Error).message, error: true } });
+  const meta = payload?.meta ?? {};
+  const yaml = useMemo<FromYaml>(() => {
+    const { patch } = settingsFromMeta(meta, used?.name ?? null);
+    const values: Record<string, unknown> = {};
+    for (const p of Object.values(YAML_KEYS)) {
+      const v = getAt(patch, p.split('.'));
+      if (v !== undefined) values[p] = v;
     }
-  };
-  /** "Create new template": a copy of the current one under a new name, with the changes, used by the document. */
-  const createNew = async (name: string, title: string) => {
-    if (!s.name || !s.draft) return;
-    const changes: Raw = { ...s.draft, title };
-    if ('name' in changes) changes.name = name;
-    await api.templateNew({ name, from: s.name, title });
-    await api.templateSave(name, changes);
-    setTemplateDraft(null);
-    editor.set({ draft: null, busy: true, msg: null });
-    try {
-      const note = await applyTemplateToDocument(c, name);
-      editTemplate(name);
-      editor.set({ busy: false, msg: { text: `Created “${title}” with your changes. ${note}` } });
-    } catch (e) {
-      editor.set({ busy: false, msg: { text: (e as Error).message, error: true } });
-    }
-  };
+    return {
+      values,
+      move: (p) => {
+        const key = Object.keys(YAML_KEYS).find((k) => YAML_KEYS[k] === p)!;
+        const now = editor.get().draft ?? rawOf(editor.get().file) ?? {};
+        change(deepMerge(now, setAt({}, p.split('.'), values[p])));
+        const format = formatWithoutOption(meta.format, used?.name ?? '', key);
+        const changed = JSON.stringify(format) !== JSON.stringify(meta.format);
+        void flushStyles()
+          .then(() => c.saveFrontMatter(changed ? { format } : {}, key in meta ? [key] : []))
+          .catch((e) => c.toast((e as Error).message));
+      },
+    };
+  }, [meta, used?.name, c]);
 
   if (!st) return <p className="qw-muted">Loading…</p>;
-  const errors = parsed?.errors.length ?? 0;
-  const canApply = !!s.draft && !s.busy && errors === 0;
-  return (
-    <div className="qw-te">
-      <div className="qw-te-head">
-        <select className="qw-input" value={usedName ?? ''} aria-label="Template this document uses" disabled={s.busy} onChange={(e) => void choose(e.target.value)}>
-          {!usedName && <option value="">Choose a template…</option>}
-          {usedName && !project.some((t) => t.name === usedName) && <option value={usedName}>{usedTitle}</option>}
-          {project.length > 0 && (
-            <optgroup label="In this project">
-              {project.map((t) => (
-                <option key={t.name} value={t.name}>
-                  {t.title}
-                </option>
-              ))}
-            </optgroup>
-          )}
-          {library.length > 0 && (
-            <optgroup label="My templates">
-              {library.map((t) => (
-                <option key={t.name} value={t.name}>
-                  {t.title}
-                </option>
-              ))}
-            </optgroup>
-          )}
-          {bundled.length > 0 && (
-            <optgroup label="Bundled with QWrite">
-              {bundled.map((t) => (
-                <option key={t.name} value={t.name}>
-                  {t.title}
-                </option>
-              ))}
-            </optgroup>
-          )}
-        </select>
-        {!usedName && (
-          <p className="qw-small qw-muted" style={{ margin: '6px 0 0' }}>
-            This document uses Quarto's default formats. Choose a template to give it page, font and heading settings you can change here (a bundled one is copied
-            next to the document first).
-          </p>
-        )}
+  if (!used)
+    return (
+      <div className="qw-te">
+        <p className="qw-small qw-muted">This document has no styles of its own yet: it uses Quarto&apos;s. Choose a template to start from.</p>
+        <button className="qw-btn" onClick={() => openApplyTemplate()}>
+          Apply template…
+        </button>
       </div>
-
-      {usedName && s.loading && <p className="qw-muted">Loading…</p>}
-      {usedName && !s.loading && s.file && !raw && <p className="qw-error-text">{s.file.errors[0] ?? 'The template file is not valid YAML.'} Fix qwrite-template.yml in a text editor, then come back.</p>}
-      {usedName && !s.loading && raw && parsed && <TemplateForm raw={raw} spec={parsed.spec} errors={parsed.errors} set={set} fonts={fonts} />}
-
-      {usedName && raw && parsed && (
-        <div className="qw-te-bar">
-          {errors > 0 && <div className="qw-error-text">{errors === 1 ? 'Fix the error above first.' : `Fix the ${errors} errors above first.`}</div>}
-          {parsed.warnings.length > 0 && !s.draft && <div className="qw-small qw-muted">{parsed.warnings.join('; ')}</div>}
-          <span className="qw-small qw-muted">{s.draft ? 'Unsaved changes' : 'No changes'}</span>
-          <div className="qw-te-actions">
-            <button className="qw-btn qw-btn-primary" disabled={!canApply} onClick={() => void save()} title={`Save the changes to “${usedTitle}” (_extensions/${s.name}/)`}>
-              {s.busy && s.draft ? 'Saving…' : 'Modify current template'}
+    );
+  const errors = parsed?.errors.length ?? 0;
+  const modified = !!s.draft || !!used.basedOn?.modified;
+  return (
+    <YamlContext.Provider value={yaml}>
+      <div className="qw-te">
+        <div className="qw-te-head">
+          <div>
+            {used.basedOn ? (
+              <>
+                Based on: <strong>{used.basedOn.title}</strong>
+                {modified && <span className="qw-muted"> (modified)</span>}
+              </>
+            ) : (
+              <strong>{used.spec.title}</strong>
+            )}
+          </div>
+          <div className="qw-te-tools">
+            <button className="qw-btn qw-btn-sm" disabled={!s.undo.length} onClick={undoStyles} title="Undo the last change to the styles">
+              <Undo2 size={13} aria-hidden /> Undo
             </button>
-            <button className="qw-btn" disabled={!canApply} onClick={() => setCreating(true)} title="Save the changes as a new template, leaving the current one as it was">
-              Create new template…
-            </button>
-            <button className="qw-btn" disabled={!s.draft || s.busy} onClick={discard}>
-              Discard changes
+            {used.basedOn && (
+              <button className="qw-btn qw-btn-sm" disabled={!modified} onClick={() => void resetToTemplate()} title={`Back to the styles “${used.basedOn.title}” gave this document (the text does not change)`}>
+                <RotateCcw size={13} aria-hidden /> Reset to template
+              </button>
+            )}
+            <button className="qw-btn qw-btn-sm" onClick={() => openApplyTemplate()}>
+              Apply template…
             </button>
           </div>
-          {s.msg && <div className={s.msg.error ? 'qw-error-text' : 'qw-small'} style={{ whiteSpace: 'pre-wrap' }}>{s.msg.text}</div>}
+          {errors > 0 && <div className="qw-error-text">Not saved: fix the {errors === 1 ? 'error' : `${errors} errors`} below first.</div>}
+          {s.msg && <div className={s.msg.error ? 'qw-error-text' : 'qw-small qw-muted'}>{s.msg.text}</div>}
         </div>
-      )}
-      {(!usedName || !raw) && s.msg && <div className={s.msg.error ? 'qw-error-text' : 'qw-small'}>{s.msg.text}</div>}
-      {creating && s.name && <NewTemplateDialog from={s.name} fromTitle={usedTitle} onCreate={createNew} onClose={() => setCreating(false)} />}
-    </div>
+        {s.loading && <p className="qw-muted">Loading…</p>}
+        {!s.loading && s.file && !raw && <p className="qw-error-text">{s.file.errors[0] ?? 'The styles file is not valid YAML.'} Fix qwrite-template.yml in a text editor, then come back.</p>}
+        {!s.loading && shown && parsed && <TemplateForm key={redraw} raw={shown} spec={parsed.spec} errors={parsed.errors} set={set} fonts={fonts} />}
+        {shared && (
+          <SharedDialog
+            others={used.sharedWith}
+            onClose={() => (setShared(null), setRedraw(redraw + 1))}
+            onAll={() => {
+              sharedOk.add(used.dir);
+              apply(shared);
+              setShared(null);
+            }}
+            onMove={async () => {
+              const next = shared;
+              // Its cover settings are in `next`.
+              for (const [k] of attrs) setCoverAttr(c.editor!, k, null);
+              try {
+                await moveToOwnFolder(c);
+              } catch (e) {
+                for (const [k, v] of attrs) setCoverAttr(c.editor!, k, v);
+                throw e;
+              }
+              await api.templateSave('qwrite', next);
+              await refreshTemplates();
+              await refresh();
+            }}
+          />
+        )}
+      </div>
+    </YamlContext.Provider>
   );
 }

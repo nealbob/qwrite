@@ -39,7 +39,6 @@ export async function checkOpenable(p: unknown): Promise<string> {
   return abs;
 }
 
-/** Validate a path to create. Adds `.qmd` when the name has no extension. */
 /**
  * Write a document statistics report (a self-contained HTML page made by the web app) to `p`:
  * absolute, `.html`, in an existing folder; 409 when the file exists unless `overwrite`.
@@ -62,8 +61,10 @@ export async function saveReport(p: unknown, html: unknown, overwrite: unknown):
   return { path: abs };
 }
 
-export async function checkCreatable(p: unknown): Promise<string> {
+/** `name`: a document's name, whose extension is optional and which may contain dots (docfolder.ts adds `.qmd`). */
+export async function checkCreatable(p: unknown, name = false): Promise<string> {
   let abs = needAbsolute(p);
+  if (name) return abs;
   if (!isDocPath(abs)) {
     if (path.extname(abs)) throw new HttpError(400, 'Only .qmd and .md files can be created');
     abs += '.qmd';

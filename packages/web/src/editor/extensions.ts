@@ -11,6 +11,7 @@ import { ListKeymap } from '@tiptap/extension-list';
 import type { PandocAttr } from '@qwrite/core/types';
 import type { DocController } from './controller';
 import { schemaExtensions, fileUrl, commentId, retryImage } from './schema';
+import { picturePlugin } from './pictures';
 import { suggestPlugin } from './suggest';
 import { labelPlugin } from './labelPlugin';
 import { xrefLinksPlugin } from './xrefLinks';
@@ -196,6 +197,7 @@ export function editorExtensions(c: DocController): AnyExtension[] {
         }),
         labelPlugin(c),
         xrefLinksPlugin(c),
+        picturePlugin(c),
         commentClipboardPlugin(c),
         reviewPlugin(c),
         // After reviewPlugin: it reads the review plugin's new state to know when to drop its marks.

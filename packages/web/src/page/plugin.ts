@@ -210,7 +210,7 @@ export function pagePlugin(c: DocController): Plugin<PState> {
 
       // Breaks inside reference lists (end of page, or an in-flow `::: {#refs}` block) are plain DOM, not decorations.
       const clearRefs = (article: Element | null) =>
-        article?.querySelectorAll('.qw-references .qw-pgbreak, .qw-refs-block .qw-pgbreak').forEach((e) => e.remove());
+        article?.querySelectorAll('.qw-references .qw-pgbreak, .qw-refs-block .qw-pgbreak, .qw-footnotes .qw-pgbreak').forEach((e) => e.remove());
 
       const run = () => {
         if (destroyed || !view.dom.isConnected) return;
@@ -333,10 +333,9 @@ export function pagePlugin(c: DocController): Plugin<PState> {
           prevEl = el;
           prevMb = mb;
         });
-        // The generated reference list continues the flow after the editor.
-        const refs = article.querySelector('.qw-references');
-        if (refs) {
-          const items = Array.from(refs.querySelectorAll<HTMLElement>(':scope > h2, .csl-entry'));
+        // The generated reference list and the footnotes continue the flow after the editor.
+        for (const refs of Array.from(article.querySelectorAll('.qw-references, .qw-footnotes'))) {
+          const items = Array.from(refs.querySelectorAll<HTMLElement>(':scope > h2, .csl-entry, .qw-fn-item'));
           for (const el of items) {
             const r = el.getBoundingClientRect();
             const cs = getComputedStyle(el);

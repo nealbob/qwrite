@@ -1,9 +1,9 @@
 /**
  * `::: {.cover}`: with a qwrite template, the document's cover page (page.css `.qw-cover-on`); without one,
- * a plain div. The block's own attributes override the template's cover for this document
+ * a plain div. The block's own attributes override the styles' cover for this document
  * (`background="#7A1F1F" image="full-width" color="#FFFFFF" align="center" top="8cm" title-size="40"`,
- * core's COVER_ATTRS), shown here as CSS variables over the sheet's. They are edited in one place: the
- * Template tab's Cover page section ("This document"), which the Cover settings button, a click on the
+ * core's COVER_ATTRS), shown here as CSS variables over the sheet's. Covers are set in one place: the
+ * Styles tab's Cover page section (which moves these attributes into the styles), which the Cover settings button, a click on the
  * cover picture and the cover's right-click menu open. The exports read the same attributes
  * (server/src/cover.ts).
  */
@@ -19,10 +19,10 @@ import type { DocController } from '../controller';
 
 const BASE = defaultCover(defaultTemplateSpec());
 
-/** The Template tab's Cover page section, for this document's cover. */
+/** The Styles tab's Cover page section, for this document's cover. */
 export function openCoverSettings(c: DocController): void {
   openTemplateEditor(c);
-  coverUi.set({ scope: 'document', reveal: coverUi.get().reveal + 1 });
+  coverUi.set({ reveal: coverUi.get().reveal + 1 });
 }
 
 /** The cover block's valid overrides as CSS variables (page.css), and its picture placement. */
@@ -75,7 +75,7 @@ export function CoverView(props: NodeViewProps) {
       <div className="qw-div-label" contentEditable={false}>
         {label}
       </div>
-      <button type="button" className="qw-cover-btn" contentEditable={false} onMouseDown={(e) => e.preventDefault()} onClick={() => openCoverSettings(c)} title="Cover settings (Template tab)">
+      <button type="button" className="qw-cover-btn" contentEditable={false} onMouseDown={(e) => e.preventDefault()} onClick={() => openCoverSettings(c)} title="Cover settings (Styles tab)">
         Cover settings
       </button>
       <NodeViewContent className="qw-cover-body" />

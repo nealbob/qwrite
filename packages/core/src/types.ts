@@ -198,8 +198,10 @@ export interface DocPayload {
   meta: Record<string, unknown>;
   /** Resolved bibliography files (absolute paths), from front matter. */
   bibliography: string[];
-  /** The human author's display name (from git config). */
+  /** The human author's display name (their chosen name, else git's user.name). */
   user: string;
+  /** Other names the user's earlier edits and comments carry (git's user.name when they chose another). */
+  userAliases?: string[];
 }
 
 /** One item of a visual-mode save, in document order. */
@@ -714,6 +716,25 @@ export interface TemplateCover {
   sizes: { title: number; subtitle: number; note: number };
 }
 
+/** A part of a document's front that a template can bring. */
+export type TemplatePart = 'cover' | 'title-block' | 'imprint' | 'contents';
+
+/** File > Apply template: the styles; also the cover, title block, imprint and contents; or all the text. */
+export type ApplyTemplateMode = 'styles' | 'front' | 'all';
+
+/** A picture kept updated from `original`, whose copy (`path`, relative to the document) was edited by hand. */
+export interface PictureConflict {
+  path: string;
+  original: string;
+}
+
+/** `POST /api/template/apply`. */
+export interface ApplyTemplateResponse extends SaveResponse {
+  title: string;
+  /** Where the old text was saved (null for styles only). */
+  backup: string | null;
+}
+
 /** A template qwrite can see: in the document's project (`_extensions/`) or bundled with qwrite. */
 export interface TemplateInfo {
   name: string;
@@ -727,6 +748,8 @@ export interface TemplateInfo {
   starter?: boolean;
   /** It has a picture of its first page (`thumbnail.png`), served by `GET /api/template/thumbnail?name=`. */
   thumb?: boolean;
+  /** What its starter document begins with (File > Apply template offers these). */
+  parts?: TemplatePart[];
   /** Paper ratio and look, for the template card: from the spec. */
   card?: { widthMm: number; heightMm: number; cover: TemplateCover | null; headingColor: string; headingFont: string; bodyFont: string };
 }
@@ -744,6 +767,10 @@ export interface TemplateResponse {
     warnings: string[];
     /** The generated files are missing or older than the spec. */
     stale: boolean;
+    /** The template the styles came from, and whether they were changed since (null: unknown). */
+    basedOn: { name: string; title: string; modified: boolean } | null;
+    /** Other documents in the folder that use the same styles (never for a document folder's own `qwrite` styles). */
+    sharedWith: string[];
   }>;
   /** Format names of the form `<name>-docx` whose template has no qwrite-template.yml (plain Quarto extensions or missing). */
   missing: string[];
@@ -823,6 +850,8 @@ export type ServerEvent =
   | { type: 'doc-switched'; path: string | null }
   /** Repository state changed (branch switched, commit, fetch, sync): GET /api/git/status. */
   | { type: 'repo-changed' }
+  /** A linked picture's original changed, and so did the document's copy: GET /api/picture/conflicts. */
+  | { type: 'picture-conflict' }
   /** Writing memory or its proposals changed: GET /api/memory. */
   | { type: 'memory-changed' };
 

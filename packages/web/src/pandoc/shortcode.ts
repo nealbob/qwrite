@@ -128,3 +128,65 @@ export function metaKeys(meta: Record<string, unknown> | undefined | null): stri
   if (meta) walk(meta, '', 0);
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// Editing a field in place
+
+const pathParts = (key: string) => key.split('.').filter(Boolean);
+
+/**
+ * The front-matter text a `{{< meta key >}}` field can be edited as, or null when it cannot be edited as
+ * text (a list, a mapping, or a path through something that is not one). `key` may index lists, 1-based
+ * (`author.1.name`, `author.2.affiliations.1.name`). '' when the field is not set yet but could be.
+ */
+export function editableMetaValue(meta: Record<string, unknown> | undefined | null, key: string): string | null {
+  let cur: unknown = meta ?? {};
+  const parts = pathParts(key);
+  if (!parts.length) return null;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    const last = i === parts.length - 1;
+    let next: unknown;
+    if (Array.isArray(cur)) {
+      if (!/^\d+$/.test(p) || Number(p) < 1) return null;
+      next = cur[Number(p) - 1];
+    } else if (cur && typeof cur === 'object') next = (cur as Record<string, unknown>)[p];
+    else return null;
+    if (next == null) return last || i === 0 ? '' : null;
+    if (last) return typeof next === 'string' || typeof next === 'number' ? String(next) : null;
+    cur = next;
+  }
+  return null;
+}
+
+/**
+ * The new value of the top-level key after setting field `key` to `value` (null removes a top-level key),
+ * leaving the rest of that key's value as it was. Null when the path cannot be set.
+ */
+export function setMetaField(meta: Record<string, unknown> | undefined | null, key: string, value: string | null): { top: string; value: unknown } | null {
+  const parts = pathParts(key);
+  if (!parts.length) return null;
+  const top = parts[0];
+  if (parts.length === 1) return { top, value };
+  const clone = (v: unknown): unknown => (v == null ? v : JSON.parse(JSON.stringify(v)));
+  const root: unknown = clone(meta?.[top]);
+  if (root == null || typeof root !== 'object') return null;
+  let cur: unknown = root;
+  for (let i = 1; i < parts.length; i++) {
+    const p = parts[i];
+    const last = i === parts.length - 1;
+    if (Array.isArray(cur)) {
+      if (!/^\d+$/.test(p) || Number(p) < 1 || Number(p) > cur.length) return null;
+      const idx = Number(p) - 1;
+      if (last) cur[idx] = value ?? '';
+      else cur = cur[idx];
+    } else if (cur && typeof cur === 'object') {
+      const o = cur as Record<string, unknown>;
+      if (last) {
+        if (value === null) delete o[p];
+        else o[p] = value;
+      } else cur = o[p];
+    } else return null;
+  }
+  return { top, value: root };
+}

@@ -53,6 +53,12 @@ export function styleToVars(s: PageStyle, paged: boolean): Record<string, string
     if (s.table.padTopPt != null) v['--pv-table-pt'] = pt(s.table.padTopPt);
     if (s.table.padBottomPt != null) v['--pv-table-pb'] = pt(s.table.padBottomPt);
   }
+  if (s.abstractPt) v['--pv-abstract-fs'] = `${+s.abstractPt.toFixed(2)}pt`;
+  if (s.titleBlockPt) {
+    v['--pv-tb-title'] = `${+s.titleBlockPt.title.toFixed(2)}pt`;
+    v['--pv-tb-subtitle'] = `${+s.titleBlockPt.subtitle.toFixed(2)}pt`;
+    v['--pv-tb-note'] = `${+s.titleBlockPt.note.toFixed(2)}pt`;
+  }
   if (s.cover) {
     const c = s.cover;
     const pt = (n: number) => `${+n.toFixed(2)}pt`;

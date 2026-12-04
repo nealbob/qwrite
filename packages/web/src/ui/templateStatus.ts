@@ -1,7 +1,7 @@
 /**
- * The document's QWrite templates, shared by the page preview and the Template tab (TemplateEditor.tsx):
+ * The document's QWrite templates, shared by the page preview and the Styles tab (TemplateEditor.tsx):
  * which template the document uses and which are available (the project's `_extensions/` and the ones
- * bundled with QWrite), one fetch for all; the Template tab's unsaved spec, so the page follows the form;
+ * bundled with QWrite), one fetch for all; the Styles tab's unsaved spec, so the page follows the form;
  * and switching the document to a template.
  */
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
@@ -107,18 +107,3 @@ function useTemplateDraft() {
     () => draft,
   );
 }
-
-// --- switching the document's template (the Template tab) ------------------------------------------
-
-const formatNames = (f: unknown) => (typeof f === 'string' ? f : Array.isArray(f) ? f.map((e) => (typeof e === 'string' ? e : Object.keys(e ?? {})[0])).join(', ') : Object.keys((f as object) ?? {}).join(', '));
-
-/** Make the document use template `name` (installing and generating it); returns a note for the user. */
-export async function applyTemplateToDocument(c: DocController, name: string): Promise<string> {
-  await c.flush();
-  const r = await api.templateUse(name);
-  await c.saveFrontMatter({ format: r.format }, []);
-  await refreshTemplates();
-  const files = r.generated?.written.length ? ` Generated ${r.generated.written.join(', ')}.` : '';
-  return `${r.copied ? `Copied template "${name}" to ${r.dir}.` : `Using template "${name}" from ${r.dir}.`}${files} The document's format is now ${formatNames(r.format)}.`;
-}
-

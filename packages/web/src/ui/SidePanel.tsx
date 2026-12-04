@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import { useAppState, useController } from './context';
 import { FrontMatterForm } from './FrontMatterForm';
 import { ZoteroPanel } from './ZoteroPanel';
-import { TemplateTab } from './TemplateEditor';
+import { StylesTab } from './TemplateEditor';
 import { DEFAULT_PANE_W, dragPaneWidth, endPaneResize, setPanes, usePanes } from './panes';
 import { SourceControl } from '../git/GitUI';
 import { useStore } from '../state/store';
@@ -48,7 +48,7 @@ export const leftTabs: SidePanelTab[] = [
       </>
     ),
   },
-  { id: 'template', title: 'Template', render: () => <TemplateTab /> },
+  { id: 'template', title: 'Styles', render: () => <StylesTab /> },
 ];
 
 /** A chevron pointing left or right. */

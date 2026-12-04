@@ -12,7 +12,14 @@
     #body
   ]
 ]
-#let qw-cover-title(size: 35pt, fill: rgb("#1F3864"), body) = text(font: ("Calibri",), size: size, weight: "bold", fill: fill, body)
-#let qw-cover-subtitle(size: 16pt, body) = text(font: ("Calibri",), size: size, body)
+#let qw-cover-title(size: 22pt, fill: rgb("#1F3864"), body) = text(font: ("Calibri",), size: size, weight: "bold", fill: fill, body)
+#let qw-cover-subtitle(size: 13pt, body) = text(font: ("Calibri",), size: size, body)
 #let qw-cover-note(size: 10.5pt, body) = text(size: size, body)
+#let qw-title-block(body) = block(width: 100%, above: 0.5em, below: 1.8em, { set align(center); set par(first-line-indent: 0pt, justify: false, spacing: 0.6em); body })
+#let qw-tb-title(body) = { text(font: ("Calibri",), size: 22pt, weight: "bold", fill: rgb("#1F3864"), body); v(0.6em) }
+#let qw-tb-subtitle(body) = text(font: ("Calibri",), size: 13pt, body)
+#let qw-tb-author(body) = { v(0.5em); body }
+#let qw-tb-note(body) = text(size: 9.5pt, body)
+#let qw-abstract(body) = block(width: 100%, inset: (x: 2em), above: 1.4em, below: 1.4em, { set text(size: 9.5pt); set align(left); set par(first-line-indent: 0pt, justify: true, spacing: 0.9em); body })
+#let qw-abstract-title(body) = align(center, text(weight: "bold", body))
 #let qw-imprint(body) = { v(1fr); set text(size: 9pt); set par(first-line-indent: 0pt, justify: false); body }

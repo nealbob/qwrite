@@ -31,8 +31,8 @@ fonts:
 
 sizes:
   body: 10.5
-  title: 24
-  subtitle: 14
+  title: 34
+  subtitle: 17
   h1: 18
   h2: 13.5
   h3: 11
@@ -79,6 +79,4 @@ cover:
   color: "#FFFFFF"
   align: left
   top: 9cm                # from the top of the page to the title
-  title: 34
-  subtitle: 17
   note: 11

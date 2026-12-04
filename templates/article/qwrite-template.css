@@ -16,13 +16,24 @@ figcaption, .figure-caption, caption { font-size: 0.91em; }
 #quarto-document-content table { font-size: 0.91em; }
 .footnotes { font-size: 0.82em; }
 /* captions.label: bold applies to Typst only (HTML captions have no separate label element). */
-body:has(.cover) #title-block-header { display: none; }
+body:has(.cover) #title-block-header, body:has(.title-block) #title-block-header { display: none; }
+.title-block { text-align: center; margin: 0 0 2em; }
+#quarto-document-content .title-block p, .title-block p { text-align: center; text-indent: 0; margin: 0 0 0.4em; }
+.tb-title { display: block; font-family: "Arial", serif; font-size: 1.55em; font-weight: 700; line-height: 1.2; color: #000000; }
+.tb-subtitle { display: block; font-family: "Arial", serif; font-size: 1.18em; }
+.tb-author { display: block; }
+#quarto-document-content .title-block p:has(> .tb-author) { margin-top: 0.8em; }
+.tb-note { display: block; font-size: 0.91em; }
+.abstract { margin: 1.4em 2em; text-align: justify; font-size: 0.91em; }
+#quarto-document-content .abstract p, .abstract p { text-align: justify; text-indent: 0; }
+#quarto-document-content .abstract p:has(> .abstract-title), .abstract p:has(> .abstract-title) { text-align: center; }
+.abstract-title { display: block; text-align: center; font-weight: 700; }
 .cover { position: relative; overflow: hidden; box-sizing: border-box; min-height: 90vh; margin: 0 0 3em; padding: calc(var(--qw-cover-top, 252.57pt) * 0.6) 2em 2em; text-align: var(--qw-cover-align, left); background: var(--qw-cover-bg, transparent); color: var(--qw-cover-color, inherit); }
 .cover > * { position: relative; z-index: 1; }
 .cover p { text-indent: 0; }
 .cover-title, .cover-subtitle { font-family: "Arial", "Times New Roman", sans-serif; }
-.cover-title { display: block; font-size: var(--qw-cover-title, 2.45em); font-weight: 700; line-height: 1.15; color: var(--qw-cover-title-color, #000000); }
-.cover-subtitle { display: block; font-size: var(--qw-cover-subtitle, 1.45em); line-height: 1.25; }
+.cover-title { display: block; font-size: var(--qw-cover-title, 1.55em); font-weight: 700; line-height: 1.15; color: var(--qw-cover-title-color, #000000); }
+.cover-subtitle { display: block; font-size: var(--qw-cover-subtitle, 1.18em); line-height: 1.25; }
 .cover-note { display: block; font-size: var(--qw-cover-note, 1em); }
 .cover.qw-cover-bleed > :has(img.qw-cover-image) { position: static; margin: 0; }
 .cover.qw-cover-bleed img.qw-cover-image { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover; z-index: 0; }

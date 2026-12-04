@@ -10,6 +10,27 @@ $endif$
 #set par(leading: 8.58pt, spacing: 8.58pt + 10pt)
 #show heading: set text(font: ("Georgia",), fill: rgb("#000000"))
 #let article = article.with(heading-family: ("Georgia",), title-size: 16pt, subtitle-size: 13pt)
+#let qw-title-article = article
+#let article(..args) = { let n = args.named(); if n.at("title", default: none) != none { n.title = text(hyphenate: false, n.title) }; qw-title-article(..args.pos(), ..n) }
+#let qw-abs-article = article
+#let article(..args) = {
+  let n = args.named()
+  let ab = n.at("abstract", default: none)
+  let p = args.pos()
+  if ab == none or p.len() == 0 { qw-abs-article(..args) } else {
+    let t = n.at("abstract-title", default: none)
+    qw-abs-article(..p.slice(0, -1), ..(n + (abstract: none)), {
+      block(inset: (x: 2em), above: 1.5em, below: 2em, width: 100%)[
+        #set text(size: 10pt)
+        #set par(first-line-indent: 0pt, justify: true)
+        #align(center, text(weight: "bold")[#if t == none or t == [] or t == "" { [Abstract] } else { t }])
+        #v(0.3em)
+        #ab
+      ]
+      p.last()
+    })
+  }
+}
 $if(qwrite-cover)$
 #let qw-article = article
 #let article(..args) = qw-article(..args.pos(), ..(args.named() + (title: none, subtitle: none, authors: none, date: none, abstract: none)))

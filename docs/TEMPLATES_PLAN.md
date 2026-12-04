@@ -1,6 +1,7 @@
 # QWrite templates, covers and output proofs: plan
 
 Status: first cut built (2026-11-30), see "Progress". Date: 2026-11-30.
+Documents as folders, and the Styles tab in place of the Template tab: `DOCUMENT_FORMAT_PLAN.md`.
 
 ## Progress
 

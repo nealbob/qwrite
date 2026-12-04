@@ -10,7 +10,7 @@ import YAML from 'yaml';
 import { countWords, splitExtensionFormat } from '@qwrite/core';
 import type { RecentCard, RecentDoc } from '@qwrite/core/types';
 import { yamlParts } from './doc.js';
-import { findExtensionDir, formatKeys, readSpec, sourceTemplateDir, templateThumbnail } from './template.js';
+import { findExtensionDir, formatKeys, parentTemplate, readSpec, sourceTemplateDir, templateThumbnail } from './template.js';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -55,9 +55,11 @@ export async function recentCard(r: RecentDoc): Promise<RecentCard | null> {
   } catch {
     /* not valid YAML: no metadata */
   }
-  const template = templateOf(meta);
-  let templateTitle: string | null = null;
-  if (template) {
+  const used = templateOf(meta);
+  const parent = used ? parentTemplate(path.dirname(r.path), used) : null;
+  const template = parent?.name ?? used;
+  let templateTitle: string | null = parent?.title ?? null;
+  if (template && !templateTitle) {
     const dir = path.dirname(r.path);
     const found = findExtensionDir(dir, template);
     const src = found?.hasSpec ? found.dir : sourceTemplateDir(template);

@@ -3,7 +3,7 @@
  * Same-origin only.
  */
 import type {
-  AttributeRequest,
+  ApplyTemplateMode, ApplyTemplateResponse, PictureConflict, AttributeRequest,
   BibEntry,
   ChangeActionRequest,
   ChangeGroupRequest,
@@ -109,7 +109,20 @@ export interface ProofResult {
   ms: number;
 }
 
+/** The user's name (GET/PATCH /api/profile). */
+export interface ProfileInfo {
+  /** The name the user chose, or null (git's is used). */
+  displayName: string | null;
+  /** git's user.name, when a document is open. */
+  gitName: string | null;
+  /** The name in use now. */
+  user: string | null;
+  userAliases: string[];
+}
+
 export const api = {
+  getProfile: () => call<ProfileInfo>('GET', '/api/profile'),
+  setProfile: (p: { displayName: string | null }) => call<ProfileInfo>('PATCH', '/api/profile', p),
   getDoc: () => call<DocPayload>('GET', '/api/doc'),
   stats: () => call<StatsResponse>('GET', '/api/stats'),
   origin: () => call<OriginResponse>('GET', '/api/origin'),
@@ -139,12 +152,12 @@ export const api = {
   referenceDoc: () => call<ReferenceDocResponse>('GET', '/api/reference-doc'),
   // Templates (`_extensions/<name>/qwrite-template.yml`)
   template: () => call<TemplateResponse>('GET', '/api/template'),
-  templateGenerate: (name?: string) => call<{ results: TemplateGenerateResult[] }>('POST', '/api/template/generate', { name }),
-  templateUse: (name: string) => call<{ dir: string; copied: boolean; generated: TemplateGenerateResult | null; format: unknown }>('POST', '/api/template/use', { name }),
   templateSpec: (name: string) => call<TemplateSpecFile>('GET', `/api/template/spec?name=${encodeURIComponent(name)}`),
-  templateSave: (name: string, spec: Record<string, unknown>) =>
-    call<{ file: TemplateSpecFile; generated: TemplateGenerateResult }>('PUT', '/api/template/spec', { name, spec }),
-  templateNew: (o: { name: string; from: string; title?: string; description?: string }) => call<{ dir: string; generated: TemplateGenerateResult }>('POST', '/api/template/new', o),
+  /** `dir`: the styles' folder; refused when the open document's are elsewhere by now. */
+  templateSave: (name: string, spec: Record<string, unknown>, dir?: string) =>
+    call<{ file: TemplateSpecFile; generated: TemplateGenerateResult }>('PUT', '/api/template/spec', { name, spec, dir }),
+  templateReset: (name: string) => call<TemplateSpecFile>('POST', '/api/template/reset', { name }),
+  templateApply: (name: string, mode: ApplyTemplateMode) => call<ApplyTemplateResponse>('POST', '/api/template/apply', { name, mode }),
   fonts: (fresh = false) => call<FontsResponse>('GET', `/api/fonts${fresh ? '?fresh=1' : ''}`),
   selection: (info: SelectionInfo) => call<{ ok: true }>('POST', '/api/selection', info),
   // Files (File menu)
@@ -161,7 +174,13 @@ export const api = {
     call<{ dir: string; name: string; assets: string[]; warnings: string[] }>('POST', '/api/template/save-as', b),
   /** Templates available for File > New from template (works with no document open). */
   templateList: (dir?: string) => call<{ templates: TemplateInfo[] }>('GET', `/api/template/list${dir ? `?dir=${encodeURIComponent(dir)}` : ''}`),
-  fsSaveAs: (path: string, overwrite = false) => call<{ path: string }>('POST', '/api/fs/save-as', { path, overwrite }),
+  /** Put a picture into the document's folder: a file (relative to the document, or absolute), or pasted data (base64). */
+  pictureAdd: (b: { path: string; keep?: boolean } | { name: string; data: string }) => call<{ src: string }>('POST', '/api/picture', b),
+  pictureConflicts: () => call<{ conflicts: PictureConflict[] }>('GET', '/api/picture/conflicts'),
+  pictureResolve: (path: string, use: 'original' | 'copy') => call<{ conflicts: PictureConflict[] }>('POST', '/api/picture/resolve', { path, use }),
+  /** File > Move to its own folder. */
+  fsOwnFolder: () => call<{ path: string; warnings: string[] }>('POST', '/api/fs/own-folder', {}),
+  fsSaveAs: (path: string) => call<{ path: string; warnings?: string[] }>('POST', '/api/fs/save-as', { path }),
   fsReveal: () => call<{ ok: true }>('POST', '/api/fs/reveal'),
   fsClose: () => call<{ ok: true }>('POST', '/api/fs/close'),
   quit: () => call<{ ok: true }>('POST', '/api/quit'),

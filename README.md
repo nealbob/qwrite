@@ -46,16 +46,12 @@ generates a Quarto extension beside it (a Word `reference.docx`, Typst
 settings, HTML CSS and `_brand.yml`), so the document uses
 `format: { <name>-docx: default, <name>-typst: default }` and still renders
 with plain `quarto render`; the page preview follows the same spec. **File >
-Template…** lists the templates in your project and the bundled ones
-(`templates/jqas` for JQAS submissions, `templates/article`, `templates/cv`
-for a CV or cover letter); *Use template*
-copies one next to the document and switches its formats (*Stop using* goes
-back to Quarto's plain formats), and *New from this…* makes your own copy
-under a new name. Edit a template in the
-**Template** tab of the left pane: a form for every setting, with the
-installed fonts to pick from (Quarto's Typst list) and the page following
-each change before you save; Save writes the YAML (keeping its comments) and
-regenerates the files. The YAML can still be edited in a text editor; exports
+New from template…** starts a document from one; **File > Apply template…**
+gives an open document another's styles, and its cover or whole text if you
+ask. Each document keeps its own copy, in `_extensions/qwrite/`: the **Styles**
+tab of the left pane has every setting, with the installed fonts to pick from
+(Quarto's Typst list), and saves as you change them. The YAML can still be
+edited in a text editor; exports
 regenerate the files when it changed (or run `qwrite template
 _extensions/<name>`). Commit the `_extensions` folder.
 

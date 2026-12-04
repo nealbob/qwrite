@@ -523,6 +523,7 @@ export class DocService {
       meta,
       bibliography: bibs.map((f) => path.resolve(this.dir, f)),
       user: this.git.human.name,
+      userAliases: this.git.names().slice(1),
     };
   }
 
@@ -1113,6 +1114,11 @@ export class DocService {
       }
     }
     return res;
+  }
+
+  /** A change to the whole text that the user asked for (a template applied, a document moved). */
+  applyHuman(fn: (text: string) => string, message: string): Promise<SaveResponse> {
+    return this.applyText(fn, { actor: this.humanActor(), message, source: 'editor' });
   }
 
   /** Commit-and-write used by review (reject) and MCP edits. */

@@ -13,6 +13,17 @@ const sepOf = (p: string) => (p.includes('\\') || /^[A-Za-z]:/.test(p) ? '\\' : 
 const dirname = (p: string) => p.replace(/[\\/][^\\/]*$/, '') || p;
 const join = (dir: string, name: string) => (dir.endsWith('/') || dir.endsWith('\\') ? dir + name : dir + sepOf(dir) + name);
 
+/**
+ * The folder a dialog starts in: the document's, but for a new document or a copy the one its folder is in
+ * (a document has a folder of its own; inside it, only a file would be added).
+ */
+function startFolder(mode: FileDialogMode, doc: { path: string; meta?: Record<string, unknown> } | null): string {
+  if (!doc?.path) return '';
+  const dir = dirname(doc.path);
+  const own = /"qwrite-(docx|typst|html)"/.test(JSON.stringify(doc.meta?.format ?? ''));
+  return own && (mode === 'new' || mode === 'saveas') ? dirname(dir) : dir;
+}
+
 /** The in-app file chooser (a browser page has no native file paths); in the desktop app, the native dialogs. */
 export function FileDialog() {
   const mode = useFileUi((s) => s.dialog);
@@ -34,9 +45,9 @@ function NativeChooser({ mode }: { mode: FileDialogMode }) {
     void (async () => {
       const ui = fileUi.get();
       const docDir = current?.path ? dirname(current.path) : '';
-      const startIn = ui.startDir ?? docDir;
+      const startIn = ui.startDir ?? startFolder(mode, current);
       const suggested =
-        mode === 'new' ? (ui.defaultName ?? 'untitled.qmd') : mode === 'saveas' ? (current?.name ?? 'document.qmd').replace(/(\.[^.]+)$/, ' copy$1') : mode === 'save' ? (ui.defaultName ?? '') : '';
+        mode === 'new' ? (ui.defaultName ?? 'Untitled.qmd') : mode === 'saveas' ? (current?.name ?? 'document.qmd').replace(/(\.[^.]+)$/, ' copy$1') : mode === 'save' ? (ui.defaultName ?? '') : '';
       const kind = mode === 'folder' ? 'folder' : mode === 'open' || mode === 'image' ? 'open' : 'save';
       const filters = mode === 'image' ? IMAGES : mode === 'save' && ui.filter === 'html' ? [{ name: 'HTML', extensions: ['html'] }] : mode === 'folder' ? undefined : DOCS;
       const heading = mode === 'new' && ui.templateTitle ? `New document from "${ui.templateTitle}"` : (mode === 'save' && ui.title) || TITLES[mode];
@@ -55,7 +66,7 @@ function NativeChooser({ mode }: { mode: FileDialogMode }) {
           await api.fsNew(/\.(qmd|md)$/i.test(target) ? target : `${target}.qmd`, undefined, ui.template);
         } else {
           await c.flush().catch(() => {});
-          await api.fsSaveAs(target, true);
+          for (const w of (await api.fsSaveAs(target)).warnings ?? []) c.toast(w);
         }
       } catch (e) {
         closeFileDialog();
@@ -79,7 +90,7 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
   const template = useFileUi((s) => s.template);
   const templateTitle = useFileUi((s) => s.templateTitle);
   const [name, setName] = useState(
-    mode === 'new' ? (fileUi.get().defaultName ?? 'untitled.qmd') : mode === 'saveas' ? (current?.name ?? 'document.qmd').replace(/(\.[^.]+)$/, ' copy$1') : mode === 'save' ? (fileUi.get().defaultName ?? '') : '',
+    mode === 'new' ? (fileUi.get().defaultName ?? 'Untitled') : mode === 'saveas' ? (current?.name ?? 'document').replace(/\.[^.]+$/, '') + ' copy' : mode === 'save' ? (fileUi.get().defaultName ?? '') : '',
   );
   const listFilter = mode === 'image' ? 'images' : mode === 'save' ? fileUi.get().filter : undefined;
   const heading = mode === 'new' && templateTitle ? `New document from "${templateTitle}"` : (mode === 'save' && fileUi.get().title) || TITLES[mode];
@@ -105,7 +116,7 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
     let alive = true;
     (async () => {
       try {
-        const start = startDir ?? (current?.path ? dirname(current.path) : '');
+        const start = startDir ?? startFolder(mode, current);
         const first = await api.fsList(start, listFilter);
         if (!alive) return;
         if (first.dir === '' && first.places.length) await go(first.places[0].path);
@@ -157,15 +168,15 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
       if (mode === 'open') await openPath(c, target);
       else if (mode === 'new') {
         await c.flush().catch(() => {});
-        await api.fsNew(/\.(qmd|md)$/i.test(target) ? target : `${target}.qmd`, template ? undefined : title, template);
+        await api.fsNew(target, template ? undefined : title, template);
       } else {
         await c.flush().catch(() => {});
-        await api.fsSaveAs(target, overwrite);
+        for (const w of (await api.fsSaveAs(target)).warnings ?? []) c.toast(w);
       }
       closeFileDialog();
     } catch (e) {
       const m = msg(e);
-      if ((mode === 'saveas' || mode === 'save') && /already exists/i.test(m)) setConfirmReplace(true);
+      if (mode === 'save' && /already exists/i.test(m)) setConfirmReplace(true);
       else setError(m);
     } finally {
       setBusy(false);
@@ -240,12 +251,12 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
           {mode !== 'open' && mode !== 'folder' && mode !== 'image' && (
             <div className="qw-form" style={{ marginTop: 10 }}>
               <label>
-                File name
+                {mode === 'save' ? 'File name' : 'Name'}
                 <input className="qw-input" value={name} onChange={(e) => (setName(e.target.value), setConfirmReplace(false))} onKeyDown={(e) => e.key === 'Enter' && void submit()} />
               </label>
-              {mode === 'new' && template && (
+              {(mode === 'new' || mode === 'saveas') && (
                 <p className="qw-muted qw-small" style={{ margin: 0 }}>
-                  The template&apos;s pictures go in an <code>assets</code> folder beside the document.
+                  The document gets a folder of this name, with its pictures and styles.
                 </p>
               )}
               {mode === 'new' && !template && (

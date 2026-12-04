@@ -7,7 +7,8 @@ export function referencedImages(text: string): string[] {
   const out = new Set<string>();
   const add = (raw: string) => {
     let p = raw.trim().replace(/^<|>$/g, '');
-    if (!p || /^([a-z][a-z0-9+.-]*:|\/\/|\/|#)/i.test(p)) return;
+    // A URL; but `C:/pictures/x.png` is a file.
+    if (!p || /^([a-z][a-z0-9+.-]+:|\/\/|\/|#)/i.test(p)) return;
     p = p.split(/[?#]/)[0];
     try {
       p = decodeURIComponent(p);
@@ -74,8 +75,7 @@ export class AssetWatcher {
       const root = path.resolve(this.docDir);
       const want = new Map<string, string>();
       for (const rel of referencedImages(text)) {
-        const a = path.resolve(root, rel);
-        if (a.startsWith(root + path.sep)) want.set(a, rel);
+        want.set(path.resolve(root, rel), rel);
       }
       const w = this.watcher;
       if (!w) return;

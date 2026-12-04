@@ -15,6 +15,8 @@ import { installZoom } from './zoom';
 import { FileDialog } from '../files/FileDialog';
 import { StartScreen } from '../files/StartScreen';
 import { TemplateGalleryDialog } from '../files/TemplateGallery';
+import { ApplyTemplateDialog } from '../files/ApplyTemplate';
+import { PictureConflicts } from '../files/PictureConflicts';
 import { SaveAsTemplateDialog } from '../files/SaveAsTemplate';
 import { ProofPane } from '../proof/ProofPane';
 import { ReviewOverlays, StatusBar, reviewTabs } from '../review/ui';
@@ -133,6 +135,8 @@ export function App({ controller, extraTabs }: { controller: DocController; extr
         <FileDialog />
         <TemplateGalleryDialog />
         <SaveAsTemplateDialog />
+        <ApplyTemplateDialog />
+        <PictureConflicts />
         <Toast />
         <ReviewOverlays editor={editor} />
         <TableOverlays editor={editor} />

@@ -5,8 +5,9 @@ import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import YAML from 'yaml';
 import { normalizeTemplateSpec } from '@qwrite/core';
-import { applyDocxCover, COVER_FILTER, coverCss, coverDivAttrs, coverDocumentXml, coverStylesXml, docxCoverStyles, solidPng, typstCoverDefs, usesCover } from '../src/cover.js';
-import { BUNDLED_DIR, extensionYml, listTemplates, makeTemplateThumbnail, newDocumentFromTemplate, patchDocumentXml, patchStylesXml, STARTER_FILE, typstPagePartial } from '../src/template.js';
+import { spawnSync } from 'node:child_process';
+import { applyDocxCover, COVER_FILTER, coverCss, coverDivAttrs, coverDocumentXml, coverStylesXml, docxCoverStyles, quietIndexedMetaWarnings, solidPng, titlePageXml, typstCoverDefs, usesCover, usesTitleBlock } from '../src/cover.js';
+import { BUNDLED_DIR, extensionYml, hideTitleBlockStyles, listTemplates, makeTemplateThumbnail, newDocumentFromTemplate, patchDocumentXml, patchStylesXml, STARTER_FILE, typstPagePartial } from '../src/template.js';
 import { authorNames } from '../src/gallery.js';
 import { readZip, writeZip, zipEntry } from '../src/tableNote.js';
 import { rmDir } from './helpers.js';
@@ -54,24 +55,28 @@ describe('cover generators', () => {
 
   it('Word: cover styles, light text only where Word shows the background, the title block hidden, no footer on page 1', () => {
     const st = docxCoverStyles(s);
-    expect(Object.keys(st)).toEqual(['CoverTop', 'CoverPicture', 'CoverTitle', 'CoverSubtitle', 'CoverNote', 'CoverText', 'Imprint']);
+    expect(Object.keys(st)).toEqual(['CoverTop', 'CoverPicture', 'CoverTitle', 'CoverSubtitle', 'CoverNote', 'CoverText', 'BlockTitle', 'BlockSubtitle', 'BlockAuthor', 'BlockNote', 'AbstractHeading', 'BlockAbstract', 'Imprint']);
     // A background: the reference document keeps the heading colour (white text would vanish without qwrite's pass).
     expect(st.CoverTitle).toContain('<w:color w:val="1F3A5F" />'.replace('1F3A5F', s.colors.heading.slice(1)));
     expect(st.CoverTitle).not.toContain('FFFFFF');
     expect(docxCoverStyles(spec({ color: '#AA0000' })).CoverTitle).toContain('<w:color w:val="AA0000" />');
     const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
     const styles = patchStylesXml(`<w:styles xmlns:w="${W}"><w:docDefaults /><w:style w:type="paragraph" w:styleId="Author"><w:name w:val="Author" /><w:pPr><w:jc w:val="center" /></w:pPr></w:style></w:styles>`, s);
-    expect(styles).toMatch(/w:styleId="Title"[\s\S]*?<w:vanish \/>[\s\S]*?<\/w:style>/);
-    expect(styles).toMatch(/w:styleId="Author"[\s\S]*?<w:rPr><w:vanish \/><\/w:rPr><\/w:style>/);
-    expect(patchStylesXml(`<w:styles xmlns:w="${W}"><w:docDefaults /></w:styles>`, spec(false))).not.toContain('vanish');
+    // The template never hides the title (a document may have no cover); the export of one with a cover does.
+    expect(styles).not.toContain('vanish');
+    const hidden = hideTitleBlockStyles(styles);
+    expect(hidden).toMatch(/w:styleId="Title"[\s\S]*?<w:vanish \/>[\s\S]*?<\/w:style>/);
+    expect(hidden).toMatch(/w:styleId="Author"[\s\S]*?<w:rPr><w:vanish \/><\/w:rPr><\/w:style>/);
     const doc = `<w:document xmlns:w="${W}"><w:body><w:p /><w:sectPr><w:footnotePr /></w:sectPr></w:body></w:document>`;
-    expect(patchDocumentXml(doc, s)).toContain('<w:titlePg />');
-    expect(patchDocumentXml(doc, spec(false))).not.toContain('titlePg');
+    expect(patchDocumentXml(doc, s)).not.toContain('titlePg');
+    const cover = titlePageXml('<w:body><w:sectPr><w:cols w:space="708" /><w:docGrid /></w:sectPr></w:body>')!;
+    expect(cover).toContain('<w:titlePg /><w:docGrid />');
+    expect(titlePageXml(cover)).toBeNull();
   });
 
   it('HTML: hides the title block and styles the cover', () => {
     const css = coverCss(s);
-    expect(css).toContain('body:has(.cover) #title-block-header { display: none; }');
+    expect(css).toContain('body:has(.cover) #title-block-header, body:has(.title-block) #title-block-header { display: none; }');
     expect(css).toContain('background: var(--qw-cover-bg, #1F3A5F);');
     // The template's image placement is the default; a cover block's class switches it.
     expect(css).toContain('.cover:not(.qw-cover-fullwidth) img.qw-cover-image { position: absolute;');
@@ -91,6 +96,78 @@ describe('cover generators', () => {
     expect(usesCover('::: cover\nx\n:::\n')).toBe(true);
     expect(usesCover('::: {.cover-title}\nx\n:::\n')).toBe(false);
     expect(usesCover('Some .cover text\n')).toBe(false);
+  });
+});
+
+const hasQuarto = spawnSync('quarto', ['--version']).status === 0;
+
+describe('title block written in the document (::: {.title-block})', () => {
+  const s = normalizeTemplateSpec({ name: 't', sizes: { body: 11, title: 17, abstract: 10 } }).spec;
+
+  it('finds a title block in markdown', () => {
+    expect(usesTitleBlock('::: {.title-block}\nx\n:::\n')).toBe(true);
+    expect(usesTitleBlock('::: {#t .title-block}\nx\n:::\n')).toBe(true);
+    expect(usesTitleBlock('::: {.cover}\nx\n:::\n')).toBe(false);
+  });
+
+  it('Typst, Word and HTML: its functions, styles and CSS; Pandoc title styles hidden in Word on request', () => {
+    const typ = typstCoverDefs(s);
+    for (const f of ['qw-title-block', 'qw-tb-title', 'qw-tb-subtitle', 'qw-tb-author', 'qw-tb-note', 'qw-abstract', 'qw-abstract-title']) expect(typ).toContain(`#let ${f}(`);
+    expect(typ).toContain('size: 17pt');
+    const w = docxCoverStyles(s);
+    for (const id of ['BlockTitle', 'BlockSubtitle', 'BlockAuthor', 'BlockNote', 'AbstractHeading', 'BlockAbstract']) expect(w[id]).toContain(`w:styleId="${id}"`);
+    expect(coverCss(s)).toContain('body:has(.title-block) #title-block-header { display: none; }');
+    const styles =
+      '<w:styles><w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title" /><w:rPr><w:b /><w:sz w:val="56" /></w:rPr></w:style>' +
+      '<w:style w:type="paragraph" w:styleId="BodyText"><w:name w:val="Body Text" /></w:style></w:styles>';
+    const out = hideTitleBlockStyles(styles);
+    expect(out).toContain('<w:b /><w:vanish /><w:sz w:val="56" />');
+    expect(out.split('<w:vanish />').length).toBe(2);
+  });
+
+  it('drops the Quarto warnings about indexed fields from the log, and only those', () => {
+    const log = 'one\n\u001b[33mWARNING (main.lua:1) Unknown meta key author.1.name specified in a metadata Shortcode.\r\nWARNING (main.lua:1) Unknown meta key titel specified in a metadata Shortcode.\ntwo';
+    expect(quietIndexedMetaWarnings(log)).toBe('one\nWARNING (main.lua:1) Unknown meta key titel specified in a metadata Shortcode.\ntwo');
+  });
+
+  it.skipIf(!hasQuarto)('the filter fills in indexed fields and turns the block into Typst paragraphs', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'qwrite-tb-'));
+    try {
+      await fs.writeFile(path.join(dir, 'f.lua'), COVER_FILTER, 'utf8');
+      const md = [
+        '---',
+        'author:',
+        '  - name: Ada Example',
+        '  - name: Ben Sample',
+        '---',
+        '',
+        '::: {.title-block}',
+        '[The Title]{.tb-title}',
+        '',
+        '[**?meta:author.2.name**]{.tb-author}',
+        '',
+        '::: {.abstract}',
+        '[Abstract]{.abstract-title}',
+        '',
+        'The abstract.',
+        ':::',
+        ':::',
+        '',
+      ].join('\n');
+      await fs.writeFile(path.join(dir, 'in.md'), md, 'utf8');
+      const run = (to: string) => spawnSync('quarto', ['pandoc', 'in.md', '-f', 'markdown', '-t', to, '--lua-filter', 'f.lua'], { cwd: dir, encoding: 'utf8' });
+      const typ = run('typst');
+      expect(typ.status, typ.stderr).toBe(0);
+      expect(typ.stdout).toContain('#qw-title-block[');
+      expect(typ.stdout).toContain('#qw-tb-title[The Title]');
+      expect(typ.stdout).toContain('#qw-tb-author[Ben Sample]');
+      expect(typ.stdout).toContain('#qw-abstract[');
+      expect(typ.stdout).toContain('#qw-abstract-title[Abstract]');
+      expect(typ.stdout).not.toContain('?meta');
+      expect(run('native').stdout).not.toContain('?meta');
+    } finally {
+      await rmDir(dir);
+    }
   });
 });
 
@@ -233,9 +310,9 @@ describe('starter documents', () => {
     const r = await newDocumentFromTemplate(doc, 'report', BUNDLED_DIR, fake);
     expect(r.copiedAssets).toEqual([path.join('assets', 'cover.png')]);
     expect(await fs.readFile(doc, 'utf8')).toContain('::: {.cover}');
-    expect(fsSync.existsSync(path.join(tmp, '_extensions', 'report', 'qwrite-cover.lua'))).toBe(true);
+    expect(fsSync.existsSync(path.join(tmp, '_extensions', 'qwrite', 'qwrite-cover.lua'))).toBe(true);
     await expect(newDocumentFromTemplate(doc, 'report', BUNDLED_DIR, fake)).rejects.toThrow(/already exists/);
-    // A second document reuses the installed template and keeps the existing picture.
+    // A second document shares the folder's styles and keeps the existing picture.
     const r2 = await newDocumentFromTemplate(path.join(tmp, 'second.qmd'), 'report', BUNDLED_DIR, fake);
     expect(r2.copiedAssets).toEqual([]);
     await expect(newDocumentFromTemplate(path.join(tmp, 'x.qmd'), 'jqas', BUNDLED_DIR, fake)).rejects.toThrow(/no starter/);

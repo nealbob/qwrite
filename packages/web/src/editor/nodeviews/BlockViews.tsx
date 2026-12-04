@@ -73,6 +73,17 @@ export function DivView(props: NodeViewProps) {
   const pattr = props.node.attrs.pattr as PandocAttr;
   // `::: {.cover}`: with a qwrite template, the cover page (page.css `.qw-cover-on`); else a plain div.
   if (pattr[1].includes('cover')) return <CoverView {...props} />;
+  if (pattr[1].includes('title-block') || pattr[1].includes('abstract')) {
+    // `::: {.title-block}`: the title, authors, date and abstract written in the document, drawn as printed
+    // (the generated title block is then not shown); `::: {.abstract}`: the abstract.
+    const tb = pattr[1].includes('title-block');
+    return (
+      <NodeViewWrapper className={tb ? 'qw-title-block' : 'qw-abstract'} title={tb ? 'Title block (::: {.title-block}): click a field to edit it' : 'Abstract (::: {.abstract})'}>
+        {pattr[0] && <LabelChip label={pattr[0]} props={props} />}
+        <NodeViewContent />
+      </NodeViewWrapper>
+    );
+  }
   if (pattr[1].includes('imprint')) {
     // `::: {.imprint}`: the small print (copyright, licence, how to cite); a template puts it at the foot of its page.
     return (

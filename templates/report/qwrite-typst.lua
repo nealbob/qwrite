@@ -6,6 +6,15 @@ function Header(h)
   return { h, pandoc.RawBlock('typst', '#metadata(none) <' .. h.identifier .. '>') }
 end
 
+-- Pandoc turns \! into #h(-1em) in Typst (a full em); drop it rather than overlap the neighbouring symbols.
+function Math(m)
+  if not FORMAT:match('typst') then return nil end
+  local t = m.text:gsub('\\!', function() return '' end)
+  if t == m.text then return nil end
+  m.text = t
+  return m
+end
+
 local table_rule_added = false
 function Table(tbl)
   if not FORMAT:match('typst') then return nil end

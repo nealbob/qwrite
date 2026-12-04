@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { OUTSIDE_EDIT_AUTHOR, PRE_HISTORY_AUTHOR, stripCommentsWithMap, type AuthorKind, type HistoryMode, type Version } from '@qwrite/core';
 import { HttpError, Mutex, normalizeEol, run, slugify, type RunResult } from './util.js';
+import { readProfile } from './profile.js';
 
 export interface Identity {
   name: string;
@@ -151,6 +152,10 @@ export class GitService {
   /** Absolute git dir (`.git`, or the worktree's git dir). */
   gitDir = '';
   human: Identity = { name: 'Qwrite User', email: 'user@localhost' };
+  /** git's `user.name`: still the user when it differs from the name they chose (Profile.displayName). */
+  gitName = '';
+  /** Folder holding profile.json (default ~/.qwrite). */
+  profileDir?: string;
   mode: HistoryMode = 'direct';
   /** Side mode: branch key of the side history in use (see branchKey). */
   key = DETACHED_KEY;
@@ -173,7 +178,18 @@ export class GitService {
     const e = email.trim().toLowerCase();
     if (e && e === this.human.email.toLowerCase()) return true;
     if (kindOfEmail(email) === 'ai') return false;
-    return name.trim() === this.human.name;
+    const n = name.trim();
+    return n === this.human.name || (!!this.gitName && n === this.gitName);
+  }
+
+  /** The user's names: the one in use first, then git's when the user chose another. */
+  names(): string[] {
+    return this.gitName && this.gitName !== this.human.name ? [this.human.name, this.gitName] : [this.human.name];
+  }
+
+  /** Change the name the user's edits carry (null: git's). */
+  setDisplayName(n: string | null): void {
+    this.human = { ...this.human, name: n || this.gitName || 'Qwrite User' };
   }
 
   /**
@@ -274,8 +290,8 @@ export class GitService {
     }
   }
 
-  /** Prepare the repo: init if needed, resolve identities, prepare the history and the baseline. Returns migrated shas (old -> new). */
-  async init(): Promise<{ migrated?: Record<string, string> }> {
+  /** Find the repository (made if there is none) and the identities. */
+  private async locate(): Promise<void> {
     const inside = await this.gitRaw(['rev-parse', '--show-toplevel']);
     if (inside.code !== 0) {
       await this.git(['init']);
@@ -288,8 +304,46 @@ export class GitService {
 
     const name = (await this.gitRaw(['config', 'user.name'])).stdout.toString().trim();
     const email = (await this.gitRaw(['config', 'user.email'])).stdout.toString().trim();
-    this.human = { name: name || this.human.name, email: email || this.human.email };
+    this.gitName = name;
+    const chosen = (await readProfile(this.profileDir)).displayName;
+    this.human = { name: chosen || name || this.human.name, email: email || this.human.email };
+  }
 
+  /**
+   * A document that moved: side history for its new path, made from its old one (`from`), with the same authors,
+   * dates and messages, and what is pending still pending. `rewrite` changes each version's text (its links and
+   * formats). Call before the document is opened here. Returns old sha -> new sha.
+   */
+  async takeHistory(from: GitService, rewrite: (text: string) => string): Promise<Record<string, string>> {
+    this.mode = 'side';
+    await this.locate();
+    this.key = branchKey(await this.currentBranch());
+    const base = await from.readBaseline();
+    const tip = await from.tipSha();
+    const commits = base && tip ? (await from.logCommits(tip)).filter((c) => c.text !== null) : [];
+    if (!base || !commits.length) return {};
+    // One fast-import: a process per version would take minutes for a long history.
+    const data = (s: string) => `data ${Buffer.byteLength(s)}\n${s}\n`;
+    const who = (c: RawCommit) => {
+      const z = /([+-]\d\d):?(\d\d)$/.exec(c.date);
+      return `${c.name.replace(/[<>\n]/g, '')} <${c.email.replace(/[<>\n]/g, '')}> ${Math.floor(Date.parse(c.date) / 1000)} ${z ? z[1] + z[2] : '+0000'}`;
+    };
+    const input = commits
+      .map((c, i) => {
+        const message = c.body.replace(new RegExp(`^${BRANCH_COMMIT_TRAILER}:.*\\n?`, 'gm'), '').trimEnd() + '\n';
+        return `commit ${this.workRef}\nmark :${i + 1}\nauthor ${who(c)}\ncommitter ${who(c)}\n${data(message)}${i ? '' : 'deleteall\n'}M 100644 inline ${this.relPath}\n${data(rewrite(c.text!))}\nget-mark :${i + 1}\n`;
+      })
+      .join('');
+    const shas = (await this.git(['fast-import', '--quiet', '--force'], { input: `${input}done\n` })).trim().split(/\s+/);
+    if (shas.length !== commits.length) throw new HttpError(500, 'The history could not be moved');
+    const map = Object.fromEntries(commits.map((c, i) => [c.sha, shas[i]]));
+    await this.writeBaseline(rewrite(base.text), (base.head && map[base.head]) || null, { fresh: true });
+    return map;
+  }
+
+  /** Prepare the repo: init if needed, resolve identities, prepare the history and the baseline. Returns migrated shas (old -> new). */
+  async init(): Promise<{ migrated?: Record<string, string> }> {
+    await this.locate();
     const out: { migrated?: Record<string, string> } = {};
     await this.exclusive(async () => {
       if (this.mode === 'side') {
@@ -727,7 +781,7 @@ export class GitService {
         const k = cls(c.name, c.email, c.body);
         versions.push({
           text: c.text,
-          author: o?.author ?? c.name,
+          author: o?.author ?? (k.self ? this.human.name : c.name),
           authorKind: o?.authorKind ?? k.kind,
           self: o ? (o.self ?? o.authorKind === 'human') : k.self,
           sha: c.sha,
@@ -748,7 +802,7 @@ export class GitService {
           const o = overrides[head];
           who = {
             text: workingText,
-            author: o?.author ?? log[0],
+            author: o?.author ?? (k.self ? this.human.name : log[0]),
             authorKind: o?.authorKind ?? k.kind,
             self: o ? (o.self ?? o.authorKind === 'human') : k.self,
             sha: head,
@@ -808,7 +862,7 @@ export class GitService {
         const k = cls(c.name, c.email, c.body);
         versions.push({
           text: c.text,
-          author: o?.author ?? c.name,
+          author: o?.author ?? (k.self ? this.human.name : c.name),
           authorKind: o?.authorKind ?? k.kind,
           self: o ? (o.self ?? o.authorKind === 'human') : k.self,
           sha: c.sha,

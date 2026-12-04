@@ -42,6 +42,8 @@ export class AuthorBook {
     readonly list: AuthorInfo[] = [],
     /** The human's display name (DocPayload.user). */
     readonly user = '',
+    /** Other names of the human (DocPayload.userAliases: git's name when they chose another). */
+    readonly aliases: string[] = [],
   ) {
     for (const a of list) {
       this.byName.set(a.name, a);
@@ -59,7 +61,7 @@ export class AuthorBook {
   handle(h: string | undefined): { name: string; human: boolean; cls: string } {
     const handle = (h ?? '').replace(/^@/, '');
     if (!handle || handle === 'unknown') return { name: handle || 'unknown', human: false, cls: 'qw-by-ai qw-col-c0' };
-    if (this.user && handle === handleOf(this.user)) return { name: this.user, human: true, cls: 'qw-by-human' };
+    if (this.user && (handle === handleOf(this.user) || this.aliases.some((a) => handle === handleOf(a)))) return { name: this.user, human: true, cls: 'qw-by-human' };
     const a = this.byHandle.get(handle);
     if (a) {
       const me = a.self ?? a.kind === 'human';
@@ -72,7 +74,7 @@ export class AuthorBook {
   isMe(name: string, kind: AuthorKind): boolean {
     const a = this.byName.get(name);
     if (a) return a.self ?? a.kind === 'human';
-    return kind === 'human' && (!this.user || name === this.user);
+    return kind === 'human' && (!this.user || name === this.user || this.aliases.includes(name));
   }
 
   /** True if a comment author / addressee handle is an AI (or any other non-human author we know of). */

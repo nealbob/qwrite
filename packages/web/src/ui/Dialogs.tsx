@@ -4,6 +4,7 @@ import { api, type CrossrefResult } from '../api';
 import { XREF_NAMES, XREF_PREFIXES, type XrefTarget } from '../editor/derived';
 import { matchXref } from '../editor/suggest';
 import { openFileDialog } from '../files/store';
+import { isLocalPicture } from '../editor/pictures';
 import { useAppState, useController } from './context';
 import { bibAuthorYear, bibTitle } from './bibFormat';
 import { CiteFields, CitePreview, LibraryHits, useLibraryHits } from './CiteFields';
@@ -307,15 +308,27 @@ function FigureDialog({ onClose }: { onClose: () => void }) {
   const [caption, setCaption] = useState('');
   const [label, setLabel] = useState('');
   const [width, setWidth] = useState('');
+  const [keep, setKeep] = useState(false);
+  const [err, setErr] = useState('');
+  const path = src.trim();
+  // A file outside the document's folder is copied into it.
+  const outside = /^(\.\.[\\/]|[a-z]:[\\/]|[\\/])/i.test(path);
+  const insert = async () => {
+    try {
+      const at = isLocalPicture(path) ? (await api.pictureAdd({ path, keep: keep && outside })).src : path;
+      c.insertFigure({ src: at, caption, label: label.trim(), width: width.trim() });
+      onClose();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  };
   return (
     <Modal title="Insert image or figure" onClose={onClose}>
       <form
         className="qw-form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!src.trim()) return;
-          c.insertFigure({ src: src.trim(), caption, label: label.trim(), width: width.trim() });
-          onClose();
+          if (path) void insert();
         }}
       >
         <label>
@@ -327,6 +340,12 @@ function FigureDialog({ onClose }: { onClose: () => void }) {
             </button>
           </span>
         </label>
+        {outside && (
+          <label className="qw-te-check qw-small">
+            <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Keep updated from the original file
+          </label>
+        )}
+        {err && <div className="qw-error-text">{err}</div>}
         <label>
           Caption <span className="qw-muted">(a captioned image becomes a numbered figure)</span>
           <input className="qw-input" value={caption} onChange={(e) => setCaption(e.target.value)} />

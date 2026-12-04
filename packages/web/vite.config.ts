@@ -21,6 +21,7 @@ export default defineConfig({
     proxy: {
       '/api': target,
       '/files': target,
+      '/files-outside': target,
       '/exports': target,
       '/mcp': target,
       '/ws': { target, ws: true },

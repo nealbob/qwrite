@@ -5,13 +5,14 @@ import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import type { ExportRequest, SaveBlocksRequest, SaveTextRequest, SelectionInfo, ServerEvent } from '@qwrite/core';
+import type { ApplyTemplateResponse, ExportRequest, SaveBlocksRequest, SaveTextRequest, SelectionInfo, ServerEvent } from '@qwrite/core';
 import { BibService, scanBibtex } from './bib.js';
 import { AssetWatcher } from './assets.js';
 import { DocService } from './doc.js';
 import { ExportService } from './export.js';
 import { referenceDocFor } from './refdoc.js';
 import {
+  copyMissingTemplates,
   createTemplate,
   findExtensionDir,
   formatWithoutTemplate,
@@ -22,13 +23,22 @@ import {
   listTemplates,
   makeTemplateThumbnail,
   templateThumbnail,
-  newDocumentFromTemplate,
+  DEFAULT_TEMPLATE,
+  installStyles,
   prepareFromTemplate,
+  sourceTemplateDir,
+  STYLES_NAME,
+  withStyleFormats,
   readSpecFile,
+  resetStyles,
   saveSpec,
   SPEC_FILE,
   templateStatus,
 } from './template.js';
+import { copyDocumentFolder, ensureRepository, gatherDocument, isDocumentFolder, placeNewDocument } from './docfolder.js';
+import { applyTemplate } from './applyTemplate.js';
+import { moveToOwnFolder } from './moveDocument.js';
+import { PictureService } from './pictures.js';
 import { saveDocumentAsTemplate } from './saveTemplate.js';
 import { findDocxConverter, ProofService } from './proof.js';
 import { recentCards, recentThumb } from './gallery.js';
@@ -40,6 +50,7 @@ import { checkCreatable, checkOpenable, listDir, newDocText, RecentStore, reveal
 import { HttpError, lazy } from './util.js';
 import { buildStamp } from './launch.js';
 import { MemoryService } from './memory.js';
+import { readProfile, writeProfile } from './profile.js';
 import { ZoteroService, importZoteroItems, refreshZoteroEntries, saveAddedToZotero } from './zotero.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -109,12 +120,18 @@ export interface Services {
   proof: ProofService;
   repo: RepoService;
   assets: AssetWatcher;
+  pictures: PictureService;
   stats: StatsService;
 }
 
 /** Build all per-document services for `docPath` (single place; keep it a pure function of the path). */
 export async function openServices(docPath: string, opts: { watch?: boolean } = {}): Promise<Services> {
   const doc = await DocService.open(docPath, { watch: opts.watch });
+  // A template Quarto would not find from here (it is in a parent folder, or was never copied) is put beside the document.
+  await doc
+    .getMeta()
+    .then((m) => copyMissingTemplates(m, doc.dir))
+    .catch((e) => console.error('[qwrite] could not copy the template:', (e as Error).message));
   const review = new ReviewService(doc);
   const bib = new BibService(
     {
@@ -144,13 +161,16 @@ export async function openServices(docPath: string, opts: { watch?: boolean } = 
       if (e.type === 'doc-changed') void assets.refresh();
     });
   }
-  return { doc, review, bib, exporter, proof: new ProofService(doc, exporter), repo, assets, stats: new StatsService(doc, review) };
+  const pictures = new PictureService(doc);
+  if (opts.watch !== false) void pictures.start().catch((e) => console.error('[qwrite] could not update linked pictures:', e));
+  return { doc, review, bib, exporter, proof: new ProofService(doc, exporter), repo, assets, pictures, stats: new StatsService(doc, review) };
 }
 
 async function closeServices(s: Services): Promise<void> {
   await s.repo.close();
   await s.bib.close();
   await s.assets.close();
+  await s.pictures.close();
   await s.doc.close();
 }
 
@@ -202,15 +222,17 @@ export async function createQwriteApp(
     zotero,
     memory,
     createDocument: async (p, template) => {
-      const abs = await checkCreatable(p);
-      // From a template: its folder is prepared first (template installed, pictures copied); the caller writes the text.
-      const starter = template ? (await prepareFromTemplate(path.dirname(abs), template)).text : null;
-      try {
-        await fs.promises.writeFile(abs, '', { encoding: 'utf8', flag: 'wx' });
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new HttpError(409, `A file already exists at ${abs}: open it with open_document and edit it with propose_edit`);
-        throw e;
-      }
+      // Where the document exists already, the agent should edit it.
+      const there = (f: string) => new HttpError(409, `A file already exists at ${f}: open it with open_document and edit it with propose_edit`);
+      const asked = await checkCreatable(p);
+      const stem = path.basename(asked).replace(/\.[^.]+$/, '');
+      for (const f of [asked, path.join(path.dirname(asked), stem, path.basename(asked))]) if (fs.existsSync(f)) throw there(f);
+      // From a template: its folder is prepared first (styles, pictures); the caller writes the text.
+      let starter: string | null = null;
+      const abs = await makeDocument(p, async (file) => {
+        if (template) starter = (await prepareFromTemplate(path.dirname(file), template)).text;
+        return '';
+      });
       await switchTo(abs);
       return { path: abs, starter };
     },
@@ -264,6 +286,25 @@ export async function createQwriteApp(
   app.post('/api/changes/:id/attribute', wrap((req) => review.attribute(req.params.id, req.body ?? {})));
   app.post('/api/attribute', wrap((req) => review.attribute(null, req.body ?? {})));
   // per-document settings (track my changes)
+  // The user's name (machine-level): shown on their edits and comments, and used for their commits.
+  const profileDir = path.dirname(recent.file);
+  const profileOut = async () => {
+    const p = await readProfile(profileDir);
+    const git = cur?.doc.git;
+    return { displayName: p.displayName, gitName: git ? git.gitName : null, user: git ? git.human.name : p.displayName, userAliases: git ? git.names().slice(1) : [] };
+  };
+  app.get('/api/profile', wrap(profileOut));
+  app.patch(
+    '/api/profile',
+    wrap(async (req) => {
+      const p = await writeProfile(req.body ?? {}, profileDir);
+      if (cur) {
+        cur.doc.git.setDisplayName(p.displayName);
+        broadcast({ type: 'changes-updated' });
+      }
+      return profileOut();
+    }),
+  );
   app.get('/api/settings', wrap(() => review.getSettings()));
   app.patch('/api/settings', wrap((req) => review.patchSettings(req.body ?? {})));
 
@@ -423,7 +464,7 @@ export async function createQwriteApp(
     if (!hit?.hasSpec) throw new HttpError(404, `no ${SPEC_FILE} for template "${name}" in the document's _extensions/ folders`);
     return hit.dir;
   };
-  app.get('/api/template', wrap(async () => templateStatus(await doc.getMeta(), doc.dir)));
+  app.get('/api/template', wrap(async () => templateStatus(await doc.getMeta(), doc.dir, undefined, doc.docPath)));
   // A template's gallery picture (thumbnail.png: its starter's first page as rendered).
   app.get('/api/template/thumbnail', (req, res) => {
     const f = templateThumbnail(cur?.doc.dir ?? process.cwd(), String(req.query.name ?? ''));
@@ -457,7 +498,29 @@ export async function createQwriteApp(
   app.get('/api/template/spec', wrap((req) => readSpecFile(templateDir(req.query.name))));
   app.put(
     '/api/template/spec',
-    wrap((req) => saveSpec(templateDir(req.body?.name), req.body?.spec)),
+    wrap((req) => {
+      const dir = templateDir(req.body?.name);
+      // The panel saves after a moment: never into another document's styles (they are all called "qwrite").
+      if (typeof req.body?.dir === 'string' && path.resolve(req.body.dir).toLowerCase() !== path.resolve(dir).toLowerCase()) throw new HttpError(409, 'These are the styles of another document');
+      return saveSpec(dir, req.body?.spec);
+    }),
+  );
+  app.post('/api/template/reset', wrap((req) => resetStyles(templateDir(req.body?.name))));
+  // File > Apply template (applyTemplate.ts).
+  app.post(
+    '/api/template/apply',
+    wrap(async (req): Promise<ApplyTemplateResponse> => {
+      const { name, mode } = req.body ?? {};
+      if (typeof name !== 'string' || !name) throw new HttpError(400, '`name` is required');
+      if (!['styles', 'front', 'all'].includes(mode)) throw new HttpError(400, '`mode` must be styles, front or all');
+      const text = await doc.currentText();
+      const r = await applyTemplate({ docPath: doc.docPath, text, meta: await doc.getMeta(), name, mode });
+      const saved = await doc.applyHuman((now) => {
+        if (now !== text) throw new HttpError(409, 'The document changed meanwhile; try again');
+        return r.text;
+      }, `Apply template: ${r.title}`);
+      return { ...saved, title: r.title, backup: r.backup };
+    }),
   );
   app.post(
     '/api/template/new',
@@ -468,7 +531,7 @@ export async function createQwriteApp(
       return createTemplate(doc.dir, name.trim(), from, { title, description });
     }),
   );
-  // File > Save as template: the open document (with the Template tab's unsaved changes, if sent) into My templates.
+  // File > Save as template: the open document (with the Styles tab's unsaved changes, if sent) into My templates.
   app.post(
     '/api/template/save-as',
     wrap(async (req) => {
@@ -543,24 +606,30 @@ export async function createQwriteApp(
   app.post(
     '/api/fs/new',
     wrap(async (req) => {
-      const abs = await checkCreatable(req.body?.path);
+      const given = await checkCreatable(req.body?.path, true);
       const template = req.body?.template;
       if (typeof template === 'string' && template) {
         // File > New from template: the template's starter document, its assets beside it, the template installed.
-        const made = await newDocumentFromTemplate(abs, template);
+        let title = template;
+        const abs = await makeDocument(given, async (file) => {
+          const made = await prepareFromTemplate(path.dirname(file), template);
+          title = made.title;
+          return made.text;
+        });
         // The starter's text came with the template: credit it so, instead of asking who wrote it.
         await switchTo(abs, async (s) => {
           const o = await s.stats.origin();
-          if (o.sha && !o.author) await s.review.creditStart(o.sha, `Template: ${made.title}`);
+          if (o.sha && !o.author) await s.review.creditStart(o.sha, `Template: ${title}`);
         });
         return { path: abs };
       }
-      try {
-        await fs.promises.writeFile(abs, newDocText(abs, req.body?.title), { encoding: 'utf8', flag: 'wx' });
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new HttpError(409, `A file already exists at ${abs}; choose another name`);
-        throw e;
-      }
+      const abs = await makeDocument(given, async (file, folder) => {
+        const text = newDocText(file, req.body?.title);
+        const dir = path.dirname(file);
+        // A new folder gets the standard styles; a document added to another's folder shares its styles.
+        if (folder) await installStyles(dir, sourceTemplateDir(DEFAULT_TEMPLATE)!).catch((e) => console.error('[qwrite] styles:', (e as Error).message));
+        return findExtensionDir(dir, STYLES_NAME)?.hasSpec ? withStyleFormats(text) : text;
+      });
       await switchTo(abs);
       return { path: abs };
     }),
@@ -568,19 +637,55 @@ export async function createQwriteApp(
   app.post(
     '/api/fs/save-as',
     wrap(async (req) => {
-      const from = need().doc.docPath;
-      const abs = await checkCreatable(req.body?.path);
-      if (path.resolve(abs).toLowerCase() === from.toLowerCase()) throw new HttpError(400, 'That is the current document');
-      try {
-        await fs.promises.copyFile(from, abs, req.body?.overwrite === true ? 0 : fs.constants.COPYFILE_EXCL);
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new HttpError(409, `A file already exists at ${abs}`);
-        throw e;
-      }
-      await switchTo(abs);
-      return { path: abs };
+      const d = need().doc;
+      const from = d.docPath;
+      const given = await checkCreatable(req.body?.path, true);
+      let warnings: string[] = [];
+      const abs = await makeDocument(given, async (file, folder) => {
+        const text = await d.currentText();
+        const dir = path.dirname(file);
+        // Beside the original: they share the folder's styles and pictures.
+        if (path.resolve(dir).toLowerCase() === d.dir.toLowerCase()) return text;
+        if (folder && isDocumentFolder(d.dir)) {
+          await copyDocumentFolder(from, dir, path.basename(file));
+          return null;
+        }
+        const g = await gatherDocument(from, text, await d.getMeta(), dir, path.basename(file));
+        warnings = g.warnings;
+        return g.text;
+      });
+      const links = await need().pictures.originals();
+      await switchTo(abs, (s) => s.pictures.link(links));
+      return { path: abs, warnings };
     }),
   );
+  // File > Move to its own folder (moveDocument.ts).
+  app.post(
+    '/api/fs/own-folder',
+    wrap(async () => {
+      const links = await need().pictures.originals();
+      const { path: to, warnings, old } = await moveToOwnFolder(need().doc);
+      await switchTo(to, (s) => (old ? s.pictures.link(links) : Promise.resolve()));
+      // Only now that the new one is open.
+      if (old) await fs.promises.rm(old).catch((e) => warnings.push(`The old file could not be deleted: ${(e as Error).message}`));
+      return { path: to, warnings };
+    }),
+  );
+  // Pictures put into the document (pictures.ts): `{path, keep}` or pasted `{name, data}` (base64).
+  app.post(
+    '/api/picture',
+    wrap((req) => {
+      const { path: p, name, data, keep } = req.body ?? {};
+      return need().pictures.add({
+        path: typeof p === 'string' ? p : undefined,
+        name: typeof name === 'string' ? name : undefined,
+        data: typeof data === 'string' ? Buffer.from(data, 'base64') : undefined,
+        keep: keep === true,
+      });
+    }),
+  );
+  app.get('/api/picture/conflicts', wrap(async () => ({ conflicts: await need().pictures.refresh() })));
+  app.post('/api/picture/resolve', wrap(async (req) => ({ conflicts: await need().pictures.refresh({ [String(req.body?.path)]: req.body?.use === 'original' ? 'original' : 'copy' }) })));
   app.post(
     '/api/fs/reveal',
     wrap(() => {
@@ -609,6 +714,18 @@ export async function createQwriteApp(
   };
   // no-cache = always revalidate (ETag / Last-Modified), so a regenerated figure is never served stale
   app.get('/files/*', (_req, res, next) => (res.setHeader('Cache-Control', 'no-cache'), next()), sendInside(() => doc.dir));
+  // Pictures the document refers to outside its folder (`../figs/a.png`, `C:/figs/a.png`), which a browser URL
+  // under /files/ cannot name. Pictures only, and only for this app's own pages.
+  app.get('/files-outside', (req, res) => {
+    const site = req.headers['sec-fetch-site'];
+    const p = String(req.query.path ?? '');
+    if (!cur) return void res.status(404).json({ error: NO_DOC });
+    if ((site && site !== 'same-origin' && site !== 'none') || !p || p.includes('\0') || !/\.(png|jpe?g|gif|svg|webp|pdf)$/i.test(p)) return void res.status(403).json({ error: 'forbidden' });
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(path.resolve(doc.dir, p), { dotfiles: 'allow' }, (err) => {
+      if (err && !res.headersSent) res.status(404).json({ error: 'not found' });
+    });
+  });
   app.get('/exports/*', sendInside(() => doc.dir, /\.(pdf|docx|html)$/i));
 
   // ------------------------------------------------------------------ MCP (stateless Streamable HTTP)
@@ -705,6 +822,26 @@ export async function createQwriteApp(
     for (const c of clients) if (c.readyState === c.OPEN) c.send(msg);
   };
   let off = cur ? cur.doc.onEvent(broadcast) : () => {};
+
+  /**
+   * Make the file of a new document, in a folder of its own where it needs one (docfolder.ts). `fill` puts the
+   * rest in the folder and returns the text (null: it wrote the file itself). A folder made here is removed
+   * again when that fails.
+   */
+  async function makeDocument(given: string, fill: (file: string, folder: string | null) => Promise<string | null>): Promise<string> {
+    const place = placeNewDocument(given);
+    const made = place.folder && !fs.existsSync(place.folder) ? place.folder : null;
+    if (place.folder) await fs.promises.mkdir(place.folder, { recursive: true });
+    try {
+      const text = await fill(place.path, place.folder);
+      if (text !== null) await fs.promises.writeFile(place.path, text, { encoding: 'utf8', flag: 'wx' });
+      if (place.folder) await ensureRepository(place.folder);
+    } catch (e) {
+      if (made) await fs.promises.rm(made, { recursive: true, force: true }).catch(() => {});
+      throw e;
+    }
+    return place.path;
+  }
 
   // Swap the active document: tear the old services down, build new ones, tell the clients.
   // Switches are serialised; a failed open leaves the previous document active.

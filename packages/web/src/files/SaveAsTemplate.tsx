@@ -1,8 +1,7 @@
 /**
  * File > Save as template…: the open document becomes a new template in My templates (`~/.qwrite/templates`),
  * offered by File > New from template in any folder. A snapshot: no existing document changes. The look is
- * the document's template with the Template tab's unsaved changes, the document's own page and font
- * settings and its cover settings; the starting document is its text (or only its headings). Server:
+ * the document's styles with the page and font settings in its YAML; the starting document is its text (or only its headings). Server:
  * `POST /api/template/save-as` (server/src/saveTemplate.ts).
  */
 import { useState } from 'react';
@@ -10,7 +9,6 @@ import { api } from '../api';
 import { Store, useStore } from '../state/store';
 import { Modal } from '../ui/Dialogs';
 import { useController } from '../ui/context';
-import { unsavedTemplateDraft } from '../ui/TemplateEditor';
 import { refreshTemplates, useTemplateStatus } from '../ui/templateStatus';
 
 const ui = new Store<{ open: boolean }>({ open: false });
@@ -41,14 +39,13 @@ function Dialog() {
   const [exists, setExists] = useState(false);
   const slug = name ?? slugOf(title);
   const ok = /^[a-z0-9][a-z0-9_-]*$/i.test(slug);
-  const draft = unsavedTemplateDraft(used?.name ?? null);
 
   const save = async (replace = false) => {
     setBusy(true);
     setErr('');
     try {
       await c.flush().catch(() => {});
-      const r = await api.templateSaveAs({ name: slug, title: title.trim() || slug, description: description.trim(), keepText, spec: draft, replace });
+      const r = await api.templateSaveAs({ name: slug, title: title.trim() || slug, description: description.trim(), keepText, replace });
       close();
       void refreshTemplates();
       const extra = r.warnings.length ? ` (${r.warnings.join('; ')})` : '';
@@ -71,8 +68,7 @@ function Dialog() {
         }}
       >
         <p className="qw-small qw-muted">
-          A new template in <strong>My templates</strong>, made from this document: its look{used ? ` (from “${used.spec.title}”` : ''}
-          {used ? `${draft ? ', with your unsaved changes in the Template tab' : ''})` : ''} with its own page, font and cover settings, and its text as the starting
+          A new template in <strong>My templates</strong>, made from this document: its styles, and its text as the starting
           point for new documents. Documents you have already written do not change.
         </p>
         <label>
