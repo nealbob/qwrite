@@ -89,7 +89,7 @@ describe('file dialog API', () => {
     expect(r.json.path).toBe(file);
     expect(await fs.readFile(file, 'utf8')).toBe('---\ntitle: "Fresh doc"\nformat:\n  qwrite-docx: default\n  qwrite-typst: default\n  qwrite-html: default\n---\n\n');
     expect(fsSync.existsSync(path.join(fresh, '_extensions', 'qwrite', 'original.yml'))).toBe(true);
-    expect((await call('GET', '/api/template')).json.used[0]).toMatchObject({ name: 'qwrite', basedOn: { name: 'article', title: 'Article', modified: false }, sharedWith: [] });
+    expect((await call('GET', '/api/template')).json.used[0]).toMatchObject({ name: 'qwrite', basedOn: { name: 'article', title: 'Blank document', modified: false }, sharedWith: [] });
     // Another document in that folder: only the file, sharing the styles.
     r = await call('POST', '/api/fs/new', { path: path.join(fresh, 'appendix.qmd') });
     expect(r.json.path).toBe(path.join(fresh, 'appendix.qmd'));

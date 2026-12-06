@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { availableTargets, defaultTarget, derivePageStyle, parseGeometry } from './style';
+import { availableTargets, defaultTarget, derivePageStyle, pageTarget, parseGeometry } from './style';
 import { parseLength } from './lengths';
 import { paperSize } from './paper';
 
@@ -12,6 +12,10 @@ describe('targets', () => {
     expect(defaultTarget({ format: ['pdf', { docx: null }] })).toBe('pdf');
     expect(defaultTarget({})).toBe('pdf');
     expect(availableTargets({ format: { html: {}, typst: {}, pdf: {} } })).toEqual(['html', 'pdf']);
+    // The page view is always a sheet: the first paged format, never HTML.
+    expect(pageTarget({ format: { html: {}, docx: {}, typst: {} } })).toBe('docx');
+    expect(pageTarget({ format: 'html' })).toBe('pdf');
+    expect(pageTarget({})).toBe('pdf');
   });
 });
 

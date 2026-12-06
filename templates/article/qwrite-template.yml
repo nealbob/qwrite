@@ -1,4 +1,5 @@
-# qwrite template: a plain article. A4, 2.5 cm margins, 11 pt serif body, sans-serif headings.
+# qwrite template: the default, shown as "Blank document". A4, 2.5 cm margins, 11 pt serif body,
+# sans-serif headings. Every new document gets it, so Word, PDF and HTML look alike.
 #
 # This file is the source of truth: qwrite generates the rest of this folder from it (reference.docx
 # for Word, page.typ / qwrite-before.typ for Typst, _brand.yml / qwrite-template.css for HTML and the
@@ -6,8 +7,8 @@
 # Every key is optional; see docs/ARCHITECTURE.md ("Templates") for the full list and defaults.
 
 name: article
-title: Article
-description: A plain article. A4, 2.5 cm margins, 11 pt Times New Roman, Arial headings, page numbers centred.
+title: Blank document
+description: An empty document in plain styles. A4, 2.5 cm margins, 11 pt Times New Roman, Arial headings, page numbers centred.
 
 page:
   paper: a4             # a4 | a5 | a3 | letter | legal

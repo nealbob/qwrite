@@ -5,7 +5,7 @@ import type { Editor } from '@tiptap/core';
 import { useAppState, useController } from './context';
 import { cleanTitle, requestTitle, titlePatch, titleUi } from '../page/title';
 import { useStore } from '../state/store';
-import { derivePageStyle, defaultTarget, availableTargets, type PreviewTarget } from '../page/style';
+import { derivePageStyle, pageTarget } from '../page/style';
 import { sheetGeometry, styleToVars } from '../page/css';
 import { fitScale, getPagePrefs, setPagePrefs, stepZoom, usePagePrefs } from '../page/prefs';
 import { pageAt, pageConfig, pageLayout } from '../page/plugin';
@@ -381,7 +381,7 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
   const path = useAppState((s) => s.payload?.path ?? '');
   const meta = useAppState((s) => s.payload?.meta) as Record<string, unknown> | undefined;
   const prefs = usePagePrefs(path);
-  const target: PreviewTarget = prefs.target === 'auto' ? defaultTarget(meta) : prefs.target;
+  const target = pageTarget(meta);
   const refDoc = useReferenceDoc(path, referenceDocKey(meta), target === 'docx');
   const templates = useTemplateSpecs(path, meta);
   const style = useMemo(() => derivePageStyle(meta, target, refDoc, templates), [meta, target, refDoc, templates]);
@@ -489,44 +489,16 @@ export function PageStatus({ editor }: { editor: Editor | null }) {
   return <span title="Approximate: the PDF may paginate differently">{`Page ${Math.min(page, layout.pages)} of ${layout.pages}`}</span>;
 }
 
-const TARGET_LABEL: Record<PreviewTarget, string> = { pdf: 'PDF', docx: 'Word', html: 'HTML' };
-
-/**
- * Plain-language hint under a "Preview as" choice: the format the document is set up for first is
- * its default; formats the front matter does not declare can still be previewed.
- */
-export function targetHint(t: PreviewTarget, auto: PreviewTarget, listed: PreviewTarget[]): string {
-  if (t === auto) return listed.includes(t) ? 'default for this document' : 'default (no output format set in this document)';
-  return listed.includes(t) ? 'also set up in this document' : 'not set up in this document';
-}
-
 /** View-menu entries for the page view (rendered inside the View menu). */
 export function PageMenuItems() {
   const path = useAppState((s) => s.payload?.path ?? '');
-  const meta = useAppState((s) => s.payload?.meta) as Record<string, unknown> | undefined;
   const prefs = usePagePrefs(path);
-  const auto = defaultTarget(meta);
-  const target = prefs.target === 'auto' ? auto : prefs.target;
-  const listed = availableTargets(meta);
   const set = (p: Parameters<typeof setPagePrefs>[1]) => setPagePrefs(path, p);
   const keep = (e: React.MouseEvent) => e.preventDefault();
-  const paged = target !== 'html';
   return (
     <>
-      <div className="qw-menu-head">Preview page layout as</div>
-      {(['pdf', 'docx', 'html'] as PreviewTarget[]).map((t) => {
-        const hint = targetHint(t, auto, listed);
-        return (
-          <button key={t} role="menuitemradio" aria-checked={target === t} title={hint ? `${TARGET_LABEL[t]}: ${hint}` : undefined} onMouseDown={keep} onClick={() => set({ target: t === auto && prefs.target === 'auto' ? 'auto' : t })}>
-            <span className="qw-menu-check">{target === t ? '●' : ''}</span>
-            {TARGET_LABEL[t]}
-            {hint && <span className="qw-menu-hint">— {hint}</span>}
-          </button>
-        );
-      })}
-      <div className="qw-menu-sep" />
-      <button role="menuitemcheckbox" aria-checked={prefs.pageBreaks && paged} disabled={!paged} title={paged ? undefined : 'HTML is one continuous page: no page breaks'} onMouseDown={keep} onClick={() => set({ pageBreaks: !prefs.pageBreaks })}>
-        <span className="qw-menu-check">{prefs.pageBreaks && paged ? '✓' : ''}</span>Show page breaks
+      <button role="menuitemcheckbox" aria-checked={prefs.pageBreaks} title="Off: one continuous column, as a web page reads" onMouseDown={keep} onClick={() => set({ pageBreaks: !prefs.pageBreaks })}>
+        <span className="qw-menu-check">{prefs.pageBreaks ? '✓' : ''}</span>Show page breaks
       </button>
       <button role="menuitemcheckbox" aria-checked={prefs.titleBlock} onMouseDown={keep} onClick={() => set({ titleBlock: !prefs.titleBlock })}>
         <span className="qw-menu-check">{prefs.titleBlock ? '✓' : ''}</span>Show authors and date (as printed)

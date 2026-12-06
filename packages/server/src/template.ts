@@ -940,6 +940,9 @@ export async function listTemplates(docDir: string, bundledDir = BUNDLED_DIR, li
     }
     else out.push(t);
   }
+  // The default template ("Blank document", what File > New gives) comes first, wherever it is from.
+  const blank = out.findIndex((t) => t.name === DEFAULT_TEMPLATE);
+  if (blank > 0) out.unshift(...out.splice(blank, 1));
   return out;
 }
 

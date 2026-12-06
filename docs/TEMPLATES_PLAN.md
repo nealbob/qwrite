@@ -41,9 +41,12 @@ First cut, 2026-11-30 (details in docs/ARCHITECTURE.md, "Templates"):
   Microsoft Word through automation, else LibreOffice; Word fills in the
   table of contents) and HTML; Refresh, and Auto (3.5 s after edits settle),
   "out of date" while edits are newer; renders outside the document's folder.
-  The format picked there is the page view's too. Not yet: removing View >
-  "Preview as" (it stays for when the pane is closed), hiding identical modes,
-  exact page breaks from the Typst render, scroll sync.
+  Not yet: exact page breaks from the Typst render, scroll sync.
+- **One preview mode (2026-12-07):** View > "Preview as" is gone. The page view
+  is always a sheet laid out as the first paged format listed (PDF or Word),
+  with View > "Show page breaks" for a continuous, HTML-like read; the proof
+  pane alone picks PDF / Word / HTML. The bundled default template (`article`,
+  what a new document gets) is shown as "Blank document", first in the gallery.
 - Phases 2, 6 and 7: not started.
 
 ## Goal
@@ -427,16 +430,11 @@ A read-only pane beside the editor showing the real output.
   warnings }`; `GET /api/proof/file?id=` serves the PDF; event `proof-updated`.
   Converters found once per process (Word ProgID in the registry, `soffice` on
   PATH and in its standard folders), shown in Settings.
-- **One preview mode.** With the proof pane, the page view's View > "Preview as"
-  goes: the page view has one look (the template's), and the proof pane picks
-  PDF / Word / HTML. When formats' options differ (margins under `format: docx`,
-  a `reference-doc:`, format-conditional content), the page view follows the
-  format the proof pane shows, or the first format listed when the pane is
-  closed.
-- **Interim, before the proof pane (small, can go first):** derive the page
-  style for each listed format and hide the "Preview as" switch when they come
-  out the same; when they differ, show the switch and say why ("Word uses
-  margins from `format: docx`").
+- **One preview mode (done).** The page view has one look (the template's, as
+  the first paged format listed sees it), and the proof pane picks PDF / Word /
+  HTML. When formats' options differ (margins under `format: docx`, a
+  `reference-doc:`), the proof shows the difference exactly; the page view does
+  not switch.
 - **Later:** exact page breaks in the editor. After a Typst proof render, find
   where each page starts (Typst can report positions) and place the page view's
   breaks there; line wrapping stays approximate, page content becomes exact,

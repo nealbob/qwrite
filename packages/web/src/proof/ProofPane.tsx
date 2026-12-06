@@ -3,16 +3,16 @@
  * The page view is close and fast to edit in; the proof is exact, because it is the export: the Typst PDF,
  * the Word file as Microsoft Word (or LibreOffice) lays it out, or the HTML page. Server: server/src/proof.ts.
  *
- * It refreshes on demand, and (Auto) a few seconds after edits settle; it says when it is out of date. The
- * format chosen here is also the one the page view previews, so there is one control for "which output".
+ * It refreshes on demand, and (Auto) a few seconds after edits settle; it says when it is out of date. This is
+ * the one place to choose an output: the page view is always a sheet laid out as the first paged format
+ * (page/style.ts pageTarget), with page breaks on or off.
  */
 import { RefreshCw, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { api, type ProofResult } from '../api';
 import { useAppState, useController } from '../ui/context';
 import { Store, useStore } from '../state/store';
-import { defaultTarget, type PreviewTarget } from '../page/style';
-import { setPagePrefs, usePagePrefs } from '../page/prefs';
+import { defaultTarget } from '../page/style';
 
 export type ProofFormat = 'pdf' | 'docx' | 'html';
 
@@ -101,9 +101,7 @@ export function ProofPane() {
   const path = useAppState((x) => x.payload?.path ?? '');
   const meta = useAppState((x) => x.payload?.meta) as Record<string, unknown> | undefined;
   const version = useAppState((x) => x.payload?.version ?? null);
-  const prefs = usePagePrefs(path);
-  const pageTarget: PreviewTarget = prefs.target === 'auto' ? defaultTarget(meta) : prefs.target;
-  const format: ProofFormat = s.format ?? pageTarget;
+  const format: ProofFormat = s.format ?? defaultTarget(meta);
   const saveState = useAppState((x) => x.saveState);
   // Edits not saved yet count too: the proof is made from the saved text.
   const stale = !!s.result?.ok && s.version !== null && (version !== s.version || saveState === 'unsaved' || saveState === 'saving');
@@ -130,8 +128,6 @@ export function ProofPane() {
   const pick = (f: ProofFormat) => {
     proofUi.set({ format: f, result: null, version: null });
     persist();
-    // The page view previews the same output.
-    setPagePrefs(path, { target: f });
     void refresh(c, f);
   };
   const r = s.result;

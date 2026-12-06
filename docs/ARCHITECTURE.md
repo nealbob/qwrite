@@ -962,9 +962,13 @@ pagination, one ProseMirror decoration plugin, `page.css`) and
 
 - `derivePageStyle(meta, target)` follows Quarto's option names: top-level
   options, overridden by `format.typst` / `format.pdf` / `format.docx` /
-  `format.html`. View > "Preview as" picks PDF / Word / HTML (default: the
-  first format listed). Preferences (target, zoom, page breaks, title block)
-  are stored in localStorage per document path.
+  `format.html`. The page view is always a sheet, laid out as the first paged
+  format listed (PDF or Word; PDF when none is), `pageTarget` in
+  `page/style.ts`. There is no switch: the proof pane is where an output is
+  chosen and seen exactly. View > "Show page breaks" off gives one continuous
+  column (an HTML-like read; the sheet keeps its width, margins and cover).
+  Preferences (zoom, page breaks, title block) are stored in localStorage per
+  document path.
 - **Matched**: paper size and orientation, margins (`margin: {x,y,...}`,
   `geometry`), font size, line height and `linestretch`, paragraph spacing and
   indent, justified vs ragged text, heading sizes, section numbers (the same

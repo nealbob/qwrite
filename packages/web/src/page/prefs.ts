@@ -1,6 +1,5 @@
 /** Page-view preferences, persisted in localStorage per document path. */
 import { Store, useStore } from '../state/store';
-import type { PreviewTarget } from './style';
 
 export type Zoom = 'fit' | 0.5 | 0.67 | 0.75 | 0.9 | 1 | 1.1 | 1.25 | 1.5 | 1.75 | 2;
 export const ZOOMS: Zoom[] = ['fit', 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
@@ -18,9 +17,8 @@ export function stepZoom(zoom: Zoom, dir: 1 | -1, fit = fitScale.get().v): Zoom 
 }
 
 export interface PagePrefs {
-  /** 'auto' = the first format listed in the front matter. */
-  target: PreviewTarget | 'auto';
   zoom: Zoom;
+  /** Off: one continuous column, as a web page reads (the sheet keeps its width and margins). */
   pageBreaks: boolean;
   titleBlock: boolean;
   /** Show `<!-- -->` comments (hidden by default). */
@@ -31,13 +29,12 @@ export interface PagePrefs {
 
 // The title block as printed (authors, date, abstract) is shown unless turned off: an abstract only in the front
 // matter was otherwise invisible on the page.
-export const DEFAULT_PREFS: PagePrefs = { target: 'auto', zoom: 'fit', pageBreaks: true, titleBlock: true, htmlComments: false, hyphenate: false };
+export const DEFAULT_PREFS: PagePrefs = { zoom: 'fit', pageBreaks: true, titleBlock: true, htmlComments: false, hyphenate: false };
 const PREFIX = 'qwrite.page.prefs:';
 
 export function sanitizePrefs(j: any): PagePrefs {
   const d = DEFAULT_PREFS;
   return {
-    target: j?.target === 'pdf' || j?.target === 'docx' || j?.target === 'html' ? j.target : d.target,
     zoom: ZOOMS.includes(j?.zoom) ? j.zoom : d.zoom,
     pageBreaks: typeof j?.pageBreaks === 'boolean' ? j.pageBreaks : d.pageBreaks,
     titleBlock: typeof j?.titleBlock === 'boolean' ? j.titleBlock : d.titleBlock,

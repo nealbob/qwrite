@@ -125,9 +125,17 @@ export function availableTargets(meta: Meta | null | undefined): PreviewTarget[]
   return out;
 }
 
-/** The first format listed (PDF when the document lists none). */
+/** The first format listed (PDF when the document lists none). The proof pane's first choice. */
 export function defaultTarget(meta: Meta | null | undefined): PreviewTarget {
   return availableTargets(meta)[0] ?? 'pdf';
+}
+
+/**
+ * What the page view lays its sheet out as: the first paged format listed (PDF or Word), else PDF. The page view
+ * is always a sheet (HTML has no page to draw a cover or margins on); the proof pane shows each real output.
+ */
+export function pageTarget(meta: Meta | null | undefined): Exclude<PreviewTarget, 'html'> {
+  return availableTargets(meta).find((t): t is Exclude<PreviewTarget, 'html'> => t !== 'html') ?? 'pdf';
 }
 
 interface Scope {

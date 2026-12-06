@@ -9,13 +9,13 @@ import { useAppState, useController } from '../ui/context';
 import { Modal } from '../ui/Dialogs';
 import { pageLayout } from '../page/plugin';
 import { getPagePrefs } from '../page/prefs';
-import { defaultTarget } from '../page/style';
+import { pageTarget } from '../page/style';
 import { closeStats, useStatsOpen } from './store';
 import { AuthorPicker } from '../review/ui';
 import { renderReport, type ReportExtras } from './report';
 import { fileUi, openFileDialog } from '../files/store';
 
-const TARGET_LABEL = { pdf: 'PDF', docx: 'Word', html: 'HTML' } as const;
+const TARGET_LABEL = { pdf: 'PDF', docx: 'Word' } as const;
 
 export function StatsDialog() {
   const open = useStatsOpen();
@@ -49,10 +49,9 @@ function StatsReport() {
   useEffect(() => void load(), [load]);
 
   const extras = useMemo<ReportExtras>(() => {
-    const prefs = getPagePrefs(path);
-    const target = prefs.target === 'auto' ? defaultTarget(meta as Record<string, unknown> | undefined) : prefs.target;
-    // Pages come from the page view's layout: only while it is laid out (visual mode), never for HTML.
-    if (target === 'html' || mode !== 'visual') return {};
+    const target = pageTarget(meta as Record<string, unknown> | undefined);
+    // Pages come from the page view's layout: only while it is laid out in pages (visual mode, page breaks on).
+    if (!getPagePrefs(path).pageBreaks || mode !== 'visual') return {};
     return { pages: pageLayout.get().pages, pagesOf: TARGET_LABEL[target] };
   }, [path, meta, mode]);
   const html = useMemo(() => (stats ? renderReport(stats, extras) : ''), [stats, extras]);
