@@ -107,7 +107,15 @@ export function lookupMeta(meta: Record<string, unknown> | undefined | null, key
   return s === '' ? null : s;
 }
 
-const NOISE = new Set(['format', 'execute', 'jupyter', 'filters', 'crossref', 'editor', 'engine', 'knitr', 'bibliography', 'csl', 'cite-method', 'toc', 'number-sections', 'from', 'to']);
+/** `text` with each `{{< meta key >}}` replaced by its value; unset fields and other shortcodes stay as written. */
+export function resolveMetaFields(text: string, meta: Record<string, unknown> | undefined | null): string {
+  return text.replace(/\{\{<[\s\S]*?>\}\}/g, (sc) => {
+    const key = metaKeyOf(sc);
+    return (key !== null ? lookupMeta(meta, key) : null) ?? sc;
+  });
+}
+
+const NOISE =new Set(['format', 'execute', 'jupyter', 'filters', 'crossref', 'editor', 'engine', 'knitr', 'bibliography', 'csl', 'cite-method', 'toc', 'number-sections', 'from', 'to']);
 
 /** Metadata keys worth offering in "Insert > Document field" (those with a printable value). */
 export function metaKeys(meta: Record<string, unknown> | undefined | null): string[] {

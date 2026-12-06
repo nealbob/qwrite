@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DocBlock } from '@qwrite/core/types';
 import { toPM } from '../pandoc/doc';
+import { resolveMetaFields } from '../pandoc/shortcode';
 import { pandoc, schema } from '../pandoc/testutil';
 import { computeDerived, isXrefCite, xrefText } from './derived';
 import { findSuggestMatch, suggestItems } from './suggest';
@@ -67,6 +68,16 @@ describe('derived', () => {
     expect(m.query).toBe('fi');
     const items = suggestItems(m.query, [{ id: 'fisher1925', title: 'Methods' }], d.xrefs);
     expect(items.map((i) => i.key)).toEqual(['fig-a', 'fig-two', 'fig-missing', 'fisher1925'].filter((k) => k !== 'fig-missing'));
+  });
+});
+
+describe('document fields in headings', () => {
+  it('keep the shortcode in the outline text, resolved from the front matter for display', () => {
+    const md = '# On {{< meta title >}}: {{< meta missing >}}\n';
+    const blocks: DocBlock[] = pandoc(md).map((b, i) => ({ id: `b${i}`, index: i, start: 0, end: 0, source: '', kind: 'other', ast: [b] }));
+    const [h] = computeDerived(toPM(blocks, schema)).outline;
+    expect(h.text).toBe('On {{< meta title >}}: {{< meta missing >}}');
+    expect(resolveMetaFields(h.text, { title: 'Rain' })).toBe('On Rain: {{< meta missing >}}');
   });
 });
 

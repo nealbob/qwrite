@@ -8,6 +8,7 @@ import { DEFAULT_PANE_W, dragPaneWidth, endPaneResize, setPanes, usePanes } from
 import { SourceControl } from '../git/GitUI';
 import { useStore } from '../state/store';
 import { pageConfig } from '../page/plugin';
+import { resolveMetaFields } from '../pandoc/shortcode';
 
 export interface SidePanelTab {
   id: string;
@@ -18,6 +19,7 @@ export interface SidePanelTab {
 function Outline() {
   const c = useController();
   const outline = useAppState((s) => s.derived.outline);
+  const meta = useAppState((s) => s.payload?.meta) as Record<string, unknown> | undefined;
   // Numbers only where the page shows them: number-sections (or the template) on, down to its depth.
   const secDepth = useStore(pageConfig, (p) => p.secDepth);
   if (!outline.length) return <p className="qw-muted">No headings yet.</p>;
@@ -27,7 +29,7 @@ function Outline() {
         <li key={i} style={{ paddingLeft: (h.level - 1) * 14 }}>
           <button onClick={() => c.goTo(h.pos)}>
             {h.number && h.level <= secDepth && <span className="qw-outline-num">{h.number}</span>}
-            {h.text || <em>(empty heading)</em>}
+            {resolveMetaFields(h.text, meta) || <em>(empty heading)</em>}
           </button>
         </li>
       ))}

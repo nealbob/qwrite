@@ -13,6 +13,7 @@ import { installLinkClicks } from './links';
 import { api } from '../api';
 import type { PandocBlock, ReferenceDocStyle } from '@qwrite/core/types';
 import { stringify } from '../pandoc/text';
+import { resolveMetaFields } from '../pandoc/shortcode';
 import { rectOf } from '../editor/nodeviews/common';
 import { useTemplateSpecs } from './templateStatus';
 import { isMac } from './modeKey';
@@ -289,6 +290,7 @@ function TitleBlock({ meta, showRest }: { meta: Record<string, unknown>; showRes
 /** A generated, clickable table of contents (uses the same outline and numbers as the side panel). */
 function Toc({ editor, depth, title, numbered, withPages }: { editor: Editor | null; depth: number; title: string; numbered: boolean; withPages: boolean }) {
   const outline = useAppState((s) => s.derived.outline);
+  const meta = useAppState((s) => s.payload?.meta) as Record<string, unknown> | undefined;
   const layout = useStore(pageLayout, (l) => l);
   const items = outline.filter((h) => h.level <= depth);
   if (!items.length) return null;
@@ -308,7 +310,7 @@ function Toc({ editor, depth, title, numbered, withPages }: { editor: Editor | n
               }}
             >
               {numbered && h.number ? `${h.number} ` : ''}
-              {h.text}
+              {resolveMetaFields(h.text, meta)}
               {withPages && <span className="qw-toc-page">{pageAt(layout, h.pos)}</span>}
             </a>
           </li>

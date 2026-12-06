@@ -783,11 +783,9 @@ button and View menu (open state, format, Auto and width in localStorage).
   raw): Enter / leaving the field commits through `PATCH /api/doc/frontmatter`,
   Escape cancels, and the hover × ("Remove title") is the only way to *remove
   the `title` key*: emptying the field and leaving it restores the previous
-  title (`page/title.ts`, `titlePatch` returns null for empty text). In source
-  mode a read-only block widget right after the front matter shows
-  "Title: … — from YAML `title:`" (`source/titleWidget.ts`, a CodeMirror
-  StateField decoration, not document text; no title, no widget); clicking it
-  moves the cursor to the `title:` line. It is not a body node, so
+  title (`page/title.ts`, `titlePatch` returns null for empty text). Source
+  mode shows nothing extra for it: the title lives in the front matter, and a
+  body that wants it refers to the metadata field explicitly. It is not a body node, so
   exports use Quarto's normal title block and the title appears once. Without
   a title the page shows only a faint, non-printing "Add title" on hover in the
   top margin (`.qw-title-add`); Insert ▸ Title shows and focuses an empty field

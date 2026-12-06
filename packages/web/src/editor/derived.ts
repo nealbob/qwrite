@@ -130,8 +130,10 @@ export function computeDerived(doc: PMNode): Derived {
           for (let i = a.level; i < sec.length; i++) sec[i] = 0;
           number = sec.slice(0, a.level).join('.').replace(/^(0\.)+/, '');
         }
-        outline.push({ level: a.level, text: node.textContent, pos, number });
-        if (!a.autoId) add(a.pattr?.[0], 'sec', pos, node.textContent, number);
+        // textContent skips atoms: keep shortcodes as written, for display to resolve (resolveMetaFields).
+        const text = node.textBetween(0, node.content.size, '', (leaf) => (leaf.type.name === 'shortcode' ? leaf.attrs.text : ''));
+        outline.push({ level: a.level, text, pos, number });
+        if (!a.autoId) add(a.pattr?.[0], 'sec', pos, text, number);
         break;
       }
       case 'figure':
