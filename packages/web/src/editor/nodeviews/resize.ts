@@ -23,7 +23,8 @@ export function usePictureResize(props: NodeViewProps, key: 'imgAttr' | 'pattr')
     const box = boxRef.current;
     // The block the percentage is of: the figure, or the picture's paragraph.
     let block = box?.parentElement ?? null;
-    while (block && getComputedStyle(block).display.startsWith('inline')) block = block.parentElement;
+    // (An inline picture's wrappers have no width of their own: inline, or `display: contents`.)
+    while (block && /^(inline|contents)/.test(getComputedStyle(block).display)) block = block.parentElement;
     if (!box || !block) return;
     const full = block.clientWidth;
     const startX = e.clientX;
