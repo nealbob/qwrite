@@ -7,7 +7,7 @@ import type { Editor } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import type { PandocAttr } from '@qwrite/core/types';
 import { Store } from '../state/store';
-import { setKv } from './nodeviews/FigureView';
+import { setKv } from './nodeviews/attr';
 
 /** The Styles tab's Cover page section: a request to bring it into view. */
 export const coverUi = new Store<{ reveal: number }>({ reveal: 0 });

@@ -6,7 +6,7 @@ import { crc32, writeZip } from '../src/tableNote.js';
 import { isTypstFormat, usesUnnumberedIds } from '../src/typstLabels.js';
 import { unwrapFloatTablesXml } from '../src/docxFloats.js';
 
-const JQAS = path.resolve(import.meta.dirname, '../../../templates/jqas/reference.docx');
+const JQAS = path.resolve(import.meta.dirname, './fixtures/templates/jqas/reference.docx');
 
 /** A .docx holding just these parts (stored, not deflated). */
 function docx(parts: Record<string, string>): Buffer {

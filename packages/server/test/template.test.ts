@@ -7,7 +7,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import YAML from 'yaml';
 import { normalizeTemplateSpec, splitExtensionFormat, splitPlaceholders } from '@qwrite/core';
 import {
-  BUNDLED_DIR,
   brandYml,
   buildReferenceDocx,
   extensionYml,
@@ -38,7 +37,7 @@ import { readReferenceDoc } from '../src/refdoc.js';
 import { readZip, writeZip, zipEntry } from '../src/tableNote.js';
 import { exportFormatKey } from '../src/export.js';
 import { createQwriteApp } from '../src/app.js';
-import { makeRepo, rmDir } from './helpers.js';
+import { BUNDLED_DIR, makeRepo, rmDir } from './helpers.js';
 
 const near = (a: number, b: number, e = 0.05) => expect(Math.abs(a - b)).toBeLessThan(e);
 
@@ -480,6 +479,10 @@ describe.skipIf(!hasQuarto)('template HTTP API', () => {
     'lists templates, uses a bundled one (format set through the front-matter PATCH) and regenerates',
     async () => {
       const r = await makeRepo();
+      // jqas and article are in My templates now: give the app a home that has them.
+      const oldHome = process.env.QWRITE_HOME;
+      process.env.QWRITE_HOME = path.join(r.dir, 'qwhome');
+      fsSync.cpSync(path.join(import.meta.dirname, 'fixtures', 'templates'), path.join(r.dir, 'qwhome', '.qwrite', 'templates'), { recursive: true });
       const qw = await createQwriteApp(r.docPath, { watch: false, webDist: path.join(r.dir, 'no-dist'), home: path.join(r.dir, 'home') });
       try {
         const port = await qw.listen(0);
@@ -522,6 +525,8 @@ describe.skipIf(!hasQuarto)('template HTTP API', () => {
         expect(['typst', 'system', 'none']).toContain(fonts.json.source);
         expect(Array.isArray(fonts.json.fonts)).toBe(true);
       } finally {
+        if (oldHome === undefined) delete process.env.QWRITE_HOME;
+        else process.env.QWRITE_HOME = oldHome;
         await qw.close();
         await rmDir(r.dir);
       }

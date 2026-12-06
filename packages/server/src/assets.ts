@@ -2,6 +2,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import chokidar, { type FSWatcher } from 'chokidar';
 
+/**
+ * A markdown picture; group 1 is its destination, which may hold spaces (`![](my plot.png)`, which Pandoc reads)
+ * and a pair of brackets (`plot (2).png`), with an optional quoted title after it.
+ */
+export const MD_IMAGE = /!\[(?:[^[\]]|\[[^\]]*\])*\]\(\s*(<[^>\n]+>|(?:[^()\s]|\([^()\n]*\)|[ \t]+(?!["')\s]))+)(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/g;
+
 /** Local image paths a document references (markdown `![](p)` and HTML `<img src>`), as written. */
 export function referencedImages(text: string): string[] {
   const out = new Set<string>();
@@ -17,7 +23,7 @@ export function referencedImages(text: string): string[] {
     }
     if (p) out.add(p);
   };
-  for (const m of text.matchAll(/!\[[^\]]*\]\(\s*(<[^>]+>|[^\s)]+)/g)) add(m[1]);
+  for (const m of text.matchAll(MD_IMAGE)) add(m[1]);
   for (const m of text.matchAll(/<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']/gi)) add(m[1]);
   return [...out];
 }

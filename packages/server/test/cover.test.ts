@@ -7,10 +7,10 @@ import YAML from 'yaml';
 import { normalizeTemplateSpec } from '@qwrite/core';
 import { spawnSync } from 'node:child_process';
 import { applyDocxCover, COVER_FILTER, coverCss, coverDivAttrs, coverDocumentXml, coverStylesXml, docxCoverStyles, quietIndexedMetaWarnings, solidPng, titlePageXml, typstCoverDefs, usesCover, usesTitleBlock } from '../src/cover.js';
-import { BUNDLED_DIR, extensionYml, hideTitleBlockStyles, listTemplates, makeTemplateThumbnail, newDocumentFromTemplate, patchDocumentXml, patchStylesXml, STARTER_FILE, typstPagePartial } from '../src/template.js';
+import { extensionYml, hideTitleBlockStyles, listTemplates, makeTemplateThumbnail, newDocumentFromTemplate, patchDocumentXml, patchStylesXml, STARTER_FILE, typstPagePartial } from '../src/template.js';
 import { authorNames } from '../src/gallery.js';
 import { readZip, writeZip, zipEntry } from '../src/tableNote.js';
-import { rmDir } from './helpers.js';
+import { BUNDLED_DIR, rmDir } from './helpers.js';
 
 const spec = (cover: unknown) => normalizeTemplateSpec({ name: 't', page: { paper: 'a4', margins: '2.5cm' }, cover }).spec;
 
@@ -40,7 +40,7 @@ describe('cover generators', () => {
   it('Typst: a page of its own with the picture as its background, and no title block when there is a cover', () => {
     const t = typstCoverDefs(s);
     // The template's cover as defaults a document's cover block can override.
-    expect(t).toContain('#let qw-cover(img: none, bleed: true, fill: rgb("#1F3A5F"), color: rgb("#FFFFFF"), pos: left, from-top: 255.12pt, body) = page(');
+    expect(t).toContain('#let qw-cover(img: none, bleed: true, wide: false, scale: 100%, fill: rgb("#1F3A5F"), color: rgb("#FFFFFF"), pos: left, from-top: 255.12pt, body) = page(');
     expect(t).toContain('background: if bleed and img != none { image(img, width: 100%, height: 100%, fit: "cover") } else { none },');
     // From the page's top edge, less the 2.5 cm top margin.
     expect(t).toContain('#pad(top: calc.max(0pt, from-top - 70.87pt))[');
@@ -48,8 +48,8 @@ describe('cover generators', () => {
     expect(t).toMatch(/#let qw-cover-title\(size: [\d.]+pt, fill: rgb\("#FFFFFF"\), body\)/);
     expect(t).toContain('#let qw-imprint(body)');
     const fw = typstCoverDefs(spec({ image: 'full-width' }));
-    expect(fw).toContain('bleed: false, fill: none, color: none');
-    expect(fw).toContain('#if not bleed and img != none { layout(size => { let im = image(img, width: size.width); if measure(im).height > 9cm { image(img, height: 9cm) }');
+    expect(fw).toContain('bleed: false, wide: false, scale: 100%, fill: none, color: none');
+    expect(fw).toContain('layout(size => { let im = image(img, width: size.width * scale); if measure(im).height > cap { image(img, height: cap) } else { im } })');
     expect(typstPagePartial(s)).toContain('$if(qwrite-cover)$');
   });
 
@@ -79,7 +79,7 @@ describe('cover generators', () => {
     expect(css).toContain('body:has(.cover) #title-block-header, body:has(.title-block) #title-block-header { display: none; }');
     expect(css).toContain('background: var(--qw-cover-bg, #1F3A5F);');
     // The template's image placement is the default; a cover block's class switches it.
-    expect(css).toContain('.cover:not(.qw-cover-fullwidth) img.qw-cover-image { position: absolute;');
+    expect(css).toContain('.cover:not(.qw-cover-pagewidth):not(.qw-cover-fullwidth) img.qw-cover-image { position: absolute;');
     expect(css).toContain('.cover.qw-cover-fullwidth img.qw-cover-image { display: inline-block;');
   });
 
@@ -182,7 +182,7 @@ describe('Word export: the cover pass', () => {
     `<w:p><w:pPr><w:pStyle w:val="CoverPicture" /></w:pPr><w:bookmarkStart w:id="910002" w:name="_qwcover_img"/><w:bookmarkEnd w:id="910002"/><w:r>${inline}</w:r></w:p>` +
     '<w:p><w:pPr><w:pStyle w:val="CoverTitle" /></w:pPr><w:r><w:t>Title</w:t></w:r></w:p>' +
     '<w:sectPr /></w:body></w:document>';
-  const page = { widthMm: 210, heightMm: 297 };
+  const page = normalizeTemplateSpec({ name: 'p', page: { paper: 'a4' } }).spec;
   const cover = { image: 'full-bleed' as const, background: '#1F3A5F', color: '#FFFFFF', align: 'left' as const, topPt: 255, sizes: { title: 34, subtitle: 17, note: 11 } };
 
   it('puts the picture behind the text at page size, cropped to the page, over the background', () => {
@@ -208,6 +208,16 @@ describe('Word export: the cover pass', () => {
       zipEntry('word/_rels/document.xml.rels', Buffer.from('<Relationships></Relationships>')),
       ...extra.map(([n, t]) => zipEntry(n, Buffer.from(t))),
     ]);
+
+  it('sizes a picture above the text: at text width, or across the page', () => {
+    const width = (r: { xml: string }) => Number(/<wp:extent cx="(\d+)"/.exec(r.xml)![1]);
+    const full = coverDocumentXml(docXml, { ...cover, background: null, image: 'full-width' }, page)!;
+    const m = page.page.margins;
+    expect(width(full)).toBeCloseTo(210 * 36000 - (m.left + m.right) * 12700, -2);
+    const wide = coverDocumentXml(docXml, { ...cover, background: null, image: 'page-width' }, page)!;
+    expect(width(wide)).toBe(210 * 36000);
+    expect(wide.xml).toContain(`<w:ind w:left="${-Math.round(m.left * 20)}"`);
+  });
 
   it('does nothing to a file without a cover', () => {
     expect(coverDocumentXml(`<w:document xmlns:w="${W}"><w:body><w:p /></w:body></w:document>`, cover, page)).toBeNull();
@@ -315,6 +325,11 @@ describe('starter documents', () => {
     // A second document shares the folder's styles and keeps the existing picture.
     const r2 = await newDocumentFromTemplate(path.join(tmp, 'second.qmd'), 'report', BUNDLED_DIR, fake);
     expect(r2.copiedAssets).toEqual([]);
-    await expect(newDocumentFromTemplate(path.join(tmp, 'x.qmd'), 'jqas', BUNDLED_DIR, fake)).rejects.toThrow(/no starter/);
+    // Styles only: a blank document.
+    const x = path.join(tmp, 'x.qmd');
+    expect((await newDocumentFromTemplate(x, 'jqas', BUNDLED_DIR)).title).toBe('JQAS manuscript');
+    const body = (await fs.readFile(x, 'utf8')).replace(/\r\n/g, '\n').replace(/^---\n[\s\S]*?\n---\n/, '');
+    expect(body.trim()).toBe('');
+    await expect(newDocumentFromTemplate(path.join(tmp, 'y.qmd'), 'no-such')).rejects.toThrow(/no template/);
   });
 });

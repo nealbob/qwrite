@@ -3,8 +3,8 @@
  * a plain div. The block's own attributes override the styles' cover for this document
  * (`background="#7A1F1F" image="full-width" color="#FFFFFF" align="center" top="8cm" title-size="40"`,
  * core's COVER_ATTRS), shown here as CSS variables over the sheet's. Covers are set in one place: the
- * Styles tab's Cover page section (which moves these attributes into the styles), which the Cover settings button, a click on the
- * cover picture and the cover's right-click menu open. The exports read the same attributes
+ * Styles tab's Cover page section (which moves these attributes into the styles), which the Cover settings button, the cover
+ * picture's popover and the cover's right-click menu open. The exports read the same attributes
  * (server/src/cover.ts).
  */
 import type { CSSProperties } from 'react';
@@ -62,14 +62,7 @@ export function CoverView(props: NodeViewProps) {
       className="qw-div qw-cover"
       style={style}
       data-image={image ?? undefined}
-      title="Cover page (::: {.cover}): right-click or click the picture for its settings"
-      onClick={(e: React.MouseEvent) => {
-        // The cover picture: its file and placement are in the cover settings.
-        if ((e.target as HTMLElement).matches('img.qw-inline-img, img')) {
-          e.preventDefault();
-          openCoverSettings(c);
-        }
-      }}
+      title="Cover page (::: {.cover}): right-click for its settings"
     >
       {pattr[0] && <LabelChip label={pattr[0]} props={props} />}
       <div className="qw-div-label" contentEditable={false}>

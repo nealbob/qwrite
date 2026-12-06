@@ -30,7 +30,7 @@ export {
   defaultCover,
   coverWithAttrs,
   coverSpecKey,
-  COVER_ATTRS,
+  COVER_ATTRS, COVER_IMAGES,
   lengthPt,
   splitPlaceholders,
   templateFormats,

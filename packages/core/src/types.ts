@@ -703,9 +703,11 @@ export interface TemplateSpec {
  * `color`, over `background`. `[text]{.cover-title}` / `.cover-subtitle` / `.cover-note` paragraphs get
  * the sizes. The cover page has no header or footer.
  */
+export type CoverImage = 'full-bleed' | 'page-width' | 'full-width';
+
 export interface TemplateCover {
-  /** `full-bleed`: the picture fills the whole page behind the text; `full-width`: it spans the text width above the text. */
-  image: 'full-bleed' | 'full-width';
+  /** `full-bleed`: the picture fills the whole page behind the text; `full-width`: it spans the text width above the text; `page-width`: it spans the whole page, edge to edge, above the text. */
+  image: CoverImage;
   /** Page colour of the cover only ('#RRGGBB'), or null for none. */
   background: string | null;
   /** Colour of the cover's text ('#RRGGBB'), or null for the template's text and heading colours. */
@@ -740,14 +742,16 @@ export interface TemplateInfo {
   name: string;
   title: string;
   description: string;
-  /** In the document's folder (or above), in My templates (`~/.qwrite/templates`), or bundled with qwrite. */
+  /** In the document's folder (or above), in My templates (`~/.qwrite/templates`) or bundled with qwrite. */
   source: 'project' | 'library' | 'bundled';
   /** Folder holding qwrite-template.yml (absolute). */
   dir: string;
   /** The template has a starter document (`template.qmd`) for File > New from template. */
   starter?: boolean;
-  /** It has a picture of its first page (`thumbnail.png`), served by `GET /api/template/thumbnail?name=`. */
+  /** It has a picture of its first page, served by `GET /api/template/thumbnail?name=&dir=`. */
   thumb?: boolean;
+  /** The picture is being drawn: ask again. */
+  thumbPending?: boolean;
   /** What its starter document begins with (File > Apply template offers these). */
   parts?: TemplatePart[];
   /** Paper ratio and look, for the template card: from the spec. */
@@ -896,8 +900,12 @@ export interface RecentCard extends RecentDoc {
   /** The qwrite template its formats use (`report` for `report-docx`), and that template's title. */
   template: string | null;
   templateTitle: string | null;
-  /** The template has a gallery picture (`GET /api/fs/recent-thumb?path=`). */
-  thumb: boolean;
+  /** Its picture (`GET /api/fs/recent-thumb?path=&template=`): its first page, else its template's. Changes when the picture does; null: none. */
+  thumb: string | null;
+  /** A picture of its first page is being drawn: ask again. */
+  thumbPending: boolean;
+  /** Where it is, for reading: its folder when it has one of its own, else the file. The home folder is left out. */
+  place: string;
   /** Last modified (ISO). */
   modified: string;
   words: number;

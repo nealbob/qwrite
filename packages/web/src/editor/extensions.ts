@@ -10,7 +10,7 @@ import { UndoRedo, Dropcursor, Gapcursor } from '@tiptap/extensions';
 import { ListKeymap } from '@tiptap/extension-list';
 import type { PandocAttr } from '@qwrite/core/types';
 import type { DocController } from './controller';
-import { schemaExtensions, fileUrl, commentId, retryImage } from './schema';
+import { schemaExtensions, commentId } from './schema';
 import { picturePlugin } from './pictures';
 import { suggestPlugin } from './suggest';
 import { labelPlugin } from './labelPlugin';
@@ -20,9 +20,9 @@ import { CiteView } from './nodeviews/CiteView';
 import { FootnoteView } from './nodeviews/FootnoteView';
 import { ShortcodeView } from './nodeviews/ShortcodeView';
 import { FigureView } from './nodeviews/FigureView';
+import { ImageView } from './nodeviews/ImageView';
 import { CalloutView, DivView, LockedView, RefsView, TableView } from './nodeviews/BlockViews';
 import { isHtmlComment, HtmlCommentSkip } from './htmlComment';
-import { stringify } from '../pandoc/text';
 import { reviewPlugin } from '../review/plugin';
 import { provisionalPlugin } from '../review/provisional';
 import { commentClipboardPlugin } from '../review/clipboard';
@@ -41,6 +41,7 @@ const REACT_VIEWS: Record<string, ViewComponent> = {
   footnote: FootnoteView,
   shortcode: ShortcodeView,
   figure: FigureView,
+  image: ImageView,
   callout: CalloutView,
   div: DivView,
   tableBlock: TableView,
@@ -79,16 +80,6 @@ const DOM_VIEWS: Record<string, (node: PMNode) => HTMLElement> = {
     e.dataset.cid = cid;
     e.title = `Comment ${cid}`;
     return e;
-  },
-  image: (n) => {
-    const img = document.createElement('img');
-    img.className = 'qw-inline-img';
-    retryImage(img);
-    img.src = fileUrl(n.attrs.src);
-    img.alt = stringify(n.attrs.alt);
-    const w = (n.attrs.pattr as PandocAttr)[2].find(([k]) => k === 'width')?.[1];
-    if (w) img.style.width = w;
-    return img;
   },
 };
 

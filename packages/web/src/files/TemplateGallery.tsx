@@ -1,7 +1,5 @@
 /**
- * File > New from template: the templates that have a starter document (`template.qmd`), as cards. A card
- * is a small page drawn from the template's spec (paper shape, cover background and title colour, heading
- * colour and fonts), so it is always current and nothing is stored. Choosing one asks for a file name
+ * File > New from template: the templates as cards, each a picture of its first page. Choosing one asks for a file name
  * (the file dialog in 'new' mode with `template`), then the server writes the starter, copies its assets
  * and installs the template. See docs/TEMPLATES_PLAN.md, phases 1 and 1b.
  */
@@ -16,26 +14,52 @@ const gallery = new Store<{ open: boolean }>({ open: false });
 export const openTemplateGallery = () => gallery.set({ open: true });
 const closeTemplateGallery = () => gallery.set({ open: false });
 
+/** Load a list, and again every few seconds while pictures in it are still being drawn. Returns the stop function. */
+export function whilePending(load: () => Promise<{ pending: boolean; show: () => void }>, onError: (e: Error) => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let live = true;
+  const go = () =>
+    load().then(
+      (r) => {
+        if (!live) return;
+        r.show();
+        if (r.pending) timer = setTimeout(go, 2500);
+      },
+      (e) => live && onError(e instanceof Error ? e : new Error(String(e))),
+    );
+  void go();
+  return () => {
+    live = false;
+    clearTimeout(timer);
+  };
+}
+
+/** Where a template that is not QWrite's own comes from. */
+export function TemplateSource({ t }: { t: TemplateInfo }) {
+  if (t.source === 'bundled') return null;
+  // A folder's templates are in its `_extensions`.
+  const folder = t.dir.split(/[\\/]_extensions[\\/]/)[0].split(/[\\/]/).pop();
+  return <span className="qw-tg-src">{t.source === 'library' ? 'My templates' : `From ${folder}`}</span>;
+}
+
 /** The templates, bundled ones after the project's (as the server lists them). */
 export function useTemplates(): { templates: TemplateInfo[] | null; error: string | null } {
   const [templates, setTemplates] = useState<TemplateInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    api
-      .templateList()
-      .then((r) => live && setTemplates(r.templates))
-      .catch((e) => live && setError(e instanceof Error ? e.message : String(e)));
-    return () => {
-      live = false;
-    };
-  }, []);
+  useEffect(
+    () =>
+      whilePending(async () => {
+        const r = await api.templateList();
+        return { pending: r.templates.some((t) => t.thumbPending), show: () => setTemplates(r.templates) };
+      }, (e) => setError(e.message)),
+    [],
+  );
   return { templates, error };
 }
 
 /**
- * The small page on a card: the template's first page as rendered (thumbnail.png) when it has one, else a
- * page drawn from the spec.
+ * The small page on a card: the template's first page as rendered, or until there is one, a page drawn from
+ * the spec.
  */
 export function CardPage({ t }: { t: TemplateInfo }) {
   const card = t.card;
@@ -46,7 +70,7 @@ export function CardPage({ t }: { t: TemplateInfo }) {
   if (t.thumb)
     return (
       <div className="qw-tg-page is-thumb" style={style}>
-        <img src={`/api/template/thumbnail?name=${encodeURIComponent(t.name)}`} alt="" draggable={false} />
+        <img src={`/api/template/thumbnail?name=${encodeURIComponent(t.name)}&dir=${encodeURIComponent(t.dir)}`} alt="" draggable={false} />
       </div>
     );
   const head = card?.headingColor ?? '#222';
@@ -58,7 +82,7 @@ export function CardPage({ t }: { t: TemplateInfo }) {
       <div className="qw-tg-page is-cover" style={{ ...style, background: bg, color: fg, textAlign: cover.align }}>
         {cover.image === 'full-bleed' && <div className="qw-tg-bleed" />}
         <div className="qw-tg-cover-text" style={{ top: `${topPct}%`, fontFamily: card?.headingFont }}>
-          {cover.image === 'full-width' && <div className="qw-tg-picture" />}
+          {cover.image !== 'full-bleed' && <div className="qw-tg-picture" />}
           <div className="qw-tg-cover-title">{t.title}</div>
           <div className="qw-tg-line" style={{ width: '45%', background: 'currentColor', opacity: 0.6 }} />
         </div>
@@ -83,11 +107,9 @@ export function CardPage({ t }: { t: TemplateInfo }) {
 
 /** The template cards; choosing one asks where to save the new document. */
 export function TemplateCards({ onChosen }: { onChosen?: () => void }) {
-  const { templates: all, error } = useTemplates();
-  const templates = all?.filter((t) => t.starter);
+  const { templates, error } = useTemplates();
   if (error) return <p className="qw-missing-note">{error}</p>;
   if (!templates) return <p className="qw-muted qw-small">Loading templates…</p>;
-  if (!templates.length) return <p className="qw-muted qw-small">No templates with a starter document.</p>;
   return (
     <ul className="qw-tg-grid" aria-label="Templates">
       {templates.map((t) => (
@@ -102,8 +124,7 @@ export function TemplateCards({ onChosen }: { onChosen?: () => void }) {
           >
             <CardPage t={t} />
             <span className="qw-tg-name">{t.title}</span>
-            {t.source === 'project' && <span className="qw-tg-src">this folder</span>}
-            {t.source === 'library' && <span className="qw-tg-src">My templates</span>}
+            <TemplateSource t={t} />
           </button>
         </li>
       ))}

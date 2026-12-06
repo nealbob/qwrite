@@ -432,8 +432,8 @@ export function normalizeTemplateSpec(raw: unknown, fallbackName = 'template'): 
     const c = defaultCover(spec);
     const img = text(cv.image, 'cover.image');
     if (img != null) {
-      if (img === 'full-bleed' || img === 'full-width') c.image = img;
-      else errors.push('"cover.image" must be full-bleed (the picture fills the page behind the text) or full-width (the picture spans the text width)');
+      if (isCoverImage(img)) c.image = img;
+      else errors.push('"cover.image" must be full-bleed (the picture fills the page behind the text), page-width (it spans the page from edge to edge) or full-width (it spans the text width)');
     }
     if (cv.background != null && cv.background !== 'none') c.background = color(cv.background, 'cover.background');
     if (cv.color != null) c.color = color(cv.color, 'cover.color');
@@ -459,6 +459,9 @@ export function normalizeTemplateSpec(raw: unknown, fallbackName = 'template'): 
  */
 export const COVER_ATTRS = ['image', 'background', 'color', 'align', 'top', 'title-size', 'subtitle-size', 'note-size'] as const;
 
+export const COVER_IMAGES = ['full-bleed', 'page-width', 'full-width'] as const;
+const isCoverImage = (v: string): v is (typeof COVER_IMAGES)[number] => (COVER_IMAGES as readonly string[]).includes(v);
+
 /** The spec's `cover:` key for a cover block attribute. */
 export const coverSpecKey = (attr: string): string => attr.replace(/-size$/, '');
 
@@ -479,8 +482,8 @@ export function coverWithAttrs(base: TemplateCover, attrs: Record<string, string
     if (!(COVER_ATTRS as readonly string[]).includes(k)) continue;
     overridden = true;
     if (k === 'image') {
-      if (v === 'full-bleed' || v === 'full-width') c.image = v;
-      else errors.push(`cover image="${v}": use full-bleed or full-width`);
+      if (isCoverImage(v)) c.image = v;
+      else errors.push(`cover image="${v}": use full-bleed, page-width or full-width`);
     } else if (k === 'background' || k === 'color') {
       if (v === 'none' || v === '') c[k] = null;
       else {

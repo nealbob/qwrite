@@ -3,7 +3,7 @@ import type { RecentCard } from '@qwrite/core/types';
 import { api } from '../api';
 import { useController } from '../ui/context';
 import { openFileDialog, openPath } from './store';
-import { TemplateCards } from './TemplateGallery';
+import { TemplateCards, whilePending } from './TemplateGallery';
 
 /** "3 days ago", "today", or a date. */
 function ago(iso: string): string {
@@ -16,33 +16,27 @@ function ago(iso: string): string {
   return new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-const folderOf = (p: string) => p.replace(/[\\/][^\\/]*$/, '');
-
-/** A recent document's card: its template's picture (or a plain page), title, authors, template, folder. */
-function DocCard({ d, onOpen }: { d: RecentCard; onOpen: () => void }) {
+/** A recent document: its first page (or its template's, or a plain page), title, authors, and where it is. */
+function DocRow({ d, onOpen }: { d: RecentCard; onOpen: () => void }) {
   const title = d.title ?? d.name.replace(/\.(qmd|md)$/i, '');
+  const facts = [d.author, d.templateTitle, d.words ? `${d.words.toLocaleString()} words` : null, ago(d.openedAt || d.modified)];
   return (
     <li>
-      <button className="qw-tg-card qw-dg-card" title={d.path} onClick={onOpen}>
-        {d.thumb && d.template ? (
-          <div className="qw-tg-page is-thumb" style={{ aspectRatio: '210 / 297' }}>
-            <img src={`/api/fs/recent-thumb?path=${encodeURIComponent(d.path)}&template=${encodeURIComponent(d.template)}`} alt="" draggable={false} />
-          </div>
-        ) : (
-          <div className="qw-tg-page" style={{ aspectRatio: '210 / 297' }}>
-            <div className="qw-tg-title">{title}</div>
-            {[90, 96, 84, 92, 70, 88, 94, 60].map((x, i) => (
-              <div key={i} className="qw-tg-line" style={{ width: `${x}%` }} />
-            ))}
-          </div>
-        )}
-        <span className="qw-tg-name">{title}</span>
-        {d.author && <span className="qw-tg-src">{d.author}</span>}
-        <span className="qw-tg-src">
-          {[d.templateTitle, d.words ? `${d.words.toLocaleString()} words` : null, ago(d.openedAt || d.modified)].filter(Boolean).join(' · ')}
-        </span>
-        <span className="qw-tg-path">
-          {d.name} · {folderOf(d.path)}
+      <button className="qw-dl-row" title={d.path} onClick={onOpen}>
+        <div className={`qw-tg-page${d.thumb ? ' is-thumb' : ''}`}>
+          {d.thumb ? (
+            <img src={`/api/fs/recent-thumb?path=${encodeURIComponent(d.path)}&template=${encodeURIComponent(d.template ?? '')}&v=${encodeURIComponent(d.thumb)}`} alt="" draggable={false} />
+          ) : (
+            [60, 96, 84, 92, 70, 88, 94, 60].map((x, i) => <div key={i} className="qw-tg-line" style={{ width: `${x}%` }} />)
+          )}
+        </div>
+        <span className="qw-dl-text">
+          <span className="qw-dl-title">{title}</span>
+          {d.subtitle && <span className="qw-dl-sub">{d.subtitle}</span>}
+          <span className="qw-dl-facts">{facts.filter(Boolean).join(' · ')}</span>
+          <span className="qw-dl-facts qw-dl-place">
+            <bdi>{d.place}</bdi>
+          </span>
         </span>
       </button>
     </li>
@@ -56,12 +50,17 @@ export function StartScreen() {
   const [tab, setTab] = useState<'recent' | 'new' | null>(null);
   const [q, setQ] = useState('');
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    api
-      .fsRecentCards()
-      .then((r) => setCards(r.cards))
-      .catch(() => setCards([]));
-  }, []);
+  useEffect(
+    () =>
+      whilePending(
+        async () => {
+          const r = await api.fsRecentCards();
+          return { pending: r.cards.some((d) => d.thumbPending), show: () => setCards(r.cards) };
+        },
+        () => setCards((c) => c ?? []),
+      ),
+    [],
+  );
   // Recent documents first when there are any; otherwise the templates.
   const shown = tab ?? (cards === null ? null : cards.length ? 'recent' : 'new');
   const filtered = useMemo(() => {
@@ -103,9 +102,9 @@ export function StartScreen() {
             cards && cards.length ? (
               <>
                 {cards.length > 8 && <input className="qw-input qw-start-search" placeholder="Search by title, author, template or file name" value={q} onChange={(e) => setQ(e.target.value)} />}
-                <ul className="qw-tg-grid" aria-label="Recent documents">
+                <ul className="qw-dl" aria-label="Recent documents">
                   {filtered.map((d) => (
-                    <DocCard key={d.path} d={d} onOpen={() => void open(d.path)} />
+                    <DocRow key={d.path} d={d} onOpen={() => void open(d.path)} />
                   ))}
                 </ul>
                 {!filtered.length && <p className="qw-muted qw-small">No recent document matches.</p>}

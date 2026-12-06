@@ -428,6 +428,7 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
     // A template's `::: {.cover}` is drawn as its cover page (page.css); without a template it stays a plain div.
     style.cover ? 'qw-cover-on' : '',
     style.cover?.image === 'full-bleed' ? 'qw-cover-bleed' : '',
+    style.cover?.image === 'page-width' ? 'qw-cover-wide' : '',
   ].join(' ');
   return (
     <div ref={wrapRef} className="qw-zoom" style={{ zoom, display: visible ? undefined : 'none' }}>

@@ -6,9 +6,9 @@ import { afterAll, describe, expect, it } from 'vitest';
 import YAML from 'yaml';
 import { coverWithAttrs, defaultCover, defaultTemplateSpec, normalizeTemplateSpec } from '@qwrite/core';
 import { headingsOnly, referencedFiles, saveDocumentAsTemplate, settingsFromMeta, stripCoverAttrs } from '../src/saveTemplate.js';
-import { BUNDLED_DIR, listTemplates, newDocumentFromTemplate, SPEC_FILE, STARTER_FILE } from '../src/template.js';
+import { listTemplates, newDocumentFromTemplate, SPEC_FILE, STARTER_FILE } from '../src/template.js';
 import { writeZip, zipEntry } from '../src/tableNote.js';
-import { rmDir } from './helpers.js';
+import { BUNDLED_DIR, rmDir } from './helpers.js';
 
 const fakeBase = () =>
   writeZip([

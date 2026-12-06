@@ -1,15 +1,17 @@
 /**
  * The start screen's gallery of recent documents (docs/TEMPLATES_PLAN.md, phase 1b): each recent document as a
- * card, read from its front matter (title, subtitle, authors, the qwrite template its formats use), with the
- * template's picture when it has one. A document's own first page is not rendered here (that would be a
- * Quarto render per card).
+ * card, read from its front matter (title, subtitle, authors, the qwrite template its formats use), with a picture
+ * of its first page (thumbs.ts), or of its template's until that is drawn.
  */
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import YAML from 'yaml';
 import { countWords, splitExtensionFormat } from '@qwrite/core';
 import type { RecentCard, RecentDoc } from '@qwrite/core/types';
 import { yamlParts } from './doc.js';
+import { hasOwnFolder } from './docfolder.js';
+import type { ThumbService } from './thumbs.js';
 import { findExtensionDir, formatKeys, parentTemplate, readSpec, sourceTemplateDir, templateThumbnail } from './template.js';
 
 type Obj = Record<string, unknown>;
@@ -37,7 +39,14 @@ function templateOf(meta: Obj): string | null {
   return null;
 }
 
-export async function recentCard(r: RecentDoc): Promise<RecentCard | null> {
+/** Where a document is: its own folder, else its file; inside the home folder, from there. */
+export function placeOf(docPath: string, home = os.homedir()): string {
+  const p = hasOwnFolder(docPath) ? path.dirname(docPath) : docPath;
+  const rel = path.relative(home, p);
+  return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : p;
+}
+
+export async function recentCard(r: RecentDoc, thumbs: ThumbService, draw = false): Promise<RecentCard | null> {
   let raw: string;
   let modified = r.openedAt;
   try {
@@ -65,6 +74,7 @@ export async function recentCard(r: RecentDoc): Promise<RecentCard | null> {
     const src = found?.hasSpec ? found.dir : sourceTemplateDir(template);
     if (src) templateTitle = await readSpec(src).then((s) => s.parsed.spec.title, () => null);
   }
+  const own = thumbs.document(r.path, meta, draw);
   return {
     ...r,
     title: text(meta.title),
@@ -72,19 +82,21 @@ export async function recentCard(r: RecentDoc): Promise<RecentCard | null> {
     author: authorNames(meta.author),
     template,
     templateTitle,
-    thumb: !!template && !!templateThumbnail(path.dirname(r.path), template),
+    thumb: own.file ? path.basename(own.file) : template && templateThumbnail(path.dirname(r.path), template) ? 'template' : null,
+    thumbPending: own.pending,
+    place: placeOf(r.path),
     modified,
     words: countWords(parts ? parts.rest : raw),
   };
 }
 
-export async function recentCards(list: RecentDoc[]): Promise<RecentCard[]> {
-  const out = await Promise.all(list.map((r) => recentCard(r).catch(() => null)));
+export async function recentCards(list: RecentDoc[], thumbs: ThumbService, draw = false): Promise<RecentCard[]> {
+  const out = await Promise.all(list.map((r) => recentCard(r, thumbs, draw).catch(() => null)));
   return out.filter((c): c is RecentCard => !!c);
 }
 
-/** The picture for a recent document's card: its template's, when the path is one of the recent documents. */
-export function recentThumb(list: RecentDoc[], docPath: string, template: string): string | null {
+/** The picture for a recent document's card, when the path is one of the recent documents. */
+export function recentThumb(list: RecentDoc[], thumbs: ThumbService, docPath: string, template: string): string | null {
   const hit = list.find((r) => path.resolve(r.path).toLowerCase() === path.resolve(docPath).toLowerCase());
-  return hit ? templateThumbnail(path.dirname(hit.path), template) : null;
+  return hit ? (thumbs.ofDocument(hit.path) ?? templateThumbnail(path.dirname(hit.path), template)) : null;
 }

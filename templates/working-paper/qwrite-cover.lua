@@ -66,7 +66,7 @@ end
 local function overrides(d)
   local a = d.attributes
   local o = {}
-  if a.image == 'full-bleed' or a.image == 'full-width' then o.image = a.image end
+  if a.image == 'full-bleed' or a.image == 'page-width' or a.image == 'full-width' then o.image = a.image end
   if a.background == 'none' then o.background = 'none' elseif hexcolor(a.background) then o.background = hexcolor(a.background) end
   if hexcolor(a.color) then o.color = hexcolor(a.color) end
   if a.align == 'left' or a.align == 'center' or a.align == 'right' then o.align = a.align end
@@ -80,14 +80,28 @@ local function overrides(d)
   return o
 end
 
+-- A width such as 60% on the cover picture, as a number of percent.
+local function percent(i)
+  local n = tonumber(((i.attributes.width or ''):match('^%s*([%d%.]+)%%%s*$')))
+  if n and n > 0 and n <= 100 then return n end
+  return nil
+end
+
+-- Pandoc writes a space in a file name as %20; Typst wants the file's name.
+local function file_name(src)
+  if src:match('^%a[%w+.-]+:') then return src end
+  return (src:gsub('%%(%x%x)', function(h) return string.char(tonumber(h, 16)) end))
+end
+
 local function cover_typst(d)
   local o = overrides(d)
-  local img
+  local img, pct
   local out = pandoc.List()
   for _, b in ipairs(d.content) do
     local i = (not img) and image_of(b) or nil
     if i then
-      img = i.src
+      img = file_name(i.src)
+      pct = percent(i)
     else
       local cls, span = only_span(b)
       if cls then
@@ -106,7 +120,11 @@ local function cover_typst(d)
     end
   end
   local args = { 'img: ' .. (img and tstr(img) or 'none') }
-  if o.image then args[#args + 1] = 'bleed: ' .. tostring(o.image == 'full-bleed') end
+  if pct then args[#args + 1] = 'scale: ' .. pct .. '%' end
+  if o.image then
+    args[#args + 1] = 'bleed: ' .. tostring(o.image == 'full-bleed')
+    args[#args + 1] = 'wide: ' .. tostring(o.image == 'page-width')
+  end
   if o.background then args[#args + 1] = 'fill: ' .. (o.background == 'none' and 'none' or ('rgb("' .. o.background .. '")')) end
   if o.color then args[#args + 1] = 'color: rgb("' .. o.color .. '")' end
   if o.align then args[#args + 1] = 'pos: ' .. o.align end
@@ -124,9 +142,11 @@ local function cover_docx(d)
     local i = (not pic) and image_of(b) or nil
     if i then
       -- Kept on the cover page when Word shows it at text width (a plain quarto render); qwrite's export
-      -- puts a full-bleed picture behind the text instead, keeping its proportions.
+      -- gives it the size or placement the cover asks for (see coverDocumentXml).
+      local pct = percent(i)
       if not i.attributes.width and not i.attributes.height then i.attributes.height = '9cm' end
       pic = pandoc.List({ bookmark('_qwcover_img'), i })
+      if pct then pic:insert(1, bookmark('_qwcover_pct' .. math.floor(pct + 0.5))) end
       out:insert(styled('Cover Picture', pic))
     else
       local cls, span = only_span(b)
@@ -154,7 +174,8 @@ local function cover_html(d)
     if o[k] then vars[#vars + 1] = '--qw-cover-' .. k .. ': ' .. o[k] .. 'pt' end
   end
   if #vars > 0 then d.attributes.style = table.concat(vars, '; ') end
-  if o.image then d.classes:insert(o.image == 'full-bleed' and 'qw-cover-bleed' or 'qw-cover-fullwidth') end
+  local classes = { ['full-bleed'] = 'qw-cover-bleed', ['page-width'] = 'qw-cover-pagewidth', ['full-width'] = 'qw-cover-fullwidth' }
+  if o.image then d.classes:insert(classes[o.image]) end
   for _, k in ipairs({ 'image', 'background', 'color', 'align', 'top', 'title-size', 'subtitle-size', 'note-size' }) do d.attributes[k] = nil end
   local first = true
   local content = pandoc.List()

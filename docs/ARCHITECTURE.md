@@ -1127,7 +1127,10 @@ docs/TEMPLATES_PLAN.md phase 3). In a document on a qwrite template:
 
 - The first top-level `::: {.cover}` div is the cover page. Its first picture
   is placed by `cover.image`: `full-bleed` (behind the text, cropped to fill
-  the page) or `full-width` (above the text, at text width). The text starts
+  the page), `page-width` (above the text, from one edge of the page to the
+  other) or `full-width` (above the text, at text width or the picture's own
+  `width`). The last two leave the title 7 cm: a taller picture is cropped
+  (`page-width`) or narrowed (`full-width`). The text starts
   `cover.top` below the page's top edge, in `cover.color`, on
   `cover.background` (cover page only); a paragraph that is only a
   `[…]{.cover-title}` / `.cover-subtitle` / `.cover-note` span gets that size.
@@ -1183,23 +1186,27 @@ template for the document's folder, copies `assets/` beside the document
 bundled template is a copy of its spec only, so its starter comes from the
 bundled folder (`starterDir`; `listTemplates` marks it `starter`). `GET
 /api/template/list?dir=` works with no document open. The start screen and
-File > New from template… show the templates with a starter as cards
-(`web/src/files/TemplateGallery.tsx`), each a small page drawn from the spec
-(paper shape, cover colours, heading colour and font), then the file dialog
-in `new` mode with the template.
+File > New from template… show the templates as cards
+(`web/src/files/TemplateGallery.tsx`), then the file dialog in `new` mode with
+the template.
 
 **Template pictures**: `thumbnail.png` beside a template's spec is its starter's first page as rendered
 (`makeTemplateThumbnail`: the starter made in a scratch project, rendered to Typst with `keep-typ`, page 1
 drawn by `quarto typst compile --pages 1 --ppi 36`). Bundled ones are made by `node
 scripts/make-thumbnails.mjs` (after a build) and committed; Save as template makes one in the background.
-`TemplateInfo.thumb`; `GET /api/template/thumbnail?name=` (the document's folder's template, else the
-one it came from). Cards without one are drawn from the spec.
+`TemplateInfo.thumb`; `GET /api/template/thumbnail?name=&dir=`. A template without one gets its picture from
+`ThumbService` (`server/src/thumbs.ts`), which draws in the background, two at a time, and keeps the pictures in
+`~/.qwrite/thumbs/` until the template or document changes. Lists asked for with `draw=1` start it; the web app asks
+again while `thumbPending` (`whilePending`). Until then the card is drawn from the spec.
+
+**Where templates come from**: the document's own `_extensions/`, My templates (`~/.qwrite/templates`) and the bundled ones; templates in other documents' folders are not offered. One with styles only starts a blank document (front matter only).
 
 **Start screen gallery**: two tabs, *Recent documents* (first when there are any) and *New from a
 template*. `GET /api/fs/recent-cards` (`server/src/gallery.ts`) reads each recent document's front
 matter (title, subtitle, authors, the template its formats use) with its word count and dates; the
-card's picture is its template's (`GET /api/fs/recent-thumb?path=&template=`, for recent documents
-only), else a plain page. A search box filters past eight cards. The recent list keeps 40 (File > Open
+row's picture is its own first page (`makeDocumentThumbnail`: a scratch copy rendered without running code), else its
+template's (`GET /api/fs/recent-thumb?path=&template=`, for recent documents only), else a plain page. `place` is the
+document's folder, or its file when it shares a folder. A search box filters past eight cards. The recent list keeps 40 (File > Open
 recent shows 12).
 
 **Text from a template**: File > New from template credits the starter's text (QWrite's start

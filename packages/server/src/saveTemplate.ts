@@ -11,6 +11,7 @@
  * - The pictures, bibliographies and citation style it refers to, copied into `assets/` with the links
  *   rewritten.
  */
+import { MD_IMAGE } from './assets.js';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
@@ -66,7 +67,8 @@ export function headingsOnly(body: string): string {
 /** Local files a document refers to: pictures in the text, `bibliography:` and `csl:` in the front matter. */
 export function referencedFiles(md: string, meta: Obj): string[] {
   const out = new Set<string>();
-  for (const m of md.matchAll(/!\[[^\]]*\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+"[^"]*")?\s*\)/g)) out.add(m[1] ?? m[2]);
+  // Pandoc writes a space in a file name as %20.
+  for (const m of md.matchAll(MD_IMAGE)) out.add(m[1].replace(/^<|>$/g, '').replace(/%20/g, ' '));
   const add = (v: unknown) => {
     if (typeof v === 'string') out.add(v);
     else if (Array.isArray(v)) v.forEach(add);

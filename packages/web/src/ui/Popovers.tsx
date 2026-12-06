@@ -3,7 +3,10 @@ import type { PandocAttr } from '@qwrite/core/types';
 import { api } from '../api';
 import { renderTex } from '../editor/katex';
 import { EMPTY_ATTR } from '../editor/schema';
-import { setKv } from '../editor/nodeviews/FigureView';
+import { setKv } from '../editor/nodeviews/attr';
+import { filePath } from '../editor/schema';
+import { inCover } from '../editor/cover';
+import { openCoverSettings } from '../editor/nodeviews/CoverView';
 import { KIND_NAME, KIND_PREFIX, collectLabels, labelKind, labelOf, referencesTo, renameReferences, setLabelOn, validateLabel, withPrefix } from '../editor/labels';
 import type { DocController } from '../editor/controller';
 import type { PopoverTarget } from '../state/app';
@@ -241,32 +244,51 @@ function FootnotePopover({ target }: { target: PopoverTarget }) {
   );
 }
 
-/** Image path and width of a figure (the label has its own chip). */
+/** Image path and width of a picture: a figure, or one without a caption (a figure's label has its own chip). */
 function FigurePopover({ target }: { target: PopoverTarget }) {
   const c = useController();
-  const node = nodeAt(c, target.pos, 'figure');
-  const imgAttr = (node?.attrs.imgAttr ?? EMPTY_ATTR) as PandocAttr;
-  const [src, setSrc] = useState<string>(node?.attrs.src ?? '');
-  const [width, setWidth] = useState(imgAttr[2].find(([k]) => k === 'width')?.[1] ?? '');
+  const figure = nodeAt(c, target.pos, 'figure');
+  const node = figure ?? nodeAt(c, target.pos, 'image');
+  const key = figure ? 'imgAttr' : 'pattr';
+  const attr = (node?.attrs[key] ?? EMPTY_ATTR) as PandocAttr;
+  const written: string = node?.attrs.src ?? '';
+  const [src, setSrc] = useState(filePath(written));
+  const [width, setWidth] = useState(attr[2].find(([k]) => k === 'width')?.[1] ?? '');
   if (!node) return null;
+  const cover = !!c.editor && inCover(c.editor, target.pos);
   const done = () => {
-    updateNode(c, target.pos, 'figure', { src: src.trim(), imgAttr: setKv(imgAttr, 'width', width.trim() || null) });
+    // An unchanged name stays as it is written (`%20` for a space).
+    const next = src.trim() === filePath(written) ? written : src.trim();
+    const w = /^\d+(\.\d+)?$/.test(width.trim()) ? `${width.trim()}%` : width.trim();
+    updateNode(c, target.pos, node.type.name, { src: next, [key]: setKv(attr, 'width', w || null) });
     close(c);
   };
   return (
     <Shell target={target}>
-      <div className="qw-pop-title">Figure image</div>
+      <div className="qw-pop-title">{figure ? 'Figure image' : cover ? 'Cover picture' : 'Picture'}</div>
       <label className="qw-inline-label">
         Image
         <input className="qw-input" autoFocus value={src} onChange={(e) => setSrc(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && done()} />
-      </label>      <label className="qw-inline-label">
+      </label>
+      <label className="qw-inline-label">
         Width
-        <input className="qw-input" placeholder="e.g. 60%" value={width} onChange={(e) => setWidth(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && done()} />
+        <input className="qw-input" placeholder="e.g. 60% of the text width" value={width} onChange={(e) => setWidth(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && done()} />
       </label>
       <div className="qw-row">
         <button className="qw-btn qw-btn-primary" onClick={done}>
           Done
         </button>
+        {cover && (
+          <button
+            className="qw-btn"
+            onClick={() => {
+              close(c);
+              openCoverSettings(c);
+            }}
+          >
+            Cover settings…
+          </button>
+        )}
       </div>
     </Shell>
   );

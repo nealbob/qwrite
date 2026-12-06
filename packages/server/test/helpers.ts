@@ -1,3 +1,5 @@
+import fsSync from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -124,3 +126,15 @@ export function baselineRefOf(dir: string, file = 'paper.qmd'): string {
   const t = tipRef(dir);
   return t === 'HEAD' ? `refs/qwrite/reviewed/${file}` : t.replace('refs/qwrite/work/', 'refs/qwrite/base/');
 }
+
+/**
+ * The bundled templates plus test fixtures of two that are no longer bundled (jqas, article: they live in
+ * My templates now), in one folder, so tests can still start from them.
+ */
+export const BUNDLED_DIR: string = (() => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const out = fsSync.mkdtempSync(path.join(os.tmpdir(), 'qw-bundled-'));
+  fsSync.cpSync(path.resolve(here, '..', '..', '..', 'templates'), out, { recursive: true });
+  fsSync.cpSync(path.join(here, 'fixtures', 'templates'), out, { recursive: true });
+  return out;
+})();

@@ -11,7 +11,7 @@ import { Store, useStore } from '../state/store';
 import { Modal } from '../ui/Dialogs';
 import { useAppState, useController } from '../ui/context';
 import { stylesReplaced } from '../ui/TemplateEditor';
-import { CardPage, useTemplates } from './TemplateGallery';
+import { CardPage, TemplateSource, useTemplates } from './TemplateGallery';
 
 const ui = new Store<{ open: boolean }>({ open: false });
 export const openApplyTemplate = () => ui.set({ open: true });
@@ -71,8 +71,7 @@ function Dialog() {
                 <button className="qw-tg-card" title={x.description} onClick={() => (setT(x), setMode('styles'))}>
                   <CardPage t={x} />
                   <span className="qw-tg-name">{x.title}</span>
-                  {x.source === 'project' && <span className="qw-tg-src">this folder</span>}
-                  {x.source === 'library' && <span className="qw-tg-src">My templates</span>}
+                  <TemplateSource t={x} />
                 </button>
               </li>
             ))}

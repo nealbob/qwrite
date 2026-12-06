@@ -36,8 +36,8 @@
  *   in the template's colours).
  */
 import zlib from 'node:zlib';
-import type { TemplateCover, TemplateSpec } from '@qwrite/core';
-import { defaultCover } from '@qwrite/core';
+import type { CoverImage, TemplateCover, TemplateSpec } from '@qwrite/core';
+import { COVER_IMAGES, defaultCover } from '@qwrite/core';
 import { readZip, writeZip, zipEntry } from './tableNote.js';
 
 /** The cover a template draws: its own, or the default for a template without a `cover:` section. */
@@ -118,7 +118,7 @@ end
 local function overrides(d)
   local a = d.attributes
   local o = {}
-  if a.image == 'full-bleed' or a.image == 'full-width' then o.image = a.image end
+  if a.image == 'full-bleed' or a.image == 'page-width' or a.image == 'full-width' then o.image = a.image end
   if a.background == 'none' then o.background = 'none' elseif hexcolor(a.background) then o.background = hexcolor(a.background) end
   if hexcolor(a.color) then o.color = hexcolor(a.color) end
   if a.align == 'left' or a.align == 'center' or a.align == 'right' then o.align = a.align end
@@ -132,14 +132,28 @@ local function overrides(d)
   return o
 end
 
+-- A width such as 60% on the cover picture, as a number of percent.
+local function percent(i)
+  local n = tonumber(((i.attributes.width or ''):match('^%s*([%d%.]+)%%%s*$')))
+  if n and n > 0 and n <= 100 then return n end
+  return nil
+end
+
+-- Pandoc writes a space in a file name as %20; Typst wants the file's name.
+local function file_name(src)
+  if src:match('^%a[%w+.-]+:') then return src end
+  return (src:gsub('%%(%x%x)', function(h) return string.char(tonumber(h, 16)) end))
+end
+
 local function cover_typst(d)
   local o = overrides(d)
-  local img
+  local img, pct
   local out = pandoc.List()
   for _, b in ipairs(d.content) do
     local i = (not img) and image_of(b) or nil
     if i then
-      img = i.src
+      img = file_name(i.src)
+      pct = percent(i)
     else
       local cls, span = only_span(b)
       if cls then
@@ -158,7 +172,11 @@ local function cover_typst(d)
     end
   end
   local args = { 'img: ' .. (img and tstr(img) or 'none') }
-  if o.image then args[#args + 1] = 'bleed: ' .. tostring(o.image == 'full-bleed') end
+  if pct then args[#args + 1] = 'scale: ' .. pct .. '%' end
+  if o.image then
+    args[#args + 1] = 'bleed: ' .. tostring(o.image == 'full-bleed')
+    args[#args + 1] = 'wide: ' .. tostring(o.image == 'page-width')
+  end
   if o.background then args[#args + 1] = 'fill: ' .. (o.background == 'none' and 'none' or ('rgb("' .. o.background .. '")')) end
   if o.color then args[#args + 1] = 'color: rgb("' .. o.color .. '")' end
   if o.align then args[#args + 1] = 'pos: ' .. o.align end
@@ -176,9 +194,11 @@ local function cover_docx(d)
     local i = (not pic) and image_of(b) or nil
     if i then
       -- Kept on the cover page when Word shows it at text width (a plain quarto render); qwrite's export
-      -- puts a full-bleed picture behind the text instead, keeping its proportions.
+      -- gives it the size or placement the cover asks for (see coverDocumentXml).
+      local pct = percent(i)
       if not i.attributes.width and not i.attributes.height then i.attributes.height = '9cm' end
       pic = pandoc.List({ bookmark('_qwcover_img'), i })
+      if pct then pic:insert(1, bookmark('_qwcover_pct' .. math.floor(pct + 0.5))) end
       out:insert(styled('Cover Picture', pic))
     else
       local cls, span = only_span(b)
@@ -206,7 +226,8 @@ local function cover_html(d)
     if o[k] then vars[#vars + 1] = '--qw-cover-' .. k .. ': ' .. o[k] .. 'pt' end
   end
   if #vars > 0 then d.attributes.style = table.concat(vars, '; ') end
-  if o.image then d.classes:insert(o.image == 'full-bleed' and 'qw-cover-bleed' or 'qw-cover-fullwidth') end
+  local classes = { ['full-bleed'] = 'qw-cover-bleed', ['page-width'] = 'qw-cover-pagewidth', ['full-width'] = 'qw-cover-fullwidth' }
+  if o.image then d.classes:insert(classes[o.image]) end
   for _, k in ipairs({ 'image', 'background', 'color', 'align', 'top', 'title-size', 'subtitle-size', 'note-size' }) do d.attributes[k] = nil end
   local first = true
   local content = pandoc.List()
@@ -482,6 +503,21 @@ export const TYPST_NO_TITLE_BLOCK =
   '$if(qwrite-cover)$\n#let qw-article = article\n#let article(..args) = qw-article(..args.pos(), ..(args.named() + (title: none, subtitle: none, authors: none, date: none, abstract: none)))\n$endif$';
 
 // ---------------------------------------------------------------------------
+// A cover picture above the text: how high it may be
+
+/** The room a cover picture leaves below it for the title and notes (7 cm), and the least it is given (9 cm). */
+const COVER_TEXT_ROOM_PT = 198.43;
+const COVER_PICTURE_MIN_PT = 255.12;
+
+const pageHeightPt = (spec: TemplateSpec) => (spec.page.heightMm / 25.4) * 72;
+
+/** The greatest height of a full-width or page-width cover picture, in points. The page view's CSS does the same. */
+export function coverPictureMaxPt(spec: TemplateSpec, cover: TemplateCover): number {
+  const m = spec.page.margins;
+  return Math.max(COVER_PICTURE_MIN_PT, pageHeightPt(spec) - Math.max(cover.topPt, m.top) - m.bottom - COVER_TEXT_ROOM_PT);
+}
+
+// ---------------------------------------------------------------------------
 // Typst
 
 const num = (n: number) => String(Math.round(n * 100) / 100);
@@ -505,7 +541,7 @@ export function typstCoverDefs(spec: TemplateSpec): string {
   // fill and a full-bleed background cover the whole page anyway; the text starts `from-top` below the
   // page's top edge.
   const lines = [
-    `#let qw-cover(img: none, bleed: ${c.image === 'full-bleed'}, fill: ${c.background ? `rgb("${c.background}")` : 'none'}, color: ${c.color ? `rgb("${c.color}")` : 'none'}, pos: ${c.align}, from-top: ${ptStr(c.topPt)}, body) = page(`,
+    `#let qw-cover(img: none, bleed: ${c.image === 'full-bleed'}, wide: ${c.image === 'page-width'}, scale: 100%, fill: ${c.background ? `rgb("${c.background}")` : 'none'}, color: ${c.color ? `rgb("${c.color}")` : 'none'}, pos: ${c.align}, from-top: ${ptStr(c.topPt)}, body) = page(`,
     '  header: none, footer: none, fill: fill,',
     '  background: if bleed and img != none { image(img, width: 100%, height: 100%, fit: "cover") } else { none },',
     ')[',
@@ -513,8 +549,17 @@ export function typstCoverDefs(spec: TemplateSpec): string {
     '  #set par(first-line-indent: 0pt, justify: false)',
     `  #pad(top: calc.max(0pt, from-top - ${ptStr(m.top)}))[`,
     '    #set align(pos)',
-    // At text width, but no more than 9 cm high (as in Word), so a tall picture leaves room for the title.
-    '    #if not bleed and img != none { layout(size => { let im = image(img, width: size.width); if measure(im).height > 9cm { image(img, height: 9cm) } else { im } }); v(1.5em) }',
+    // The picture at text width (or `scale` of it), or across the page; never so high that it leaves the title
+    // no room (as in Word and the page view). Across the page it is then cropped, else made narrower.
+    '    #if not bleed and img != none {',
+    `      let cap = calc.max(${ptStr(COVER_PICTURE_MIN_PT)}, ${ptStr(pageHeightPt(spec))} - calc.max(from-top, ${ptStr(m.top)}) - ${ptStr(m.bottom + COVER_TEXT_ROOM_PT)})`,
+    '      if wide {',
+    `        pad(left: -${ptStr(m.left)}, right: -${ptStr(m.right)}, layout(size => { let im = image(img, width: size.width); if measure(im).height > cap { image(img, width: size.width, height: cap, fit: "cover") } else { im } }))`,
+    '      } else {',
+    '        layout(size => { let im = image(img, width: size.width * scale); if measure(im).height > cap { image(img, height: cap) } else { im } })',
+    '      }',
+    '      v(1.5em)',
+    '    }',
     '    #body',
     '  ]',
     ']',
@@ -605,8 +650,10 @@ export function coverCss(spec: TemplateSpec): string {
   const em = (pt: number) => `${num(pt / spec.sizes.body)}em`;
   // The template's values are the fallbacks of CSS variables a document's cover block sets (the filter
   // writes them into the div's style), and its `image` becomes a class.
-  const bleed = c.image === 'full-bleed' ? '.cover:not(.qw-cover-fullwidth)' : '.cover.qw-cover-bleed';
-  const fullWidth = c.image === 'full-bleed' ? '.cover.qw-cover-fullwidth' : '.cover:not(.qw-cover-bleed)';
+  const classes: Record<CoverImage, string> = { 'full-bleed': 'qw-cover-bleed', 'page-width': 'qw-cover-pagewidth', 'full-width': 'qw-cover-fullwidth' };
+  const placed = (image: CoverImage) =>
+    c.image === image ? `.cover${COVER_IMAGES.filter((x) => x !== image).map((x) => `:not(.${classes[x]})`).join('')}` : `.cover.${classes[image]}`;
+  const [bleed, pageWidth, fullWidth] = [placed('full-bleed'), placed('page-width'), placed('full-width')];
   const out = [
     // With a cover, the cover shows the title: Quarto's title block is not printed.
     'body:has(.cover) #title-block-header, body:has(.title-block) #title-block-header { display: none; }',
@@ -631,7 +678,10 @@ export function coverCss(spec: TemplateSpec): string {
     `.cover-note { display: block; font-size: var(--qw-cover-note, ${em(c.sizes.note)}); }`,
     `${bleed} > :has(img.qw-cover-image) { position: static; margin: 0; }`,
     `${bleed} img.qw-cover-image { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover; z-index: 0; }`,
-    `${fullWidth} img.qw-cover-image { display: inline-block; width: auto; height: auto; max-width: 100%; max-height: 9cm; margin-bottom: 1.5em; }`,
+    // A width on the picture itself (an inline style) wins over this one.
+    `${fullWidth} img.qw-cover-image { display: inline-block; width: 100%; height: auto; max-width: 100%; max-height: 80vh; object-fit: contain; margin-bottom: 1.5em; }`,
+    // Out through the cover's side padding.
+    `${pageWidth} img.qw-cover-image { display: block; width: calc(100% + 4em) !important; height: auto !important; max-width: none; max-height: 80vh; object-fit: cover; margin: 0 -2em 1.5em; }`,
   ];
   out.push(
     `.imprint { font-size: ${em(spec.sizes.footnote)}; margin: 2em 0; }`,
@@ -725,16 +775,66 @@ function addRuns(p: string, runs: string): string {
   return p.slice(0, m[0].length) + runs + p.slice(m[0].length);
 }
 
+/** The inline picture of a paragraph: its size, graphic and relationship. */
+function inlinePicture(para: string) {
+  const inline = /<wp:inline\b[^>]*>([\s\S]*?)<\/wp:inline>/.exec(para);
+  const ext = inline && /<wp:extent cx="(\d+)" cy="(\d+)"/.exec(inline[1]);
+  const graphic = inline && /<a:graphic\b[\s\S]*<\/a:graphic>/.exec(inline[1]);
+  const rel = graphic && /r:embed="([^"]+)"/.exec(graphic[0]);
+  return ext && rel ? { cx: Number(ext[1]), cy: Number(ext[2]), graphic: graphic![0], rel: rel[1] } : null;
+}
+
+/** The crop (from both sides equally) that gives a picture of `aspect` the shape `want`, as CSS object-fit: cover. */
+function cropTo(aspect: number, want: number): string {
+  const side = (r: number) => Math.round(((1 - r) / 2) * 100000);
+  if (aspect > want * 1.001) return `<a:srcRect l="${side(want / aspect)}" r="${side(want / aspect)}" />`;
+  if (aspect < want / 1.001) return `<a:srcRect t="${side(aspect / want)}" b="${side(aspect / want)}" />`;
+  return '';
+}
+
+const EMU_PER_PT = 12700;
+
+/** The picture's paragraph, with the picture at the size of a full-width or page-width cover. */
+function sizedPicture(para: string, spec: TemplateSpec, cover: TemplateCover): string {
+  const pic = inlinePicture(para);
+  if (!pic) return para;
+  const m = spec.page.margins;
+  const pageW = (spec.page.widthMm / 25.4) * 72;
+  const wide = cover.image === 'page-width';
+  const pct = Number(/w:name="_qwcover_pct(\d+)"/.exec(para)?.[1] ?? 100);
+  const aspect = pic.cx / pic.cy;
+  const cap = coverPictureMaxPt(spec, cover) * EMU_PER_PT;
+  let cx = (wide ? pageW : ((pageW - m.left - m.right) * pct) / 100) * EMU_PER_PT;
+  let cy = cx / aspect;
+  let srcRect = '';
+  if (cy > cap) {
+    cy = cap;
+    if (wide) srcRect = cropTo(aspect, cx / cy);
+    else cx = cy * aspect;
+  }
+  const size = `cx="${Math.round(cx)}" cy="${Math.round(cy)}"`;
+  let out = para
+    .replace(/(<wp:extent )cx="\d+" cy="\d+"/, (_x, a: string) => a + size)
+    .replace(/(<a:ext )cx="\d+" cy="\d+"/, (_x, a: string) => a + size);
+  if (wide) {
+    if (srcRect) out = out.replace(/<a:srcRect\b[^>]*\/>/, '').replace(/(<a:blip\b(?:[^>]*\/>|[\s\S]*?<\/a:blip>))/, (_x, a: string) => a + srcRect);
+    // Out into both margins, from the left edge of the page.
+    const ind = `<w:ind w:left="${-tw(m.left)}" w:right="${-tw(m.right)}" /><w:jc w:val="left" />`;
+    out = out.replace(/(<w:pStyle\b[^>]*\/>)/, (_x, a: string) => a + ind);
+  }
+  return out;
+}
+
 /**
  * document.xml with the cover's picture behind the text at page size (cropped to fill the page) and the
  * cover background as a page-size block behind it; `rels` is document.xml.rels (the background's
  * relationship is added). Null when the document has no cover or nothing is to be done.
  */
-export function coverDocumentXml(xml: string, cover: TemplateCover, page: { widthMm: number; heightMm: number }): { xml: string; background: boolean } | null {
+export function coverDocumentXml(xml: string, cover: TemplateCover, spec: TemplateSpec): { xml: string; background: boolean } | null {
   const startP = paragraphWith(xml, '_qwcover_start');
   if (!startP) return null;
-  const cx = Math.round(page.widthMm * EMU_PER_MM);
-  const cy = Math.round(page.heightMm * EMU_PER_MM);
+  const cx = Math.round(spec.page.widthMm * EMU_PER_MM);
+  const cy = Math.round(spec.page.heightMm * EMU_PER_MM);
   // Word's own depth values (relativeHeight) for shapes behind the text; the picture lies on the background.
   // LibreOffice also stacks by order in the paragraph, so the background comes first there too.
   let runs = '';
@@ -742,33 +842,25 @@ export function coverDocumentXml(xml: string, cover: TemplateCover, page: { widt
   if (cover.background) {
     runs += `<w:r><w:drawing>${anchorXml({ cx, cy, id: 9101, name: 'Cover background', z: 251658240, graphic: picGraphic(BG_REL, 9102, 'Cover background', cx, cy) })}</w:drawing></w:r>`;
   }
-  if (cover.image === 'full-bleed') {
-    const imgP = paragraphWith(out, '_qwcover_img');
-    if (imgP) {
-      const para = out.slice(imgP[0], imgP[1]);
-      const inline = /<wp:inline\b[^>]*>([\s\S]*?)<\/wp:inline>/.exec(para);
-      const ext = inline && /<wp:extent cx="(\d+)" cy="(\d+)"/.exec(inline[1]);
-      const graphic = inline && /<a:graphic\b[\s\S]*<\/a:graphic>/.exec(inline[1]);
-      const rel = graphic && /r:embed="([^"]+)"/.exec(graphic[0]);
-      if (ext && rel) {
-        // Crop the picture to the page's shape (as CSS object-fit: cover), from both sides equally.
-        const imgAspect = Number(ext[1]) / Number(ext[2]);
-        const pageAspect = cx / cy;
-        let srcRect = '';
-        if (imgAspect > pageAspect * 1.001) {
-          const side = Math.round(((1 - pageAspect / imgAspect) / 2) * 100000);
-          srcRect = `<a:srcRect l="${side}" r="${side}" />`;
-        } else if (imgAspect < pageAspect / 1.001) {
-          const side = Math.round(((1 - imgAspect / pageAspect) / 2) * 100000);
-          srcRect = `<a:srcRect t="${side}" b="${side}" />`;
-        }
-        runs += `<w:r><w:drawing>${anchorXml({ cx, cy, id: 9103, name: 'Cover picture', z: 251659264, graphic: picGraphic(rel[1], 9104, 'Cover picture', cx, cy, srcRect) })}</w:drawing></w:r>`;
+  const imgP = paragraphWith(out, '_qwcover_img');
+  let sized = false;
+  if (imgP) {
+    const para = out.slice(imgP[0], imgP[1]);
+    if (cover.image === 'full-bleed') {
+      const pic = inlinePicture(para);
+      if (pic) {
+        const srcRect = cropTo(pic.cx / pic.cy, cx / cy);
+        runs += `<w:r><w:drawing>${anchorXml({ cx, cy, id: 9103, name: 'Cover picture', z: 251659264, graphic: picGraphic(pic.rel, 9104, 'Cover picture', cx, cy, srcRect) })}</w:drawing></w:r>`;
         // The picture's own paragraph goes: it now sits behind the text.
         out = out.slice(0, imgP[0]) + out.slice(imgP[1]);
       }
+    } else {
+      const next = sizedPicture(para, spec, cover);
+      sized = next !== para;
+      out = out.slice(0, imgP[0]) + next + out.slice(imgP[1]);
     }
   }
-  if (!runs) return null;
+  if (!runs) return sized ? { xml: out, background: false } : null;
   const sp = paragraphWith(out, '_qwcover_start')!;
   out = out.slice(0, sp[0]) + addRuns(out.slice(sp[0], sp[1]), runs) + out.slice(sp[1]);
   return { xml: out, background: !!cover.background };
@@ -798,10 +890,10 @@ export function applyDocxCover(docx: Buffer, spec: TemplateSpec, cover: Template
   if (!doc) return null;
   const xml = doc.data().toString('utf8');
   if (!xml.includes('_qwcover_start')) return null;
-  const done = cover.background || cover.image === 'full-bleed' ? coverDocumentXml(xml, cover, spec.page) : null;
+  const done = coverDocumentXml(xml, cover, spec);
   if (done) doc.replace(Buffer.from(done.xml, 'utf8'));
   const st = entries.find((e) => e.name === 'word/styles.xml');
-  if (st) st.replace(Buffer.from(coverStylesXml(st.data().toString('utf8'), docxCoverStyles(spec, { cover, exported: !!done })), 'utf8'));
+  if (st) st.replace(Buffer.from(coverStylesXml(st.data().toString('utf8'), docxCoverStyles(spec, { cover, exported: !!cover.background || cover.image === 'full-bleed' })), 'utf8'));
   if (done?.background) {
     const rels = entries.find((e) => e.name === 'word/_rels/document.xml.rels');
     const types = entries.find((e) => e.name === '[Content_Types].xml');

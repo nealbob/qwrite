@@ -39,7 +39,7 @@ const mod = isMac ? '⌘' : 'Ctrl+';
 type EditCmd = 'cut' | 'copy' | 'paste' | 'pasteAndMatchStyle' | 'selectAll';
 const PARA_STYLES = ['0', '1', '2', '3', '4', '1u', '2u', '3u', 'note'];
 /** Node types with an editor of their own (left-click opens it). */
-const OBJECTS = new Set(['cite', 'footnote', 'mathInline', 'equation', 'figure']);
+const OBJECTS = new Set(['cite', 'footnote', 'mathInline', 'equation', 'figure', 'image']);
 
 /** What a right-click in the visual editor landed on. */
 export interface EditorHit {
@@ -90,7 +90,7 @@ function hitAt(editor: Editor, e: MouseEvent): EditorHit | null {
     // An atom's wrapper maps to the position before it; a node with content (a figure) to just inside it.
     const pos = p === null ? null : doc.nodeAt(p)?.type.name === type ? p : p > 0 && doc.nodeAt(p - 1)?.type.name === type ? p - 1 : null;
     const n = pos === null ? null : doc.nodeAt(pos);
-    const el = (target.closest('.qw-figure-img img') as HTMLElement | null) ?? wrap;
+    const el = (target.closest('.qw-figure-img img, .qw-img img') as HTMLElement | null) ?? wrap;
     if (n && pos !== null) node = { node: n, pos, el };
   }
   let link: EditorHit['link'] = null;
@@ -182,6 +182,7 @@ export function editorItems(c: DocController, editor: Editor, hit: EditorHit, sp
       out.push({ label: name === 'equation' ? 'Edit equation…' : 'Edit math…', strong: true, run: pop(name === 'equation' ? 'equation' : 'math') });
       out.push({ label: 'Copy LaTeX', run: () => void navigator.clipboard.writeText(String(node.attrs.tex ?? '')).catch((e) => c.toast(errText(e))) });
     } else if (name === 'figure') out.push({ label: 'Edit figure…', strong: true, run: pop('figureLabel') });
+    else if (name === 'image') out.push({ label: 'Edit picture…', strong: true, run: pop('figureLabel') });
     out.push({
       label: 'Delete',
       run: () => {

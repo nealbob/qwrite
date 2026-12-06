@@ -718,7 +718,17 @@ const assetVersions = new Map<string, number>();
 /** Is `src` outside the document's folder (`../a.png`, `C:/a.png`)? */
 const isOutside = (src: string) => /^[a-z]:[\\/]/i.test(src) || /(^|[\\/])\.\.([\\/]|$)/.test(src);
 
-function fileUrlBase(src: string): string {
+/** The file a picture's `src` names: Pandoc writes a space in a file name as `%20`. */
+export function filePath(src: string): string {
+  try {
+    return decodeURIComponent(src);
+  } catch {
+    return src; // a file name with a `%` of its own
+  }
+}
+
+function fileUrlBase(written: string): string {
+  const src = filePath(written);
   // A browser drops `..` from a URL's path, so these go as a parameter.
   if (isOutside(src)) return 'files-outside?path=' + encodeURIComponent(src);
   return 'files/' + src.split('/').map(encodeURIComponent).join('/');
@@ -726,7 +736,7 @@ function fileUrlBase(src: string): string {
 
 /** Record a changed file (path as written in the document); returns its URL without the version. */
 export function bumpAsset(src: string, mtime: number): string {
-  assetVersions.set(src, mtime);
+  assetVersions.set(filePath(src), mtime);
   return fileUrlBase(src);
 }
 
@@ -751,7 +761,7 @@ export function retryImage(img: HTMLImageElement): void {
 export function fileUrl(src: string): string {
   if (!src) return '';
   if (/^([a-z][a-z0-9+.-]+:|\/\/|\/)/i.test(src)) return src;
-  const v = assetVersions.get(src);
+  const v = assetVersions.get(filePath(src));
   const u = fileUrlBase(src);
   return u + (v !== undefined ? `${u.includes('?') ? '&' : '?'}v=${v}` : '');
 }

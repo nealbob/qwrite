@@ -9,9 +9,10 @@
  */
 import { ChevronDown, RotateCcw, Undo2 } from 'lucide-react';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { COVER_ATTRS, coverSpecKey, coverWithAttrs, deepMerge, defaultCover, defaultTemplateSpec, normalizeTemplateSpec, settingsFromMeta, splitExtensionFormat, TEMPLATE_PLACEHOLDERS, unifyTitleSizes } from '@qwrite/core';
+import { COVER_ATTRS, COVER_IMAGES, coverSpecKey, coverWithAttrs, deepMerge, defaultCover, defaultTemplateSpec, normalizeTemplateSpec, settingsFromMeta, splitExtensionFormat, TEMPLATE_PLACEHOLDERS, unifyTitleSizes } from '@qwrite/core';
 import type { FontsResponse, TemplateSpec, TemplateSpecFile } from '@qwrite/core/types';
 import { isLocalPicture } from '../editor/pictures';
+import { filePath } from '../editor/schema';
 import { coverPicture, coverUi, findCover, setCoverAttr, setCoverPicture } from '../editor/cover';
 import { openApplyTemplate } from '../files/ApplyTemplate';
 import { moveToOwnFolder, openFileDialog } from '../files/store';
@@ -500,7 +501,7 @@ function CoverDocPart() {
       <Row label="Picture file" hint="A picture beside the document, such as assets/cover.png">
         {pic ? (
           <div className="qw-row" style={{ marginTop: 0, gap: 6 }}>
-            <CoverAttrField value={pic.src} placeholder="assets/cover.png" onCommit={(v) => v && void pick(v)} />
+            <CoverAttrField value={filePath(pic.src)} placeholder="assets/cover.png" onCommit={(v) => v && void pick(v)} />
             <button className="qw-btn qw-btn-sm" onClick={() => openFileDialog('image', { onFile: (p) => void pick(p) })}>
               Choose…
             </button>
@@ -531,8 +532,8 @@ function CoverSection({ raw, spec, errors, set }: { raw: Raw; spec: TemplateSpec
       <summary>Cover page</summary>
       <div className="qw-te-body">
         <CoverDocPart />
-            <Row label="Picture">
-              <Select value={at('cover', 'image')} options={['full-bleed', 'full-width'] as const} dflt="full-width" onChange={put(['cover', 'image'])} />
+            <Row label="Picture" hint="full-bleed: the whole page, behind the text; page-width: edge to edge; full-width: margin to margin">
+              <Select value={at('cover', 'image')} options={COVER_IMAGES} dflt="full-width" onChange={put(['cover', 'image'])} />
             </Row>
             <Row label="Background" hint="The cover page only; blank for none">
               <ColorInput value={at('cover', 'background')} dflt="#FFFFFF" onChange={put(['cover', 'background'])} />

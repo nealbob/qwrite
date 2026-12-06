@@ -164,7 +164,7 @@ export const api = {
   fsList: (dir: string, filter?: 'images' | 'html') => call<FsListResponse>('GET', `/api/fs/list?dir=${encodeURIComponent(dir)}${filter ? `&filter=${filter}` : ''}`),
   fsRecent: () => call<{ current: string | null; recent: RecentDoc[] }>('GET', '/api/fs/recent'),
   /** The start screen's gallery: recent documents as cards. */
-  fsRecentCards: () => call<{ cards: RecentCard[] }>('GET', '/api/fs/recent-cards'),
+  fsRecentCards: () => call<{ cards: RecentCard[] }>('GET', '/api/fs/recent-cards?draw=1'),
   fsOpen: (path: string) => call<{ path: string }>('POST', '/api/fs/open', { path }),
   fsNew: (path: string, title?: string, template?: string) => call<{ path: string }>('POST', '/api/fs/new', { path, title, template }),
   /** The proof pane: render the real output (server/src/proof.ts). */
@@ -173,7 +173,7 @@ export const api = {
   templateSaveAs: (b: { name: string; title: string; description?: string; keepText: boolean; spec?: Record<string, unknown> | null; replace?: boolean }) =>
     call<{ dir: string; name: string; assets: string[]; warnings: string[] }>('POST', '/api/template/save-as', b),
   /** Templates available for File > New from template (works with no document open). */
-  templateList: (dir?: string) => call<{ templates: TemplateInfo[] }>('GET', `/api/template/list${dir ? `?dir=${encodeURIComponent(dir)}` : ''}`),
+  templateList: (dir?: string) => call<{ templates: TemplateInfo[] }>('GET', `/api/template/list?draw=1${dir ? `&dir=${encodeURIComponent(dir)}` : ''}`),
   /** Put a picture into the document's folder: a file (relative to the document, or absolute), or pasted data (base64). */
   pictureAdd: (b: { path: string; keep?: boolean } | { name: string; data: string }) => call<{ src: string }>('POST', '/api/picture', b),
   pictureConflicts: () => call<{ conflicts: PictureConflict[] }>('GET', '/api/picture/conflicts'),

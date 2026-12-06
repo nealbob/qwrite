@@ -46,6 +46,7 @@ import { McpClients, clientDisplayName, createMcpServer, requestAuthor, type App
 import { ReviewService } from './review.js';
 import { StatsService } from './stats.js';
 import { RepoService, cloneRepo } from './repo.js';
+import { ThumbService } from './thumbs.js';
 import { checkCreatable, checkOpenable, listDir, newDocText, RecentStore, revealInFolder, saveReport } from './fs.js';
 import { HttpError, lazy } from './util.js';
 import { buildStamp } from './launch.js';
@@ -190,6 +191,7 @@ export async function createQwriteApp(
 ): Promise<QwriteApp> {
   let cur: Services | null = docPath ? await openServices(docPath, { watch: opts.watch }) : null;
   const recent = new RecentStore(opts.home);
+  const thumbs = new ThumbService(path.join(path.dirname(recent.file), 'thumbs'));
   // Machine-level (not per document): the Zotero connection and its search index.
   const zotero = new ZoteroService(path.dirname(recent.file), opts.zotero);
   // Writing memory: the user's store is machine-level; template and project stores follow the open document.
@@ -467,15 +469,23 @@ export async function createQwriteApp(
   app.get('/api/template', wrap(async () => templateStatus(await doc.getMeta(), doc.dir, undefined, doc.docPath)));
   // A template's gallery picture (thumbnail.png: its starter's first page as rendered).
   app.get('/api/template/thumbnail', (req, res) => {
-    const f = templateThumbnail(cur?.doc.dir ?? process.cwd(), String(req.query.name ?? ''));
+    const f = (req.query.dir ? thumbs.ofTemplateDir(String(req.query.dir)) : null) ?? templateThumbnail(cur?.doc.dir ?? process.cwd(), String(req.query.name ?? ''));
     if (!f) return void res.status(404).json({ error: 'no thumbnail' });
     res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(f);
   });
-  // Templates for File > New from template; works with no document open (then: those near `dir`, and the bundled ones).
+  // Templates for File > New from template; works with no document open. `draw=1`: make the pictures that are missing.
   app.get(
     '/api/template/list',
-    wrap(async (req) => ({ templates: await listTemplates(typeof req.query.dir === 'string' && req.query.dir ? req.query.dir : (cur?.doc.dir ?? process.cwd())) })),
+    wrap(async (req) => {
+      const templates = await listTemplates(typeof req.query.dir === 'string' && req.query.dir ? req.query.dir : (cur?.doc.dir ?? process.cwd()));
+      for (const t of templates) {
+        if (t.thumb) continue;
+        const own = thumbs.template(t, req.query.draw === '1');
+        Object.assign(t, { thumb: !!own.file, thumbPending: own.pending });
+      }
+      return { templates };
+    }),
   );
   app.post(
     '/api/template/generate',
@@ -588,9 +598,9 @@ export async function createQwriteApp(
   app.get('/api/fs/list', wrap((req) => listDir(req.query.dir, cur?.doc.dir, req.query.filter)));
   app.get('/api/fs/recent', wrap(async () => ({ current: cur?.doc.docPath ?? null, recent: await recent.list() })));
   // The start screen's gallery: recent documents as cards (gallery.ts), and each card's picture.
-  app.get('/api/fs/recent-cards', wrap(async () => ({ cards: await recentCards(await recent.list()) })));
+  app.get('/api/fs/recent-cards', wrap(async (req) => ({ cards: await recentCards(await recent.list(), thumbs, req.query.draw === '1') })));
   app.get('/api/fs/recent-thumb', async (req, res) => {
-    const f = recentThumb(await recent.list(), String(req.query.path ?? ''), String(req.query.template ?? ''));
+    const f = recentThumb(await recent.list(), thumbs, String(req.query.path ?? ''), String(req.query.template ?? ''));
     if (!f) return void res.status(404).json({ error: 'no picture' });
     res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(f);
@@ -890,6 +900,7 @@ export async function createQwriteApp(
         tryListen(port);
       }),
     close: async () => {
+      thumbs.close();
       off();
       for (const c of clients) c.terminate();
       wss.close();

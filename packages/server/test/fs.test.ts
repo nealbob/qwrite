@@ -225,7 +225,7 @@ describe('new documents and text that predates the history', () => {
     expect(stats.authors).toEqual([expect.objectContaining({ name: 'Template: Report', kind: 'human', self: false })]);
     // The start screen's gallery knows it: title, template, its picture.
     const cards = (await call('GET', '/api/fs/recent-cards')).json.cards;
-    expect(cards.find((x: any) => x.path === r.json.path)).toMatchObject({ title: 'The State of the Fields', author: 'Example Institute', template: 'report', templateTitle: 'Report', thumb: true });
+    expect(cards.find((x: any) => x.path === r.json.path)).toMatchObject({ title: 'The State of the Fields', author: 'Example Institute', template: 'report', templateTitle: 'Report', thumb: 'template', thumbPending: false, place: expect.stringMatching(/annual$/) });
   });
 
   it('create_document can start from a template: the starter, the template installed, its pictures copied', async () => {

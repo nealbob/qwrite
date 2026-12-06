@@ -192,22 +192,34 @@
 .qw-pv.qw-cover-on .qw-cover .cover-note { font-size: var(--cv-note); }
 .qw-pv.qw-cover-on .qw-cover p:has(> .cover-title) { line-height: 1.15; margin-bottom: 0.35em; }
 .qw-pv.qw-cover-on .qw-cover .qw-shortcode.qw-field { background: none; border: 0; padding: 0; color: inherit; font: inherit; }
-/* Across the text width: no more than 9 cm high (as exported), aligned with the text. */
-.qw-pv.qw-cover-on .qw-cover-body img:not(.ProseMirror-separator) { display: inline-block; max-width: 100%; max-height: 9cm; width: auto; margin: 0 0 1.5em; }
+/* The picture above the text: at text width (or its own width), or across the page; never so high that the title
+   has no room (as exported, see coverPictureMaxPt in server/src/cover.ts). */
+.qw-pv.qw-cover-on .qw-cover { --cv-img-max: max(9cm, calc(var(--pv-h) - max(var(--cv-top), var(--pv-mt)) - var(--pv-mb) - 7cm)); }
+.qw-pv.qw-cover-on .qw-cover-body .qw-img { display: inline-block; width: 100%; margin: 0 0 1.5em; }
+.qw-pv.qw-cover-on .qw-cover-body .qw-img img { display: block; width: 100%; max-height: var(--cv-img-max); object-fit: contain; object-position: var(--cv-align) top; }
+.qw-pv.qw-cover-on .qw-cover-body .qw-figure-img img { max-height: var(--cv-img-max); object-fit: contain; }
+.qw-pv.qw-cover-wide .qw-cover:not([data-image]) .qw-cover-body .qw-img,
+.qw-pv.qw-cover-on .qw-cover[data-image="page-width"] .qw-cover-body .qw-img { display: block; width: var(--pv-w) !important; max-width: none; margin-left: calc(var(--pv-ml) * -1); }
+.qw-pv.qw-cover-wide .qw-cover:not([data-image]) .qw-cover-body .qw-img img,
+.qw-pv.qw-cover-on .qw-cover[data-image="page-width"] .qw-cover-body .qw-img img { object-fit: cover; object-position: center; }
+.qw-pv.qw-cover-wide .qw-cover:not([data-image]) .qw-cover-body .qw-resize,
+.qw-pv.qw-cover-on .qw-cover[data-image="page-width"] .qw-cover-body .qw-resize { display: none; }
 /* Full-bleed (the template's setting, or the cover block's `image="full-bleed"`): the picture is placed against
    the whole sheet; the text paragraphs stack above it. */
-.qw-pv.qw-cover-bleed .qw-cover:not([data-image="full-width"]) .qw-cover-body :has(img:not(.ProseMirror-separator)),
+.qw-pv.qw-cover-bleed .qw-cover:not([data-image]) .qw-cover-body :has(img:not(.ProseMirror-separator)),
 .qw-pv.qw-cover-on .qw-cover[data-image="full-bleed"] .qw-cover-body :has(img:not(.ProseMirror-separator)) { position: static !important; }
-.qw-pv.qw-cover-bleed .qw-cover:not([data-image="full-width"]) .qw-cover-body p:not(:has(img:not(.ProseMirror-separator))),
+.qw-pv.qw-cover-bleed .qw-cover:not([data-image]) .qw-cover-body p:not(:has(img:not(.ProseMirror-separator))),
 .qw-pv.qw-cover-on .qw-cover[data-image="full-bleed"] .qw-cover-body p:not(:has(img:not(.ProseMirror-separator))) { position: relative; z-index: 1; }
+.qw-pv.qw-cover-bleed .qw-cover:not([data-image]) .qw-cover-body .qw-resize,
+.qw-pv.qw-cover-on .qw-cover[data-image="full-bleed"] .qw-cover-body .qw-resize { display: none; }
 /* The page break after the cover: its bottom margin shows the cover, with no page number (as exported). */
 .qw-pv.qw-cover-on .react-renderer:has(> .qw-cover) + .qw-pgbreak .qw-pgb-end { background: transparent; }
 .qw-pv.qw-cover-on .react-renderer:has(> .qw-cover) + .qw-pgbreak .qw-pgb-num { visibility: hidden; }
-.qw-pv.qw-cover-bleed .qw-cover:not([data-image="full-width"]) .qw-cover-body img:not(.ProseMirror-separator),
+.qw-pv.qw-cover-bleed .qw-cover:not([data-image]) .qw-cover-body img:not(.ProseMirror-separator),
 .qw-pv.qw-cover-on .qw-cover[data-image="full-bleed"] .qw-cover-body img:not(.ProseMirror-separator) {
   position: absolute; z-index: 0; margin: 0;
   top: calc(var(--pv-mt) * -1); left: calc(var(--pv-ml) * -1);
-  width: var(--pv-w); height: var(--pv-h); max-width: none; max-height: none; object-fit: cover;
+  width: var(--pv-w) !important; height: var(--pv-h); max-width: none; max-height: none !important; object-fit: cover !important;
 }
 /* "Cover settings": a button on the cover (on hover) that opens the Styles tab's Cover page section. */
 .qw-cover-btn { display: none; }

@@ -9,7 +9,7 @@ import { isHtmlComment } from '../htmlComment';
 import { tableLabel } from '../derived';
 import { ONE_LINE_REFS_RE } from '../../pandoc/blocks';
 import { closeRefsDivTr } from '../refs';
-import { setKv } from './FigureView';
+import { setKv } from './attr';
 import { LabelChip } from '../../ui/LabelChip';
 import { isTableNoteAttr } from '../paraStyle';
 import { alignOfAttr } from '../align';
