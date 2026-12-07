@@ -373,7 +373,7 @@ function startGui() {
       const r = await dialog.showSaveDialog(parent, o);
       return r.canceled ? null : (r.filePath ?? null);
     }
-    const r = await dialog.showOpenDialog(parent, { ...o, properties: [opts?.kind === 'folder' ? 'openDirectory' : 'openFile'] });
+    const r = await dialog.showOpenDialog(parent, { ...o, properties: opts?.kind === 'folder' ? ['openDirectory', 'createDirectory', 'promptToCreate'] : ['openFile'] });
     return r.canceled ? null : (r.filePaths[0] ?? null);
   });
   ipcMain.handle('qwrite:openPath', async (_e, p) => {

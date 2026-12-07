@@ -35,7 +35,7 @@ import {
   SPEC_FILE,
   templateStatus,
 } from './template.js';
-import { copyDocumentFolder, ensureRepository, gatherDocument, isDocumentFolder, placeNewDocument } from './docfolder.js';
+import { copyDocumentFolder, ensureRepository, gatherDocument, isDocumentFolder, placeInFolder, placeNewDocument } from './docfolder.js';
 import { applyTemplate } from './applyTemplate.js';
 import { moveToOwnFolder } from './moveDocument.js';
 import { PictureService } from './pictures.js';
@@ -625,7 +625,7 @@ export async function createQwriteApp(
           const made = await prepareFromTemplate(path.dirname(file), template);
           title = made.title;
           return made.text;
-        });
+        }, req.body?.folder === true);
         // The starter's text came with the template: credit it so, instead of asking who wrote it.
         await switchTo(abs, async (s) => {
           const o = await s.stats.origin();
@@ -639,7 +639,7 @@ export async function createQwriteApp(
         // A new folder gets the standard styles; a document added to another's folder shares its styles.
         if (folder) await installStyles(dir, sourceTemplateDir(DEFAULT_TEMPLATE)!).catch((e) => console.error('[qwrite] styles:', (e as Error).message));
         return findExtensionDir(dir, STYLES_NAME)?.hasSpec ? withStyleFormats(text) : text;
-      });
+      }, req.body?.folder === true);
       await switchTo(abs);
       return { path: abs };
     }),
@@ -663,7 +663,7 @@ export async function createQwriteApp(
         const g = await gatherDocument(from, text, await d.getMeta(), dir, path.basename(file));
         warnings = g.warnings;
         return g.text;
-      });
+      }, req.body?.folder === true);
       const links = await need().pictures.originals();
       await switchTo(abs, (s) => s.pictures.link(links));
       return { path: abs, warnings };
@@ -838,8 +838,8 @@ export async function createQwriteApp(
    * rest in the folder and returns the text (null: it wrote the file itself). A folder made here is removed
    * again when that fails.
    */
-  async function makeDocument(given: string, fill: (file: string, folder: string | null) => Promise<string | null>): Promise<string> {
-    const place = placeNewDocument(given);
+  async function makeDocument(given: string, fill: (file: string, folder: string | null) => Promise<string | null>, chosenFolder = false): Promise<string> {
+    const place = chosenFolder ? placeInFolder(given) : placeNewDocument(given);
     const made = place.folder && !fs.existsSync(place.folder) ? place.folder : null;
     if (place.folder) await fs.promises.mkdir(place.folder, { recursive: true });
     try {

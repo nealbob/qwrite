@@ -77,6 +77,26 @@ export function placeNewDocument(p: string): NewPlace {
 }
 
 /**
+ * Where a new document goes when the folder itself was chosen (the desktop app's folder picker): `p` is the
+ * document's folder, new or empty, and the file takes its name. A Quarto project or document folder gets the file.
+ */
+export function placeInFolder(p: string): NewPlace {
+  const dir = path.resolve(p);
+  const name = path.basename(dir);
+  if (!name) throw new HttpError(400, 'Choose a folder for the document, not a whole drive');
+  const file = path.join(dir, `${name}.qmd`);
+  if (!fsSync.existsSync(dir)) {
+    if (!fsSync.existsSync(path.dirname(dir))) throw new HttpError(400, `Folder does not exist: ${path.dirname(dir)}`);
+    return { path: file, folder: dir };
+  }
+  if (!fsSync.statSync(dir).isDirectory()) throw new HttpError(400, `Not a folder: ${dir}`);
+  if (fsSync.existsSync(file)) throw new HttpError(409, `A file already exists at ${file}; choose another folder`);
+  if (quartoProjectDir(dir) || isDocumentFolder(dir)) return { path: file, folder: null };
+  if (!isEmptyDir(dir)) throw new HttpError(409, `"${name}" already has files in it. Make a new folder for the document, or choose an empty one`);
+  return { path: file, folder: dir };
+}
+
+/**
  * A new document folder keeps its history with it: it gets a repository of its own, unless it is inside one in
  * real use (with commits or a remote), whose history it then joins.
  */

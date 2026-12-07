@@ -46,11 +46,13 @@ function NativeChooser({ mode }: { mode: FileDialogMode }) {
       const ui = fileUi.get();
       const docDir = current?.path ? dirname(current.path) : '';
       const startIn = ui.startDir ?? startFolder(mode, current);
-      const suggested =
-        mode === 'new' ? (ui.defaultName ?? 'Untitled.qmd') : mode === 'saveas' ? (current?.name ?? 'document.qmd').replace(/(\.[^.]+)$/, ' copy$1') : mode === 'save' ? (ui.defaultName ?? '') : '';
-      const kind = mode === 'folder' ? 'folder' : mode === 'open' || mode === 'image' ? 'open' : 'save';
-      const filters = mode === 'image' ? IMAGES : mode === 'save' && ui.filter === 'html' ? [{ name: 'HTML', extensions: ['html'] }] : mode === 'folder' ? undefined : DOCS;
-      const heading = mode === 'new' && ui.templateTitle ? `New document from "${ui.templateTitle}"` : (mode === 'save' && ui.title) || TITLES[mode];
+      // A new document or a copy is a folder: choose (or make) it, and the .qmd takes its name.
+      const asFolder = mode === 'new' || mode === 'saveas';
+      const suggested = mode === 'save' ? (ui.defaultName ?? '') : '';
+      const kind = mode === 'folder' || asFolder ? 'folder' : mode === 'save' ? 'save' : 'open';
+      const filters = mode === 'image' ? IMAGES : mode === 'save' && ui.filter === 'html' ? [{ name: 'HTML', extensions: ['html'] }] : kind === 'folder' ? undefined : DOCS;
+      const title = mode === 'new' && ui.templateTitle ? `New document from "${ui.templateTitle}"` : (mode === 'save' && ui.title) || TITLES[mode];
+      const heading = asFolder ? `${title}: make or choose an empty folder (its name is the document's)` : title;
       try {
         const target = await desktop!.pick({ kind, title: heading, defaultPath: startIn && suggested ? join(startIn, suggested) : startIn || suggested || undefined, filters });
         if (!alive) return;
@@ -63,10 +65,10 @@ function NativeChooser({ mode }: { mode: FileDialogMode }) {
         else if (mode === 'open') await openPath(c, target);
         else if (mode === 'new') {
           await c.flush().catch(() => {});
-          await api.fsNew(/\.(qmd|md)$/i.test(target) ? target : `${target}.qmd`, undefined, ui.template);
+          await api.fsNew(target, undefined, ui.template, true);
         } else {
           await c.flush().catch(() => {});
-          for (const w of (await api.fsSaveAs(target)).warnings ?? []) c.toast(w);
+          for (const w of (await api.fsSaveAs(target, true)).warnings ?? []) c.toast(w);
         }
       } catch (e) {
         closeFileDialog();

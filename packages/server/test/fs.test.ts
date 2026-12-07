@@ -104,6 +104,17 @@ describe('file dialog API', () => {
     expect((await call('POST', '/api/fs/new', { path: path.join(dir, 'nodir', 'a.qmd') })).status).toBe(400);
   });
 
+  it('a chosen folder is the document: the file takes its name, and a folder in use is refused', async () => {
+    const { call, dir } = await start();
+    const chosen = path.join(dir, 'Chosen');
+    await fs.mkdir(chosen);
+    const r = await call('POST', '/api/fs/new', { path: chosen, folder: true });
+    expect(r.json.path).toBe(path.join(chosen, 'Chosen.qmd'));
+    const copy = path.join(dir, 'Chosen copy');
+    expect((await call('POST', '/api/fs/save-as', { path: copy, folder: true })).json.path).toBe(path.join(copy, 'Chosen copy.qmd'));
+    expect((await call('POST', '/api/fs/new', { path: dir, folder: true })).status).toBe(409);
+  });
+
   it('save-as copies the document with its files into a folder of its own, switches, and never overwrites', async () => {
     const { call, dir, docPath } = await start();
     let r = await call('POST', '/api/fs/save-as', { path: path.join(dir, 'copy.qmd') });

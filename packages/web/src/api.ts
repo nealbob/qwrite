@@ -166,7 +166,8 @@ export const api = {
   /** The start screen's gallery: recent documents as cards. */
   fsRecentCards: () => call<{ cards: RecentCard[] }>('GET', '/api/fs/recent-cards?draw=1'),
   fsOpen: (path: string) => call<{ path: string }>('POST', '/api/fs/open', { path }),
-  fsNew: (path: string, title?: string, template?: string) => call<{ path: string }>('POST', '/api/fs/new', { path, title, template }),
+  /** `folder`: `path` is the document's folder, and the file takes its name. */
+  fsNew: (path: string, title?: string, template?: string, folder?: boolean) => call<{ path: string }>('POST', '/api/fs/new', { path, title, template, folder }),
   /** The proof pane: render the real output (server/src/proof.ts). */
   proof: (format: 'pdf' | 'docx' | 'html' | 'pptx') => call<ProofResult>('POST', '/api/proof', { format }),
   /** File > Save as template: the open document into My templates. */
@@ -180,7 +181,7 @@ export const api = {
   pictureResolve: (path: string, use: 'original' | 'copy') => call<{ conflicts: PictureConflict[] }>('POST', '/api/picture/resolve', { path, use }),
   /** File > Move to its own folder. */
   fsOwnFolder: () => call<{ path: string; warnings: string[] }>('POST', '/api/fs/own-folder', {}),
-  fsSaveAs: (path: string) => call<{ path: string; warnings?: string[] }>('POST', '/api/fs/save-as', { path }),
+  fsSaveAs: (path: string, folder?: boolean) => call<{ path: string; warnings?: string[] }>('POST', '/api/fs/save-as', { path, folder }),
   fsReveal: () => call<{ ok: true }>('POST', '/api/fs/reveal'),
   fsClose: () => call<{ ok: true }>('POST', '/api/fs/close'),
   quit: () => call<{ ok: true }>('POST', '/api/quit'),

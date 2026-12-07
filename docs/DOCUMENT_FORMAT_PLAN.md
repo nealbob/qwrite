@@ -40,6 +40,8 @@ It stays plain Quarto: `quarto render` works, and git sees ordinary files.
 - **New document:** choosing `Documents\Crop report` makes the folder and the `.qmd` inside it. If the
   chosen folder is empty, that folder is used. Inside an existing Quarto project or document folder,
   only a `.qmd` is added.
+- **In the desktop app**, New and Save a copy open a folder picker: the chosen folder (new or empty) is the
+  document, and the `.qmd` takes its name (`folder: true` on `/api/fs/new` and `/api/fs/save-as`).
 - **The styles folder is always called `qwrite`**, so every document says `format: qwrite-docx` and so on.
   Changing template then never touches the YAML, and several `.qmd` files in one folder share one look,
   which is what a multi-file project wants.
