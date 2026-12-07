@@ -1,0 +1,48 @@
+# qwrite template: a slide deck (16:9) for a research or report talk. Light slides, a dark title slide.
+#
+# A deck is an ordinary Quarto document shown as slides (Reveal.js):
+#
+#   # Section          a section-title slide
+#   ## Slide title     starts a slide
+#   ---                starts a slide with no title
+#
+#   ::: notes
+#   What you will say: speaker notes, seen in the presenter view (press S while presenting).
+#   :::
+#
+#   ::: {.incremental}
+#   - points shown one at a time
+#   :::
+
+name: talk
+title: Talk
+description: A 16:9 slide deck for a research or report talk. White slides, a dark blue title slide, Arial, slide numbers.
+kind: slides
+
+slides:
+  aspect: "16:9"
+  slide-number: true
+  transition: none
+  title-slide:
+    background: "#1F3A5F"
+    color: "#FFFFFF"
+
+page:
+  margins: {top: 36pt, right: 54pt, bottom: 36pt, left: 54pt}
+
+fonts:
+  body: Arial
+  heading: Arial
+  mono: Consolas
+
+sizes:
+  body: 26
+  title: 52
+  subtitle: 28
+  h1: 46
+  h2: 38
+  h3: 30
+
+colors:
+  heading: "#1F3A5F"
+  link: "#1F5A8A"

@@ -11,7 +11,7 @@ ipcRenderer.on('qwrite:flush', async () => {
 });
 
 contextBridge.exposeInMainWorld('qwriteDesktop', {
-  version: 2,
+  version: 3,
   platform: process.platform,
   pick: (opts) => ipcRenderer.invoke('qwrite:pick', opts),
   openPath: (p) => ipcRenderer.invoke('qwrite:openPath', p),
@@ -27,4 +27,5 @@ contextBridge.exposeInMainWorld('qwriteDesktop', {
   edit: (cmd) => ipcRenderer.send('qwrite:edit', cmd),
   replaceMisspelling: (word) => ipcRenderer.send('qwrite:replaceMisspelling', word),
   addToDictionary: (word) => ipcRenderer.send('qwrite:addToDictionary', word),
+  present: (url) => ipcRenderer.invoke('qwrite:present', url),
 });

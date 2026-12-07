@@ -299,12 +299,13 @@ describe('starter documents', () => {
   it('the bundled templates with a starter are listed as such', async () => {
     const list = await listTemplates(tmp);
     const starters = list.filter((t) => t.starter).map((t) => t.name).sort();
-    expect(starters).toEqual(['brief', 'cv', 'cv-modern', 'letter', 'letter-modern', 'preprint', 'report', 'working-paper']);
+    expect(starters).toEqual(['brief', 'cv', 'cv-modern', 'letter', 'letter-modern', 'preprint', 'report', 'talk', 'talk-dark', 'working-paper']);
     expect(list.find((t) => t.name === 'report')!.card).toMatchObject({ widthMm: 210, heightMm: 297, cover: { image: 'full-bleed' } });
     for (const t of starters) {
       const text = await fs.readFile(path.join(BUNDLED_DIR, t, STARTER_FILE), 'utf8');
-      // Each starter is set up for its own template's three formats.
-      for (const f of ['docx', 'typst', 'html']) expect(text, t).toContain(`${t}-${f}:`);
+      // Each starter is set up for its own template's three formats; a deck for its Reveal.js slides.
+      const deck = list.find((x) => x.name === t)!.card!.widthMm > list.find((x) => x.name === t)!.card!.heightMm;
+      for (const f of deck ? ['revealjs'] : ['docx', 'typst', 'html']) expect(text, t).toContain(`${t}-${f}:`);
     }
   });
 

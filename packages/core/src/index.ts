@@ -27,6 +27,10 @@ export { reconcile, merge3 } from './reconcile.js';
 export {
   normalizeTemplateSpec,
   defaultTemplateSpec,
+  defaultSlidesSpec,
+  SLIDE_SIZES,
+  SLIDE_FORMATS,
+  isSlideFormat,
   defaultCover,
   coverWithAttrs,
   coverSpecKey,

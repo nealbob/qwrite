@@ -1,8 +1,33 @@
 # QWrite slides: plan
 
-Status: not started. Date: 2026-12-07.
+Status: phase 1 built (2026-12-07), see "Progress". Date: 2026-12-07.
 Related: `TEMPLATES_PLAN.md` (templates as kinds of document), `DOCUMENT_FORMAT_PLAN.md`, `ARCHITECTURE.md`
 ("Page view", "Templates", "Proof pane").
+
+## Progress
+
+**Phase 1, done (2026-12-07):**
+
+- Spec: `kind: slides` and `slides:` (aspect, slide-number, footer, logo, transition, incremental, background,
+  color, title-slide) in `core/src/template.ts`; a deck's `page` is the slide (1 pt = 1 Reveal.js px, 960 x 540
+  for 16:9) and its margins the slide padding; slide-sized type defaults. Every template now also contributes a
+  `<name>-revealjs` format and `qwrite-slides.scss` (a Quarto Reveal.js theme from the spec;
+  `server/src/template.ts` `revealScss` / `revealFormat`). Formats `revealjs` / `pptx` follow a template switch;
+  a deck's HTML export and proof are its Reveal.js slides.
+- Page view: a document whose first format is a slide format is a deck (`isDeck`, `deriveSlideStyle` in
+  `web/src/page/style.ts`). One sheet per slide, broken at headings at or above `slide-level` and at `---`
+  (`page/slides.ts`, the plugin's `runSlides`); a slide too long is shaded below its edge and counted in the
+  status bar ("Slide 3 of 11 · 1 too long"); the title block is the title slide, in its colours.
+- `::: notes` drawn as speaker notes; at the end of a slide they sit under its sheet. `:::: columns` /
+  `::: {.column width=...}` side by side (in documents too).
+- Present (toolbar, decks only): renders the slides and shows them full screen (desktop: a window on the other
+  display when there is one, Esc ends, S opens Reveal.js's presenter view; browser: a new tab).
+- Bundled `talk` and `talk-dark` templates with a starter deck; a deck's gallery picture is its title slide
+  drawn with Typst (`titleSlideTyp`).
+
+Not yet in phase 1 as planned: the Styles tab still shows every section for a deck (paper and headings
+numbering do nothing there), and the footer and logo are not drawn on the sheets (the footer is noted above
+the first slide).
 
 ## Goal
 

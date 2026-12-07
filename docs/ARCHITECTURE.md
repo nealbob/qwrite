@@ -1017,6 +1017,18 @@ pagination, one ProseMirror decoration plugin, `page.css`) and
   to a paragraph because Typst splits paragraphs across pages and the view
   does not.
 
+### Decks (slides)
+
+Plan and decisions: `SLIDES_PLAN.md`. A document whose first format is `revealjs` / `pptx` / `beamer` (or a
+template's, `qwrite-revealjs`) is a deck: `deriveSlideStyle` makes the sheet one slide (Reveal.js `width` x
+`height`, px taken as pt, from the front matter, else the template's `slides:`, else 1050 x 700), and the
+plugin's `runSlides` lays out slides instead of pages: a slide starts at a heading at or above `slide-level`
+(2) or a `---`, never because the sheet is full (`page/slides.ts` `layoutSlides`, pure). Widgets `.qw-sl-brk`
+(`slideBreakDom`): `end` closes a slide (empty space, number, the `.qw-sl-over` shading when too long), `start`
+opens the next; trailing `::: notes` sit between them on the desk (node decoration `.qw-sl-under`).
+`pageLayout.over` lists slides that are too long (status bar). The title block is the title slide
+(`.qw-slides > .qw-titleblock`, the sheet's height less its bottom margin).
+
 ## Document folders and styles
 
 Decisions and reasons: `DOCUMENT_FORMAT_PLAN.md`. A new document is a folder, `Crop report/`: `Crop report.qmd`,

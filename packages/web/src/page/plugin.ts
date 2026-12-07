@@ -16,6 +16,7 @@ import type { DocController } from '../editor/controller';
 import { Store } from '../state/store';
 import { MIN_LINES, listUnits, paginate, type BlockMeasure, type PageBreak } from './paginate';
 import { SHEET_GAP_PX } from './css';
+import { layoutSlides, startsSlide, type Slide, type SlideBlock } from './slides';
 
 export interface PageConfig {
   /** Show page breaks (paged target, breaks on, single column). */
@@ -23,12 +24,18 @@ export interface PageConfig {
   contentHpx: number;
   /** 0 = no section numbers; otherwise the deepest numbered level. */
   secDepth: number;
+  /** A deck: headings at or above this level start a slide (0 = a document, laid out in pages). */
+  slideLevel: number;
+  /** A deck shows slide numbers. */
+  slideNumbers: boolean;
 }
 
-export const pageConfig = new Store<PageConfig>({ paging: false, contentHpx: 0, secDepth: 0 });
+export const pageConfig = new Store<PageConfig>({ paging: false, contentHpx: 0, secDepth: 0, slideLevel: 0, slideNumbers: false });
 
 export interface PageLayout {
   pages: number;
+  /** Slides (1-based) whose content is too tall for the sheet (a deck only). */
+  over?: number[];
   /** Document positions where every page after the first starts: a block's start, or a position inside a split paragraph. */
   starts: number[];
 }
@@ -113,6 +120,51 @@ export function liBreakAttrs(page: number, fill: number, gap: number, off: numbe
   };
 }
 
+const isNotes = (n: PMNode) => n.type.name === 'div' && (((n.attrs.pattr as [string, string[], unknown] | undefined)?.[1] ?? []) as string[]).includes('notes');
+
+/**
+ * The DOM between two slides, or part of it: `end` closes a slide (its empty space, bottom margin and number,
+ * and how much it is too long), `start` opens the next (the gap between sheets and its top margin). Speaker
+ * notes at the end of a slide sit between the two, under the sheet.
+ */
+export function slideBreakDom(part: 'both' | 'end' | 'start', num: number, fill: number, over: number, numbered: boolean): HTMLElement {
+  const el = document.createElement('div');
+  el.className = `qw-pgbreak qw-sl-brk qw-sl-${part}`;
+  el.contentEditable = 'false';
+  el.style.setProperty('--fill', `${fill.toFixed(1)}px`);
+  el.style.setProperty('--gap', `${SHEET_GAP_PX}px`);
+  if (part !== 'start') {
+    const end = document.createElement('div');
+    end.className = 'qw-pgb-end';
+    if (numbered && num > 0) {
+      const n = document.createElement('span');
+      n.className = 'qw-pgb-num qw-sl-num';
+      n.textContent = String(num);
+      end.appendChild(n);
+    }
+    if (over > 0.5) {
+      // The part of the slide's content below the bottom edge of the sheet, shaded, with a note.
+      const o = document.createElement('div');
+      o.className = 'qw-sl-over';
+      o.style.setProperty('--over', `${over.toFixed(1)}px`);
+      const label = document.createElement('span');
+      label.className = 'qw-sl-over-label';
+      label.textContent = 'Too long for the slide';
+      o.appendChild(label);
+      end.appendChild(o);
+    }
+    el.appendChild(end);
+  }
+  if (part !== 'end') {
+    const gap = document.createElement('div');
+    gap.className = 'qw-pgb-gap';
+    const top = document.createElement('div');
+    top.className = 'qw-pgb-top';
+    el.append(gap, top);
+  }
+  return el;
+}
+
 interface LineBox {
   /** Client coordinates at measuring time: top/bottom of the line's text, left edge of its first text. */
   top: number;
@@ -189,6 +241,8 @@ export function pagePlugin(c: DocController): Plugin<PState> {
       let lastDepth = pageConfig.get().secDepth;
       let lastPaging = pageConfig.get().paging;
       let lastContentH = pageConfig.get().contentHpx;
+      let lastLevel = pageConfig.get().slideLevel;
+      let lastNums = pageConfig.get().slideNumbers;
       let lastSize = 0;
       let observed: Element | null = null;
 
@@ -231,6 +285,7 @@ export function pagePlugin(c: DocController): Plugin<PState> {
           if (pageLayout.get().pages !== 1 || pageLayout.get().starts.length) pageLayout.set({ pages: 1, starts: [] });
           return;
         }
+        if (cfg.slideLevel > 0) return runSlides(article as HTMLElement, cfg);
         const z = zoomOf(article);
         const doc = view.state.doc;
         clearRefs(article);
@@ -403,6 +458,74 @@ export function pagePlugin(c: DocController): Plugin<PState> {
         lastSize = article.getBoundingClientRect().height;
       };
 
+      // A deck: one sheet per slide; slides start at headings and rules, and a slide too long is marked, not split.
+      const runSlides = (article: HTMLElement, cfg: PageConfig) => {
+        const z = zoomOf(article);
+        const doc = view.state.doc;
+        clearRefs(article);
+        article.style.removeProperty('--pv-trail');
+        const blocks: SlideBlock[] = [];
+        const offs: number[] = [];
+        const nodes: PMNode[] = [];
+        let prevMb = 0;
+        let first = true;
+        doc.forEach((node, offset) => {
+          const el = view.nodeDOM(offset) as HTMLElement | null;
+          if (!el || el.nodeType !== 1) return;
+          const r = el.getBoundingClientRect();
+          const cs = getComputedStyle(el);
+          const mt = Math.max(0, parseFloat(cs.marginTop) || 0);
+          const mb = Math.max(0, parseFloat(cs.marginBottom) || 0);
+          blocks.push({
+            h: r.height / z,
+            gapBefore: first ? 0 : Math.max(prevMb, mt),
+            starts: startsSlide(node.type.name, node.attrs.level as number | undefined, cfg.slideLevel),
+            notes: isNotes(node),
+          });
+          offs.push(offset);
+          nodes.push(node);
+          prevMb = mb;
+          first = false;
+        });
+        const title = !!article.querySelector(':scope > .qw-titleblock');
+        const slides = layoutSlides(blocks, cfg.contentHpx, title);
+        const decos: Decoration[] = [];
+        const sigParts: string[] = [];
+        const widget = (pos: number, part: 'both' | 'end' | 'start', sl: Slide | null, num: number, side = -1) => {
+          const fill = sl?.fill ?? 0;
+          const over = sl?.over ?? 0;
+          const key = `sl${part}${num}:${Math.round(fill)}:${Math.round(over)}:${cfg.slideNumbers ? 1 : 0}`;
+          sigParts.push(`${pos}:${key}`);
+          decos.push(Decoration.widget(pos, () => slideBreakDom(part, num, fill, over, cfg.slideNumbers && !(title && num === 1)), { side, key, ignoreSelection: true, stopEvent: () => true }));
+        };
+        slides.forEach((sl, k) => {
+          const next = slides[k + 1];
+          const num = k + 1;
+          // Trailing speaker notes: drawn under the sheet.
+          const notesTo = next ? next.first : blocks.length;
+          for (let i = Math.max(0, sl.end); i < notesTo; i++) {
+            decos.push(Decoration.node(offs[i], offs[i] + nodes[i].nodeSize, { class: 'qw-sl-under' }));
+            sigParts.push(`n${offs[i]}`);
+          }
+          if (next) {
+            if (sl.end === next.first) widget(offs[next.first], 'both', sl, num);
+            else {
+              widget(offs[sl.end], 'end', sl, num);
+              widget(offs[next.first], 'start', null, num + 1);
+            }
+          } else if (sl.end < blocks.length) widget(offs[sl.end], 'end', sl, num);
+          else widget(doc.content.size, 'end', sl, num, 1);
+        });
+        const sig = 'slides|' + sigParts.join('|');
+        if (sig !== (pageKey.getState(view.state)?.sig ?? '')) send({ breaks: DecorationSet.create(doc, decos), sig });
+        const starts = slides.filter((sl, k) => k > 0 && sl.first >= 0).map((sl) => offs[sl.first]);
+        const over = slides.map((sl, k) => (sl.over > 0.5 ? k + 1 : 0)).filter(Boolean);
+        const prev = pageLayout.get();
+        const pages = Math.max(1, slides.length);
+        if (prev.pages !== pages || prev.starts.join() !== starts.join() || (prev.over ?? []).join() !== over.join()) pageLayout.set({ pages, starts, over });
+        lastSize = article.getBoundingClientRect().height;
+      };
+
       // Re-layout when config or derived data change.
       const unsubCfg = pageConfig.subscribe(() => {
         const cfg = pageConfig.get();
@@ -410,9 +533,11 @@ export function pagePlugin(c: DocController): Plugin<PState> {
           lastDepth = cfg.secDepth;
           refreshNums();
         }
-        if (cfg.paging !== lastPaging || cfg.contentHpx !== lastContentH) {
+        if (cfg.paging !== lastPaging || cfg.contentHpx !== lastContentH || cfg.slideLevel !== lastLevel || cfg.slideNumbers !== lastNums) {
           lastPaging = cfg.paging;
           lastContentH = cfg.contentHpx;
+          lastLevel = cfg.slideLevel;
+          lastNums = cfg.slideNumbers;
           schedule(30);
         }
       });

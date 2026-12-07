@@ -260,7 +260,69 @@
 .qw-toc-placed-hint { font: 10px var(--qw-sans); color: var(--qw-muted); margin-bottom: 1.2em; user-select: none; }
 .qw-toc-here-body:empty, .qw-toc-here-body:has(> p:only-child:empty) { display: none; }
 
+/* `::: notes`: speaker notes. In a document, a quiet box; in a deck, notes at the end of a slide sit under its
+   sheet, on the desk (the plugin marks them .qw-sl-under), so they take no room on the slide. */
+.qw-pv .qw-notes {
+  margin: 0 0 var(--pv-pgap); padding: 0.5em 0.8em; border-left: 3px solid #d9b44a; background: rgba(217, 180, 74, 0.08);
+  font: 14px/1.45 var(--qw-sans); color: var(--qw-ink); text-align: left;
+}
+.qw-pv .qw-notes p { margin: 0 0 0.4em; text-indent: 0 !important; }
+.qw-notes-label { font: 600 10px var(--qw-sans); letter-spacing: 0.04em; text-transform: uppercase; color: #9a7a1c; margin-bottom: 0.3em; user-select: none; }
+
+/* A deck (docs/SLIDES_PLAN.md): each sheet is one slide. Breaks fall where slides start (page/slides.ts). */
+.qw-page.qw-pv.qw-slides { padding-bottom: 0; text-align: left; }
+.qw-slides .qw-doc { color: var(--sl-color, inherit); }
+.qw-slides .qw-doc h1, .qw-slides .qw-doc h2 { padding-bottom: 0; }
+.qw-slides .qw-doc h1, .qw-slides .qw-doc h2, .qw-slides .qw-doc h3 { margin-top: 0; }
+/* A rule (`---`) starts a slide; it is not drawn. */
+.qw-slides .qw-doc > hr { height: 0; margin: 0; border: 0; overflow: visible; }
+.qw-slides .qw-doc > hr::after { content: '---  new slide'; display: block; font: 10px var(--qw-sans); color: var(--qw-muted); opacity: 0.6; transform: translateY(-2px); }
+.qw-slides .qw-doc > hr.ProseMirror-selectednode::after { opacity: 1; color: var(--qw-accent); }
+.qw-slides .qw-sl-num { bottom: calc(var(--pv-mb) * 0.35); left: auto; right: calc(var(--pv-mr) * 0.5); text-align: right; font-size: 12px; color: var(--sl-color, #8a8f96); opacity: 0.7; }
+/* The title slide: the title block fills the first sheet, in the title slide's colours. */
+.qw-slides > .qw-titleblock {
+  box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; align-items: center;
+  margin: calc(var(--pv-mt) * -1) calc(var(--pv-mr) * -1) 0 calc(var(--pv-ml) * -1);
+  padding: var(--pv-mt) var(--pv-mr) 0 var(--pv-ml);
+  height: calc(var(--pv-h) - var(--pv-mb));
+  background: var(--sl-title-image, none) center / cover no-repeat, var(--sl-title-bg);
+  color: var(--sl-title-color, var(--sl-color, inherit)); text-align: center;
+}
+.qw-slides > .qw-titleblock .qw-tb-title { font-size: var(--pv-tb-title); color: var(--sl-title-color, var(--pv-hcolor)); font-family: var(--pv-head); font-weight: 700; line-height: 1.15; }
+.qw-slides > .qw-titleblock .qw-tb-subtitle { font-size: var(--pv-tb-subtitle); color: inherit; margin-top: 0.4em; }
+.qw-slides > .qw-titleblock .qw-tb-authors, .qw-slides > .qw-titleblock .qw-tb-date { font-size: calc(var(--pv-tb-note) * 0.8); color: inherit; margin-top: 1em; justify-content: center; }
+.qw-slides > .qw-titleblock .qw-tb-aff { color: inherit; opacity: 0.8; }
+.qw-slides .qw-doc > .qw-sl-brk:first-child .qw-pgb-end { background: var(--sl-title-bg); }
+/* Too long: the content below the sheet's bottom edge is shaded, with a note at the edge. */
+.qw-sl-over {
+  position: absolute; left: 0; right: 0; top: calc(var(--over) * -1 - var(--pv-mb)); height: var(--over); z-index: 2; pointer-events: none;
+  background: repeating-linear-gradient(-45deg, rgba(200, 40, 30, 0.07) 0 8px, rgba(200, 40, 30, 0.13) 8px 16px);
+  border-top: 2px dashed rgba(200, 40, 30, 0.75);
+}
+.qw-sl-end .qw-pgb-end, .qw-sl-both .qw-pgb-end { position: relative; }
+.qw-sl-over-label {
+  position: absolute; right: 8px; top: 4px; font: 600 11px var(--qw-sans); color: #fff; background: rgba(200, 40, 30, 0.85);
+  padding: 2px 7px; border-radius: 3px;
+}
+.qw-sl-status-over { color: #b42318; }
+/* Speaker notes under the sheet: the slide ends above them (its bottom margin), the next starts below. */
+.qw-slides .qw-sl-under { margin: 0 calc(var(--pv-mr) * -1) 0 calc(var(--pv-ml) * -1) !important; background: var(--qw-desk); }
+.qw-slides .qw-sl-under .qw-notes { margin: 0 0 0; padding: 8px 14px 10px; border: 1px dashed #d9b44a; border-top: 0; background: #fffbea; }
+.qw-slides .qw-sl-start .qw-pgb-gap { box-shadow: inset 0 -7px 6px -6px rgba(0, 0, 0, 0.28); }
+.qw-slides .qw-sl-end:has(+ .qw-sl-under) .qw-pgb-end, .qw-slides .qw-sl-end .qw-pgb-end { box-shadow: none; }
+/* The footer every slide shows (as Reveal.js does), noted once above the first slide. */
+.qw-sl-footer-note { position: absolute; top: -20px; left: 0; font: 11px var(--qw-sans); color: var(--qw-muted); }
+
 @media print {
   .qw-pgbreak, .qw-pgb-last { display: none; }
   .qw-title-add, .qw-title-remove { display: none; }
 }
+
+/* `:::: columns` with `::: {.column width=...}` inside: side by side (BlockViews DivView). */
+.qw-columns { margin: 0 0 var(--pv-pgap, 1em); }
+.qw-columns-body > [data-node-view-content-react] { display: flex; gap: 1.2em; align-items: flex-start; }
+.qw-columns-body > [data-node-view-content-react] > .react-renderer { display: contents; }
+.qw-columns-body > [data-node-view-content-react] > * { flex: 1 1 0; min-width: 0; }
+.qw-column { flex: 1 1 0; min-width: 0; outline: 1px dashed transparent; outline-offset: 3px; }
+.qw-columns:hover .qw-column { outline-color: var(--qw-line, #ddd); }
+.qw-column > div > :last-child { margin-bottom: 0; }

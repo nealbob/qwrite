@@ -28,6 +28,8 @@ export interface DesktopBridge {
   replaceMisspelling?(word: string): void;
   /** Version 2: add a word to the spell checker's custom dictionary. */
   addToDictionary?(word: string): void;
+  /** Version 3: show a page (a deck's Reveal.js slides) full screen in a window of its own. */
+  present?(url: string): Promise<void>;
 }
 
 /** Electron's context-menu parameters, as the desktop app passes them on. */

@@ -695,6 +695,33 @@ export interface TemplateSpec {
   footer: TemplateHeaderFooter;
   /** The cover page drawn for a `::: {.cover}` div; null when the spec has no `cover:` section. */
   cover: TemplateCover | null;
+  /** What the template makes: a paged document, or a slide deck (`kind: slides`; docs/SLIDES_PLAN.md). */
+  kind: 'document' | 'slides';
+  /** A deck's slide settings; null for a document. For a deck, `page` holds the slide size (1 pt = 1 Reveal.js px) and its margins the slide padding. */
+  slides: TemplateSlides | null;
+}
+
+export type SlideAspect = '16:9' | '4:3' | '16:10';
+export const SLIDE_TRANSITIONS = ['none', 'fade', 'slide', 'convex', 'concave', 'zoom'] as const;
+export type SlideTransition = (typeof SLIDE_TRANSITIONS)[number];
+
+export interface TemplateSlides {
+  aspect: SlideAspect;
+  /** Slide size: Reveal.js `width` / `height` (px), and the page size in points. */
+  widthPx: number;
+  heightPx: number;
+  slideNumber: boolean;
+  /** Text at the foot of every slide ('' for none); may hold `{{< meta title >}}`. */
+  footer: string;
+  /** A picture in the corner of every slide (path relative to the document), or null. */
+  logo: string | null;
+  transition: SlideTransition;
+  /** Lists build one item at a time. */
+  incremental: boolean;
+  /** Slide background and text colours ('#RRGGBB'), or null for white and near-black. */
+  background: string | null;
+  color: string | null;
+  titleSlide: { background: string | null; color: string | null; image: string | null };
 }
 
 /**

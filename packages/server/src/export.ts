@@ -159,7 +159,10 @@ export function parseRenderLog(log: string): { errors: string[]; warnings: strin
 export function exportFormatKey(meta: Record<string, unknown>, ext: 'pdf' | 'docx' | 'html'): string {
   const keys = formatKeys(meta);
   if (ext === 'pdf') return keys.find((k) => k === 'pdf' || k.startsWith('pdf') || k === 'typst' || k.startsWith('typst') || k.endsWith('-typst') || k.endsWith('-pdf')) ?? 'typst';
-  return keys.find((k) => k === ext || k.endsWith(`-${ext}`)) ?? ext;
+  const own = keys.find((k) => k === ext || k.endsWith(`-${ext}`));
+  // A deck's web output is its Reveal.js slides (docs/SLIDES_PLAN.md).
+  if (!own && ext === 'html') return keys.find((k) => k === 'revealjs' || k.endsWith('-revealjs')) ?? ext;
+  return own ?? ext;
 }
 
 /** One line for the export log saying whether the document's code ran, and with what; null when it has none. */

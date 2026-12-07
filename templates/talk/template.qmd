@@ -1,0 +1,79 @@
+---
+title: The State of the Fields
+subtitle: What changed in land use this year, and why it matters
+author: Example Institute
+date: June 2026
+date-format: "MMMM YYYY"
+format:
+  talk-revealjs: default
+---
+
+# Where we are
+
+## The question
+
+How has the use of farm land changed over the past ten years, and what drove the change?
+
+- Land in crops, pasture and forest, by region
+- Yields and prices over the same years
+- What the next five years may bring
+
+::: notes
+Open with the question, not the answer. Say who asked it and why it matters to this audience.
+:::
+
+## Three findings
+
+::: {.incremental}
+- **Cropland grew** in the north and shrank in the south.
+- **Yields rose** faster than land in crops.
+- **Prices** followed yields, not land.
+:::
+
+::: notes
+One sentence each. The next slides take them one at a time.
+:::
+
+# What we found
+
+## Cropland moved north
+
+:::: {.columns}
+::: {.column width="55%"}
+- Northern regions added cropland every year
+- Southern regions lost about the same amount
+- The total barely changed
+:::
+
+::: {.column width="45%"}
+> The map changed more than the total did.
+:::
+::::
+
+::: notes
+Point at the map if you have one. The key idea: redistribution, not growth.
+:::
+
+## Yields rose faster than land
+
+| Region | Land in crops | Yield |
+|--------|--------------:|------:|
+| North  |          +12% |  +18% |
+| South  |          -10% |  +15% |
+| All    |           +1% |  +16% |
+
+---
+
+**Yields, not land, drove the change.**
+
+# What next
+
+## Outlook
+
+- Expect the shift north to continue for five years
+- Watch prices in the south
+- Data for 2027 arrives in March
+
+## Thank you
+
+Questions and comments: info@example.org

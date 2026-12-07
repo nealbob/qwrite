@@ -67,7 +67,7 @@ function formatKey(meta: Record<string, unknown> | undefined): string {
  */
 export function useTemplateSpecs(path: string, meta: Record<string, unknown> | undefined): Record<string, TemplateSpec> | null {
   const key = formatKey(meta);
-  const uses = /-(docx|typst|html|pdf)\b/.test(key);
+  const uses = /-(docx|typst|html|pdf|revealjs|pptx)\b/.test(key);
   useEffect(() => {
     if (!path || !uses) return;
     void refreshTemplates();

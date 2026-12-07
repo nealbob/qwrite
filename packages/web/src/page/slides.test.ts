@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { layoutSlides, startsSlide, type SlideBlock } from './slides';
+import { normalizeTemplateSpec } from '@qwrite/core';
+import { deriveSlideStyle, isDeck } from './style';
+
+const b = (h: number, o: Partial<SlideBlock> = {}): SlideBlock => ({ h, gapBefore: 10, starts: false, notes: false, ...o });
+
+describe('layoutSlides', () => {
+  it('starts a slide at each starting block, never because the sheet is full', () => {
+    const s = layoutSlides([b(40, { starts: true }), b(100), b(40, { starts: true }), b(500), b(200)], 400, false);
+    expect(s.map((x) => [x.first, x.end])).toEqual([
+      [0, 2],
+      [2, 5],
+    ]);
+    expect(s[0]).toMatchObject({ used: 150, fill: 250, over: 0 });
+    expect(s[1]).toMatchObject({ used: 760, fill: 0, over: 360 });
+  });
+
+  it('puts the title block on a slide of its own', () => {
+    const s = layoutSlides([b(30), b(40, { starts: true })], 300, true);
+    expect(s.map((x) => x.first)).toEqual([-1, 0, 1]);
+  });
+
+  it('leaves trailing speaker notes off the sheet', () => {
+    const s = layoutSlides([b(40, { starts: true }), b(100), b(300, { notes: true }), b(40, { starts: true })], 400, false);
+    expect(s[0]).toMatchObject({ first: 0, end: 2, used: 150 });
+    expect(s[1]).toMatchObject({ first: 3, end: 4 });
+  });
+
+  it('counts notes in the middle of a slide', () => {
+    const s = layoutSlides([b(40, { starts: true }), b(50, { notes: true }), b(100)], 400, false);
+    expect(s[0]).toMatchObject({ end: 3, used: 210 });
+  });
+
+  it('handles an empty document', () => {
+    expect(layoutSlides([], 400, false)).toEqual([]);
+    expect(layoutSlides([], 400, true)).toHaveLength(1);
+  });
+});
+
+describe('startsSlide', () => {
+  it('follows the slide level', () => {
+    expect(startsSlide('heading', 1, 2)).toBe(true);
+    expect(startsSlide('heading', 2, 2)).toBe(true);
+    expect(startsSlide('heading', 3, 2)).toBe(false);
+    expect(startsSlide('horizontalRule', undefined, 2)).toBe(true);
+    expect(startsSlide('paragraph', undefined, 2)).toBe(false);
+  });
+});
+
+describe('deriveSlideStyle', () => {
+  const talk = normalizeTemplateSpec({ name: 'talk', kind: 'slides', sizes: { body: 26 }, slides: { 'title-slide': { background: '#1F3A5F' } } }).spec;
+  const PT_MM = 25.4 / 72;
+
+  it('knows a deck by its first format', () => {
+    expect(isDeck({ format: { 'talk-revealjs': 'default' } })).toBe(true);
+    expect(isDeck({ format: { pptx: 'default', html: 'default' } })).toBe(true);
+    expect(isDeck({ format: { html: 'default', revealjs: 'default' } })).toBe(false);
+    expect(isDeck({})).toBe(false);
+  });
+
+  it("takes the slide size, type and colours from the deck's template", () => {
+    const s = deriveSlideStyle({ format: { 'talk-revealjs': 'default' } }, { talk });
+    expect(s.engine).toBe('slides');
+    expect(s.paged).toBe(true);
+    expect(Math.abs(s.paper.widthMm - 960 * PT_MM)).toBeLessThan(0.01);
+    expect(Math.abs(s.paper.heightMm - 540 * PT_MM)).toBeLessThan(0.01);
+    expect(s.fontSizePt).toBe(26);
+    expect(s.slides).toMatchObject({ level: 2, number: true, titleSlide: { background: '#1F3A5F' } });
+    expect(s.toc.enabled).toBe(false);
+  });
+
+  it("follows the front matter's width, height and slide-level, else Reveal.js's defaults", () => {
+    const s = deriveSlideStyle({ format: { revealjs: { width: 1280, height: 720, 'slide-level': 1 } } }, null);
+    expect(Math.round(s.paper.widthMm / PT_MM)).toBe(1280);
+    expect(s.slides?.level).toBe(1);
+    const d = deriveSlideStyle({ format: 'revealjs' }, null);
+    expect(Math.round(d.paper.widthMm / PT_MM)).toBe(1050);
+    expect(d.fontSizePt).toBe(40);
+  });
+});

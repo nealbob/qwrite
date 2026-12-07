@@ -6,7 +6,8 @@
  *
  * Lengths are normalised to points. Paper is kept in millimetres (exact for the named sizes).
  */
-import type { TemplateCover, TemplateHeaderFooter, TemplateHeadingLevel, TemplateSpec } from './types.js';
+import type { SlideAspect, TemplateCover, TemplateHeaderFooter, TemplateHeadingLevel, TemplateSlides, TemplateSpec } from './types.js';
+import { SLIDE_TRANSITIONS } from './types.js';
 
 export interface TemplateParseResult {
   /** The spec with defaults filled in (always present: invalid values fall back to the default). */
@@ -47,7 +48,7 @@ export function lengthPt(v: unknown, bare: 'pt' | null = 'pt'): number | null {
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 const KNOWN: Record<string, string[] | null> = {
-  '': ['name', 'title', 'description', 'page', 'fonts', 'sizes', 'spacing', 'justify', 'headings', 'captions', 'colors', 'header', 'footer', 'cover', 'memory'],
+  '': ['name', 'title', 'description', 'kind', 'slides', 'page', 'fonts', 'sizes', 'spacing', 'justify', 'headings', 'captions', 'colors', 'header', 'footer', 'cover', 'memory'],
   cover: ['image', 'background', 'color', 'align', 'top', 'title', 'subtitle', 'note'],
   page: ['paper', 'orientation', 'margins'],
   'page.margins': ['top', 'right', 'bottom', 'left', 'x', 'y'],
@@ -59,6 +60,8 @@ const KNOWN: Record<string, string[] | null> = {
   colors: ['heading', 'link'],
   header: ['left', 'center', 'right'],
   footer: ['left', 'center', 'right'],
+  slides: ['aspect', 'slide-number', 'footer', 'logo', 'transition', 'incremental', 'background', 'color', 'title-slide'],
+  'slides.title-slide': ['background', 'color', 'image'],
   // Writing-memory tags for documents using the template (read by the server's MemoryService).
   memory: ['genre', 'venue', 'audience'],
 };
@@ -101,7 +104,65 @@ export function defaultTemplateSpec(name = 'template'): TemplateSpec {
     header: { left: '', center: '', right: '' },
     footer: { left: '', center: '{page}', right: '' },
     cover: null,
+    kind: 'document',
+    slides: null,
   };
+}
+
+/** Slide sizes by aspect ratio, in Reveal.js px (= points: 960 x 540 is PowerPoint's 13.33 x 7.5 in widescreen slide). */
+export const SLIDE_SIZES: Record<SlideAspect, [number, number]> = { '16:9': [960, 540], '4:3': [720, 540], '16:10': [864, 540] };
+
+const PT_TO_MM = 25.4 / 72;
+
+/** Defaults for `kind: slides`: a white 16:9 deck in a sans-serif face, slide-sized type. */
+export function defaultSlidesSpec(name = 'template'): TemplateSpec {
+  const spec = defaultTemplateSpec(name);
+  const [w, h] = SLIDE_SIZES['16:9'];
+  const pad = 36;
+  spec.kind = 'slides';
+  spec.page = { paper: 'slides', widthMm: round2(w * PT_TO_MM), heightMm: round2(h * PT_TO_MM), landscape: true, margins: { top: pad, right: pad * 1.5, bottom: pad, left: pad * 1.5 } };
+  spec.fonts = { body: 'Arial', heading: 'Arial', mono: 'Consolas' };
+  spec.sizes = slideSizesFor(28, {});
+  spec.spacing = { ...spec.spacing, line: 1.1, afterPt: 10 };
+  spec.headings = { numbered: false, levels: headingLevels(['bold'], [0], [16]) };
+  spec.footer = { left: '', center: '', right: '' };
+  spec.slides = {
+    aspect: '16:9',
+    widthPx: w,
+    heightPx: h,
+    slideNumber: true,
+    footer: '',
+    logo: null,
+    transition: 'none',
+    incremental: false,
+    background: null,
+    color: null,
+    titleSlide: { background: null, color: null, image: null },
+  };
+  return spec;
+}
+
+/** Type sizes for slides from the body size: slide titles (h2) and section titles (h1) well above the text. */
+function slideSizesFor(body: number, given: Partial<TemplateSpec['sizes']>): TemplateSpec['sizes'] {
+  const r = (k: number) => Math.round(body * k * 2) / 2;
+  const s = {
+    body,
+    title: r(2),
+    subtitle: r(1.15),
+    h1: r(1.7),
+    h2: r(1.4),
+    h3: r(1.15),
+    h4: body,
+    h5: body,
+    h6: body,
+    caption: r(0.75),
+    table: r(0.8),
+    footnote: r(0.65),
+    tableNote: r(0.65),
+    abstract: r(0.85),
+    headerFooter: r(0.55),
+  };
+  return { ...s, ...given };
 }
 
 /** The cover a bare `cover:` (or `cover: true`) gives, for a spec's page and sizes. */
@@ -173,8 +234,10 @@ export function unifyTitleSizes(raw: Obj): Obj {
 export function normalizeTemplateSpec(raw: unknown, fallbackName = 'template'): TemplateParseResult {
   const errors: string[] = [];
   const warnings: string[] = [];
-  const spec = defaultTemplateSpec(fallbackName);
+  const slidesKind = isObj(raw) && raw.kind === 'slides';
+  const spec = slidesKind ? defaultSlidesSpec(fallbackName) : defaultTemplateSpec(fallbackName);
   if (raw == null) return { spec, errors, warnings };
+  if (isObj(raw) && raw.kind != null && raw.kind !== 'slides' && raw.kind !== 'document') errors.push('"kind" must be document or slides');
   if (!isObj(raw)) {
     errors.push('the template file must be a YAML mapping (key: value lines)');
     return { spec, errors, warnings };
@@ -261,20 +324,23 @@ export function normalizeTemplateSpec(raw: unknown, fallbackName = 'template'): 
 
   // --- page -----------------------------------------------------------------
   const page = section('page');
-  const paper = text(page.paper, 'page.paper');
+  if (slidesKind && (page.paper != null || page.orientation != null)) warnings.push('"page.paper" and "page.orientation" do not apply to slides (use slides.aspect)');
+  const paper = slidesKind ? null : text(page.paper, 'page.paper');
   if (paper != null) {
     const k = paper.trim().toLowerCase().replace(/^us-?/, '');
     if (k in PAPERS) spec.page.paper = k;
     else errors.push(`"page.paper": ${JSON.stringify(paper)} is not supported (use ${Object.keys(PAPERS).join(', ')})`);
   }
-  const orient = text(page.orientation, 'page.orientation');
+  const orient = slidesKind ? null : text(page.orientation, 'page.orientation');
   if (orient != null) {
     if (orient === 'portrait' || orient === 'landscape') spec.page.landscape = orient === 'landscape';
     else errors.push('"page.orientation" must be portrait or landscape');
   }
-  const [pw, ph] = PAPERS[spec.page.paper];
-  spec.page.widthMm = spec.page.landscape ? ph : pw;
-  spec.page.heightMm = spec.page.landscape ? pw : ph;
+  if (!slidesKind) {
+    const [pw, ph] = PAPERS[spec.page.paper];
+    spec.page.widthMm = spec.page.landscape ? ph : pw;
+    spec.page.heightMm = spec.page.landscape ? pw : ph;
+  }
   const mar = page.margins;
   if (mar != null) {
     const lim = { bare: null, min: 0, max: 300 } as const;
@@ -335,7 +401,7 @@ export function normalizeTemplateSpec(raw: unknown, fallbackName = 'template'): 
     const n = size(y);
     if (n != null) given[k] = n;
   }
-  spec.sizes = sizesFor(size('body') ?? spec.sizes.body, given);
+  spec.sizes = slidesKind ? slideSizesFor(size('body') ?? spec.sizes.body, given) : sizesFor(size('body') ?? spec.sizes.body, given);
 
   // --- spacing --------------------------------------------------------------
   const sp = section('spacing');
@@ -377,7 +443,10 @@ export function normalizeTemplateSpec(raw: unknown, fallbackName = 'template'): 
     return null;
   });
   const spaceList = (k: string) => list(hd[k], `headings.${k}`, (v, at) => pt(v, at, lim));
-  spec.headings.levels = headingLevels(styles, spaceList('space-before'), spaceList('space-after'));
+  const before = spaceList('space-before');
+  const after = spaceList('space-after');
+  // A deck keeps its own heading defaults (bold, no space above a slide title) unless the spec gives some.
+  if (!slidesKind || styles.length || before.length || after.length) spec.headings.levels = headingLevels(styles.length || !slidesKind ? styles : ['bold'], before.length || !slidesKind ? before : [0], after.length || !slidesKind ? after : [16]);
 
   // --- captions -------------------------------------------------------------
   const cap = section('captions');
@@ -448,6 +517,44 @@ export function normalizeTemplateSpec(raw: unknown, fallbackName = 'template'): 
     spec.cover = c;
   }
 
+  // --- slides ---------------------------------------------------------------
+  if (raw.slides != null && !slidesKind) warnings.push('"slides" applies only with kind: slides (ignored)');
+  if (slidesKind && spec.slides) {
+    const sl = section('slides');
+    const out: TemplateSlides = spec.slides;
+    const aspect = text(sl.aspect, 'slides.aspect');
+    if (aspect != null) {
+      if (aspect in SLIDE_SIZES) out.aspect = aspect as SlideAspect;
+      else errors.push(`"slides.aspect" must be ${Object.keys(SLIDE_SIZES).join(', ')}`);
+    }
+    [out.widthPx, out.heightPx] = SLIDE_SIZES[out.aspect];
+    spec.page.widthMm = round2(out.widthPx * PT_TO_MM);
+    spec.page.heightMm = round2(out.heightPx * PT_TO_MM);
+    out.slideNumber = bool(sl['slide-number'], 'slides.slide-number') ?? out.slideNumber;
+    out.footer = text(sl.footer, 'slides.footer') ?? out.footer;
+    const logo = text(sl.logo, 'slides.logo');
+    if (logo != null) out.logo = logo.trim() || null;
+    const tr = text(sl.transition, 'slides.transition');
+    if (tr != null) {
+      if ((SLIDE_TRANSITIONS as readonly string[]).includes(tr)) out.transition = tr as TemplateSlides['transition'];
+      else errors.push(`"slides.transition" must be ${SLIDE_TRANSITIONS.join(', ')}`);
+    }
+    out.incremental = bool(sl.incremental, 'slides.incremental') ?? out.incremental;
+    if (sl.background != null && sl.background !== 'none') out.background = color(sl.background, 'slides.background');
+    if (sl.color != null) out.color = color(sl.color, 'slides.color');
+    const ts = sl['title-slide'];
+    if (ts != null) {
+      if (!isObj(ts)) errors.push('"slides.title-slide" must be a mapping');
+      else {
+        checkKeys(ts, 'slides.title-slide');
+        if (ts.background != null && ts.background !== 'none') out.titleSlide.background = color(ts.background, 'slides.title-slide.background');
+        if (ts.color != null) out.titleSlide.color = color(ts.color, 'slides.title-slide.color');
+        const img = text(ts.image, 'slides.title-slide.image');
+        if (img != null) out.titleSlide.image = img.trim() || null;
+      }
+    }
+  }
+
   return { spec, errors, warnings };
 }
 
@@ -509,13 +616,22 @@ export function coverWithAttrs(base: TemplateCover, attrs: Record<string, string
 }
 
 /** The format names a template contributes, as Quarto names extension formats. */
-export function templateFormats(name: string): { docx: string; typst: string; html: string } {
-  return { docx: `${name}-docx`, typst: `${name}-typst`, html: `${name}-html` };
+export function templateFormats(name: string): { docx: string; typst: string; html: string; revealjs: string } {
+  return { docx: `${name}-docx`, typst: `${name}-typst`, html: `${name}-html`, revealjs: `${name}-revealjs` };
+}
+
+/** Slide formats: a document whose first format is one of these is a deck (Reveal.js, PowerPoint, Beamer). */
+export const SLIDE_FORMATS = ['revealjs', 'pptx', 'beamer'] as const;
+
+/** Is a format name (plain or a template's, `talk-revealjs`) a slide format? */
+export function isSlideFormat(key: string): boolean {
+  const base = splitExtensionFormat(key)?.base ?? key;
+  return (SLIDE_FORMATS as readonly string[]).includes(base.toLowerCase());
 }
 
 /** `jqas-docx` -> { template: 'jqas', base: 'docx' }; null for a plain format name. */
 export function splitExtensionFormat(key: string): { template: string; base: string } | null {
-  const m = /^(.+)-(docx|typst|html|pdf|revealjs|odt|epub)$/.exec(key);
+  const m = /^(.+)-(docx|typst|html|pdf|revealjs|pptx|odt|epub)$/.exec(key);
   return m ? { template: m[1], base: m[2] } : null;
 }
 

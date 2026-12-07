@@ -84,6 +84,27 @@ export function DivView(props: NodeViewProps) {
       </NodeViewWrapper>
     );
   }
+  if (pattr[1].includes('columns') || pattr[1].includes('column')) {
+    // `:::: columns` / `::: {.column width="40%"}`: side by side, as Reveal.js and PowerPoint lay them out.
+    const cols = pattr[1].includes('columns');
+    const width = pattr[2].find(([k]) => k === 'width')?.[1];
+    return (
+      <NodeViewWrapper className={cols ? 'qw-columns' : 'qw-column'} style={!cols && width ? { flexBasis: width, flexGrow: 0 } : undefined} title={cols ? 'Columns (:::: columns)' : `Column (::: {.column${width ? ` width="${width}"` : ''}})`}>
+        <NodeViewContent className={cols ? 'qw-columns-body' : undefined} />
+      </NodeViewWrapper>
+    );
+  }
+  if (pattr[1].includes('notes')) {
+    // `::: notes`: speaker notes. In a deck, notes at the end of a slide are drawn under its sheet (page.css).
+    return (
+      <NodeViewWrapper className="qw-notes" title="Speaker notes (::: notes): shown in the presenter view, not on the slide">
+        <div className="qw-notes-label" contentEditable={false}>
+          Speaker notes
+        </div>
+        <NodeViewContent />
+      </NodeViewWrapper>
+    );
+  }
   if (pattr[1].includes('imprint')) {
     // `::: {.imprint}`: the small print (copyright, licence, how to cite); a template puts it at the foot of its page.
     return (

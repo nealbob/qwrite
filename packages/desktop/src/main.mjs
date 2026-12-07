@@ -381,6 +381,38 @@ function startGui() {
     if (err) throw new Error(err);
   });
   ipcMain.on('qwrite:quit', () => void quitAll());
+  // Present: a deck's Reveal.js slides full screen, on another display when there is one (the presenter view,
+  // opened with S, then stays on this one). Esc ends the show. Only the server's own proof files are shown.
+  ipcMain.handle('qwrite:present', async (e, url) => {
+    const u = String(url);
+    if (!u.startsWith(`${ORIGIN}/api/proof/file?`)) throw new Error('not a slide show');
+    const parent = BrowserWindow.fromWebContents(e.sender);
+    const here = parent ? screen.getDisplayMatching(parent.getBounds()) : screen.getPrimaryDisplay();
+    const other = screen.getAllDisplays().find((d) => d.id !== here.id) ?? here;
+    const show = new BrowserWindow({
+      ...other.bounds,
+      fullscreen: true,
+      autoHideMenuBar: true,
+      backgroundColor: '#000000',
+      title: 'QWrite: slides',
+      icon: iconPath(),
+      webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+    });
+    show.setMenu(null);
+    // Reveal.js's presenter view opens about:blank and writes into it; links go to the browser.
+    show.webContents.setWindowOpenHandler(({ url: to }) => {
+      if (to === 'about:blank' || to.startsWith(`${ORIGIN}/`)) return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, x: here.bounds.x + 40, y: here.bounds.y + 40, width: Math.min(1280, here.bounds.width - 80), height: Math.min(800, here.bounds.height - 80) } };
+      if (/^https?:/i.test(to)) void shell.openExternal(to);
+      return { action: 'deny' };
+    });
+    show.webContents.on('before-input-event', (ev, input) => {
+      if (input.type === 'keyDown' && input.key === 'Escape') {
+        ev.preventDefault();
+        show.close();
+      }
+    });
+    await show.loadURL(u);
+  });
   // Right-click menu actions on the focused element (clipboard, spelling).
   const EDIT = new Set(['cut', 'copy', 'paste', 'pasteAndMatchStyle', 'selectAll']);
   ipcMain.on('qwrite:edit', (e, cmd) => {

@@ -5,7 +5,7 @@ import type { Editor } from '@tiptap/core';
 import { useAppState, useController } from './context';
 import { cleanTitle, requestTitle, titlePatch, titleUi } from '../page/title';
 import { useStore } from '../state/store';
-import { derivePageStyle, pageTarget } from '../page/style';
+import { derivePageStyle, deriveSlideStyle, isDeck, pageTarget } from '../page/style';
 import { sheetGeometry, styleToVars } from '../page/css';
 import { fitScale, getPagePrefs, setPagePrefs, stepZoom, usePagePrefs } from '../page/prefs';
 import { pageAt, pageConfig, pageLayout } from '../page/plugin';
@@ -15,6 +15,7 @@ import type { PandocBlock, ReferenceDocStyle } from '@qwrite/core/types';
 import { stringify } from '../pandoc/text';
 import { resolveMetaFields } from '../pandoc/shortcode';
 import { rectOf } from '../editor/nodeviews/common';
+import { fileUrl } from '../editor/schema';
 import { useTemplateSpecs } from './templateStatus';
 import { isMac } from './modeKey';
 import { setPanes } from './panes';
@@ -384,12 +385,15 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
   const meta = useAppState((s) => s.payload?.meta) as Record<string, unknown> | undefined;
   const prefs = usePagePrefs(path);
   const target = pageTarget(meta);
-  const refDoc = useReferenceDoc(path, referenceDocKey(meta), target === 'docx');
+  const deck = isDeck(meta);
+  const refDoc = useReferenceDoc(path, referenceDocKey(meta), target === 'docx' && !deck);
   const templates = useTemplateSpecs(path, meta);
-  const style = useMemo(() => derivePageStyle(meta, target, refDoc, templates), [meta, target, refDoc, templates]);
+  const style = useMemo(() => (deck ? deriveSlideStyle(meta, templates) : derivePageStyle(meta, target, refDoc, templates)), [deck, meta, target, refDoc, templates]);
   const geo = sheetGeometry(style);
   const paging = style.paged && prefs.pageBreaks && style.columns === 1;
   const secDepth = style.sectionNumbers.enabled ? style.sectionNumbers.depth : 0;
+  const slideLevel = style.slides && paging ? style.slides.level : 0;
+  const slideNumbers = !!style.slides?.number;
   const pages = useStore(pageLayout, (l) => l.pages);
   const wrapRef = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState(1);
@@ -397,8 +401,8 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
   useEffect(() => installLinkClicks(), []);
 
   useEffect(() => {
-    pageConfig.set({ paging, contentHpx: geo.contentHpx, secDepth });
-  }, [paging, geo.contentHpx, secDepth]);
+    pageConfig.set({ paging, contentHpx: geo.contentHpx, secDepth, slideLevel, slideNumbers });
+  }, [paging, geo.contentHpx, secDepth, slideLevel, slideNumbers]);
 
   // "Fit width": scale so the sheet fills the desk, never above 100%.
   useEffect(() => {
@@ -419,10 +423,21 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
     if (visible) fitScale.set({ v: fit });
   }, [fit, visible]);
   const vars = styleToVars(style, prefs.pageBreaks) as CSSProperties;
+  if (style.slides) {
+    // A deck's colours: the sheet (and the space between slides' text and edges) takes the slide background.
+    const v = vars as Record<string, string>;
+    const sl = style.slides;
+    if (sl.background) v['--qw-page'] = sl.background;
+    if (sl.color) v['--sl-color'] = sl.color;
+    v['--sl-title-bg'] = sl.titleSlide.background ?? sl.background ?? 'var(--qw-page)';
+    if (sl.titleSlide.color) v['--sl-title-color'] = sl.titleSlide.color;
+    if (sl.titleSlide.image) v['--sl-title-image'] = `url("${fileUrl(sl.titleSlide.image)}")`;
+  }
   const cls = [
     'qw-page',
     'qw-pv',
     `qw-pv-${style.engine}`,
+    style.slides ? 'qw-slides' : '',
     paging ? 'is-paged' : 'is-continuous',
     style.columns > 1 ? 'is-columns' : '',
     prefs.htmlComments ? 'qw-show-comments' : '',
@@ -449,11 +464,12 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
         }}
       >
         {meta && <TitleBlock meta={meta} showRest={prefs.titleBlock} />}
+        {style.slides?.footer && paging && <div className="qw-sl-footer-note" contentEditable={false} title="The footer on every slide (slides: footer, or footer: in the front matter)">{style.slides.footer}</div>}
         {style.toc.enabled && <Toc editor={editor} depth={style.toc.depth} title={style.toc.title} numbered={style.sectionNumbers.enabled} withPages={paging} />}
         <EditorContent editor={editor} />
         <ReferencesSection />
         <FootnotesSection editor={editor} />
-        {paging && (
+        {paging && !style.slides && (
           <div className="qw-pgb-last" contentEditable={false}>
             <span className="qw-pgb-num">{pages}</span>
           </div>
@@ -466,6 +482,7 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
 /** "Page X of Y" for the cursor, in the status bar. */
 export function PageStatus({ editor }: { editor: Editor | null }) {
   const paging = useStore(pageConfig, (c) => c.paging);
+  const slides = useStore(pageConfig, (c) => c.slideLevel > 0);
   const layout = useStore(pageLayout, (l) => l);
   const [page, setPage] = useState(1);
   useEffect(() => {
@@ -488,6 +505,15 @@ export function PageStatus({ editor }: { editor: Editor | null }) {
     };
   }, [editor, layout]);
   if (!paging) return null;
+  if (slides) {
+    const over = layout.over ?? [];
+    return (
+      <span title={over.length ? `Too long for the slide: ${over.join(', ')}` : 'Slides start at headings and at ---'}>
+        {`Slide ${Math.min(page, layout.pages)} of ${layout.pages}`}
+        {over.length > 0 && <span className="qw-sl-status-over">{` · ${over.length} too long`}</span>}
+      </span>
+    );
+  }
   return <span title="Approximate: the PDF may paginate differently">{`Page ${Math.min(page, layout.pages)} of ${layout.pages}`}</span>;
 }
 

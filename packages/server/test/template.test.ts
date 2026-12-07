@@ -32,6 +32,9 @@ import {
   readSpecFile,
   saveSpec,
   updateSpecText,
+  revealScss,
+  titleSlideTyp,
+  newDocumentFromTemplate,
 } from '../src/template.js';
 import { readReferenceDoc } from '../src/refdoc.js';
 import { readZip, writeZip, zipEntry } from '../src/tableNote.js';
@@ -353,7 +356,7 @@ describe('templates on disk', () => {
   it('generates next to the spec and is then up to date', async () => {
     const dir = path.join(root, '_extensions', 'house');
     const r = await generateTemplate(dir, { base: fakeBase() });
-    expect(r.written.sort()).toEqual(['_brand.yml', '_extension.yml', 'page.typ', 'qwrite-before.typ', 'qwrite-cover.lua', 'qwrite-right.lua', 'qwrite-tables.lua', 'qwrite-template.css', 'qwrite-typst.lua', 'reference.docx']);
+    expect(r.written.sort()).toEqual(['_brand.yml', '_extension.yml', 'page.typ', 'qwrite-before.typ', 'qwrite-cover.lua', 'qwrite-right.lua', 'qwrite-slides.scss', 'qwrite-tables.lua', 'qwrite-template.css', 'qwrite-typst.lua', 'reference.docx']);
     expect(await isStale(dir)).toBe(false);
     // The export does not add its own copies of the filters the extension runs.
     const docDir = path.join(root, 'paper', 'sub');
@@ -398,7 +401,7 @@ describe('templates on disk', () => {
 
 describe('bundled templates', () => {
   it('have generated files that match their spec (run `qwrite template templates/<name>` after editing)', async () => {
-    const names = ['jqas', 'article', 'cv', 'cv-modern', 'letter', 'letter-modern', 'report', 'brief', 'preprint', 'working-paper'];
+    const names = ['jqas', 'article', 'cv', 'cv-modern', 'letter', 'letter-modern', 'report', 'brief', 'preprint', 'working-paper', 'talk', 'talk-dark'];
     for (const name of names) {
       const dir = path.join(BUNDLED_DIR, name);
       const text = await fs.readFile(path.join(dir, SPEC_FILE), 'utf8');
@@ -410,6 +413,7 @@ describe('bundled templates', () => {
       const { spec } = parseTemplateYaml(text);
       expect(await fs.readFile(path.join(dir, 'page.typ'), 'utf8')).toBe(typstPagePartial(spec));
       expect(await fs.readFile(path.join(dir, 'qwrite-template.css'), 'utf8')).toBe(htmlCss(spec));
+      expect(await fs.readFile(path.join(dir, 'qwrite-slides.scss'), 'utf8')).toBe(revealScss(spec));
     }
   });
 });
@@ -640,5 +644,80 @@ describe('font lists', () => {
       '',
     ].join('\r\n');
     expect(parseWindowsFontNames(out)).toEqual(['Arial', 'Cambria', 'Cambria Math', 'Segoe UI', 'Times New Roman']);
+  });
+});
+
+describe('slides (kind: slides)', () => {
+  it('a deck spec has slide defaults, its size from the aspect, and slide-sized type', () => {
+    const { spec, errors, warnings } = parseTemplateYaml('name: t\nkind: slides\n', 't');
+    expect(errors).toEqual([]);
+    expect(warnings).toEqual([]);
+    expect(spec.kind).toBe('slides');
+    expect(spec.slides).toMatchObject({ aspect: '16:9', widthPx: 960, heightPx: 540, slideNumber: true, transition: 'none' });
+    near(spec.page.widthMm, 338.67);
+    near(spec.page.heightMm, 190.5);
+    expect(spec.sizes.body).toBe(28);
+    expect(spec.sizes.h2).toBeGreaterThan(spec.sizes.body);
+    expect(spec.headings.levels[0]).toMatchObject({ bold: true, beforePt: 0 });
+    const four = parseTemplateYaml('kind: slides\nslides:\n  aspect: "4:3"\n  transition: fade\n  title-slide: {background: "#123456"}\n').spec;
+    expect([four.slides?.widthPx, four.slides?.heightPx, four.slides?.transition, four.slides?.titleSlide.background]).toEqual([720, 540, 'fade', '#123456']);
+  });
+
+  it('reports bad slide settings, and slide settings on a document', () => {
+    expect(parseTemplateYaml('kind: slides\nslides:\n  transition: spin\n').errors.join()).toMatch(/slides.transition/);
+    expect(parseTemplateYaml('kind: poster\n').errors.join()).toMatch(/"kind"/);
+    expect(parseTemplateYaml('kind: slides\npage:\n  paper: a4\n').warnings.join()).toMatch(/do not apply to slides/);
+    expect(parseTemplateYaml('slides:\n  aspect: "4:3"\n').warnings.join()).toMatch(/only with kind: slides/);
+    expect(parseTemplateYaml('name: d\n').spec).toMatchObject({ kind: 'document', slides: null });
+  });
+
+  it('generates a Reveal.js theme and format from the spec', () => {
+    const { spec } = parseTemplateYaml('name: deck\nkind: slides\nslides:\n  footer: Hello\n  title-slide: {background: "#1F3A5F", color: "#FFFFFF"}\nsizes: {body: 26, h2: 38}\ncolors: {heading: "#1F3A5F"}\n');
+    const ext = YAML.parse(extensionYml(spec, 'h')) as { contributes: { formats: Record<string, Record<string, unknown>> } };
+    expect(ext.contributes.formats.revealjs).toMatchObject({
+      theme: ['default', 'qwrite-slides.scss'],
+      width: 960,
+      height: 540,
+      'slide-number': true,
+      footer: 'Hello',
+      'title-slide-attributes': { 'data-background-color': '#1F3A5F' },
+    });
+    const scss = revealScss(spec);
+    expect(scss).toContain('/*-- scss:defaults --*/');
+    expect(scss).toContain('$presentation-font-size-root: 26px;');
+    expect(scss).toContain('.reveal h2 { font-size: 38px;');
+    expect(scss).toContain('$presentation-heading-color: #1F3A5F;');
+    expect(scss).toMatch(/#title-slide[^{]*\{ color: #FFFFFF; \}/);
+  });
+
+  it("renames slide formats with the template, and exports a deck's HTML as its slides", () => {
+    expect(formatWithTemplate({ 'talk-revealjs': 'default' }, 'qwrite')).toEqual({ 'qwrite-revealjs': 'default' });
+    expect(formatWithTemplate({ revealjs: { incremental: true }, pptx: 'default' }, 'talk')).toEqual({ 'talk-revealjs': { incremental: true }, 'talk-pptx': 'default' });
+    expect(exportFormatKey({ format: { 'qwrite-revealjs': 'default' } }, 'html')).toBe('qwrite-revealjs');
+    expect(exportFormatKey({ format: { 'qwrite-html': 'default', 'qwrite-revealjs': 'default' } }, 'html')).toBe('qwrite-html');
+    expect(exportFormatKey({ format: { revealjs: 'default' } }, 'html')).toBe('revealjs');
+  });
+
+  it("draws a deck's title slide for its card", () => {
+    const { spec } = parseTemplateYaml('kind: slides\nslides:\n  title-slide: {background: "#1F3A5F", color: "#FFFFFF"}\n');
+    const typ = titleSlideTyp(spec, { title: 'A #1 talk', subtitle: 'Sub', author: [{ name: 'Ann' }], date: 'June 2026' });
+    expect(typ).toContain('#set page(width: 960pt, height: 540pt');
+    expect(typ).toContain('fill: rgb("#1F3A5F")');
+    expect(typ).toContain(String.raw`[A \#1 talk]`);
+    expect(typ).toContain('Ann · June 2026');
+  });
+
+  it("a new document from the talk template is a deck on the document's own styles", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'qwrite-deck-'));
+    try {
+      await newDocumentFromTemplate(path.join(dir, 'talk.qmd'), 'talk', BUNDLED_DIR, fakeBase());
+      const text = await fs.readFile(path.join(dir, 'talk.qmd'), 'utf8');
+      expect(text).toMatch(/qwrite-revealjs: default/);
+      expect(text).not.toMatch(/talk-revealjs/);
+      const ext = await fs.readFile(path.join(dir, '_extensions', 'qwrite', '_extension.yml'), 'utf8');
+      expect(ext).toContain('revealjs:');
+    } finally {
+      await rmDir(dir);
+    }
   });
 });

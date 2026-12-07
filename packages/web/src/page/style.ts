@@ -23,10 +23,10 @@
 import { parseFontSize, parseLength } from './lengths';
 import { paperSize, type Paper } from './paper';
 import type { ReferenceDocStyle, TemplateCover, TemplateSpec } from '@qwrite/core/types';
-import { defaultCover, splitExtensionFormat } from '@qwrite/core';
+import { defaultCover, isSlideFormat, splitExtensionFormat } from '@qwrite/core';
 
 export type PreviewTarget = 'pdf' | 'docx' | 'html';
-export type Engine = 'typst' | 'latex' | 'docx' | 'html';
+export type Engine = 'typst' | 'latex' | 'docx' | 'html' | 'slides';
 
 export interface Margins {
   top: number;
@@ -82,6 +82,19 @@ export interface PageStyle {
    * comes from a qwrite template, whose filter makes the div a cover page; null otherwise (a plain div).
    */
   cover?: TemplateCover | null;
+  /** A deck (docs/SLIDES_PLAN.md): the sheet is one slide, slides start at headings and `---`. Null for a document. */
+  slides?: SlideView | null;
+}
+
+export interface SlideView {
+  /** Headings at or above this level start a slide (Quarto's `slide-level`, 2 by default). */
+  level: number;
+  number: boolean;
+  footer: string;
+  /** Slide background and text colour (null: white and the default text colour). */
+  background: string | null;
+  color: string | null;
+  titleSlide: { background: string | null; color: string | null; image: string | null };
 }
 
 type Meta = Record<string, unknown>;
@@ -136,6 +149,64 @@ export function defaultTarget(meta: Meta | null | undefined): PreviewTarget {
  */
 export function pageTarget(meta: Meta | null | undefined): Exclude<PreviewTarget, 'html'> {
   return availableTargets(meta).find((t): t is Exclude<PreviewTarget, 'html'> => t !== 'html') ?? 'pdf';
+}
+
+/** A deck: the first format listed is a slide format (Reveal.js, PowerPoint, Beamer). */
+export function isDeck(meta: Meta | null | undefined): boolean {
+  const first = listFormats(meta)[0];
+  return !!first && isSlideFormat(first[0]);
+}
+
+/** Reveal.js's slide size when neither the front matter nor a template gives one. */
+const REVEAL_DEFAULT = { width: 1050, height: 700, fontPx: 40 };
+
+/**
+ * The page view of a deck: the sheet is one slide, in Reveal.js pixels taken as points (so the type sizes of
+ * a template, also in points, keep their proportions). The slide size, fonts and colours come from the
+ * front matter (`width`, `height`, `slide-level` under the slide format or at the top level) over the template.
+ */
+export function deriveSlideStyle(metaIn: Meta | null | undefined, templates?: Record<string, TemplateSpec> | null): PageStyle {
+  const meta = isObj(metaIn) ? metaIn : {};
+  const formats = listFormats(meta);
+  const hit = formats.find(([k]) => isSlideFormat(k));
+  const s: Scope = { engine: 'html', key: hit?.[0] ?? null, fmt: hit?.[1] ?? {}, top: meta };
+  const tname = s.key ? splitExtensionFormat(s.key)?.template : undefined;
+  const spec = tname ? templates?.[tname] : undefined;
+  let style = derivePlain(meta, s, 'html');
+  if (spec) style = applyTemplate(style, spec, s);
+  const sl = spec?.slides ?? null;
+  const n = (v: unknown) => {
+    const x = typeof v === 'number' ? v : typeof v === 'string' ? parseFloat(v) : NaN;
+    return Number.isFinite(x) && x > 100 && x < 10000 ? x : null;
+  };
+  const w = n(opt(s, 'width')) ?? sl?.widthPx ?? REVEAL_DEFAULT.width;
+  const h = n(opt(s, 'height')) ?? sl?.heightPx ?? REVEAL_DEFAULT.height;
+  const m = spec ? spec.page.margins : { top: 30, right: 40, bottom: 30, left: 40 };
+  const lv = Number(opt(s, 'slide-level'));
+  const fontSizePt = has(s, 'fontsize') ? style.fontSizePt : spec ? spec.sizes.body : REVEAL_DEFAULT.fontPx;
+  return {
+    ...style,
+    engine: 'slides',
+    paged: true,
+    paper: { name: 'slides', widthMm: w * PT_MM, heightMm: h * PT_MM },
+    margins: { top: m.top * PT_MM, right: m.right * PT_MM, bottom: m.bottom * PT_MM, left: m.left * PT_MM },
+    fontSizePt,
+    justify: false,
+    paragraphIndentEm: 0,
+    toc: { ...style.toc, enabled: false },
+    columns: 1,
+    cover: null,
+    titleStyle: 'center',
+    titleBlockPt: spec ? { title: spec.sizes.title, subtitle: spec.sizes.subtitle, note: spec.sizes.body } : { title: fontSizePt * 2.2, subtitle: fontSizePt * 1.2, note: fontSizePt },
+    slides: {
+      level: Number.isFinite(lv) && lv >= 1 && lv <= 6 ? Math.floor(lv) : 2,
+      number: has(s, 'slide-number') ? opt(s, 'slide-number') !== false && opt(s, 'slide-number') !== 'false' : (sl?.slideNumber ?? false),
+      footer: str(opt(s, 'footer')) || sl?.footer || '',
+      background: sl?.background ?? null,
+      color: sl?.color ?? null,
+      titleSlide: sl?.titleSlide ?? { background: null, color: null, image: null },
+    },
+  };
 }
 
 interface Scope {
@@ -503,11 +574,11 @@ function derivePlain(meta: Meta, s: Scope, target: PreviewTarget): PageStyle {
   // --- spacing / alignment -----------------------------------------------
   const stretch = Number(opt(s, 'linestretch'));
   const k = Number.isFinite(stretch) && stretch > 0.5 && stretch < 4 ? stretch : 1;
-  const base = { typst: 1.31, latex: 1.236, docx: 1.2, html: 1.5 }[engine];
+  const base = { typst: 1.31, latex: 1.236, docx: 1.2, html: 1.5, slides: 1.3 }[engine];
   const lineHeight = base * k;
   const justify = serifish;
   const indent = engine === 'latex' && truthy(opt(s, 'indent')) ? 1.5 : 0;
-  const paragraphGapEm = { typst: 0.55, latex: indent ? 0 : 0.62, docx: 0.75, html: 1 }[engine];
+  const paragraphGapEm = { typst: 0.55, latex: indent ? 0 : 0.62, docx: 0.75, html: 1, slides: 0.6 }[engine];
 
   const headings =
     engine === 'typst'

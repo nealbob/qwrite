@@ -32,6 +32,41 @@ function ProofToggle({ disabled }: { disabled: boolean }) {
   );
 }
 
+/**
+ * A deck's Present button: renders the Reveal.js slides (the proof's HTML render) and shows them full screen,
+ * in a window of their own in the desktop app (Esc ends the show, S opens the presenter view), else a browser tab.
+ */
+function PresentButton({ disabled }: { disabled: boolean }) {
+  const c = useController();
+  const meta = useAppState((s) => s.payload?.meta) as Record<string, unknown> | undefined;
+  const [busy, setBusy] = useState(false);
+  if (!isDeck(meta)) return null;
+  const present = async () => {
+    setBusy(true);
+    // A browser opens the tab now (a popup after an await is blocked), and is sent to the slides when they are ready.
+    const tab = desktop?.present ? null : window.open('about:blank', '_blank');
+    try {
+      await c.flush();
+      const r = await api.proof('html');
+      if (!r.ok || !r.name) throw new Error(r.error || 'The slides could not be rendered (see the proof pane for the log).');
+      const url = `${location.origin}/api/proof/file?name=${encodeURIComponent(r.name)}`;
+      if (desktop?.present) await desktop.present(url);
+      else if (tab) tab.location.href = url;
+      else window.open(url, '_blank');
+    } catch (e) {
+      tab?.close();
+      c.toast(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button className="qw-btn qw-btn-sm qw-present-btn" disabled={disabled || busy} onClick={() => void present()} title="Show the slides full screen (Reveal.js). Esc ends the show; S opens the presenter view with your notes.">
+      {busy ? 'Rendering…' : 'Present'}
+    </button>
+  );
+}
+
 function ProofMenuItem() {
   const open = useStore(proofUi, (s) => s.open);
   return (
@@ -47,6 +82,7 @@ import { openStats } from '../stats/store';
 import { openApplyTemplate } from '../files/ApplyTemplate';
 import { openTemplateEditor } from './TemplateEditor';
 import { desktop } from '../desktop';
+import { isDeck } from '../page/style';
 import { PageBreakIcon } from './icons';
 import { AlignCenter, AlignLeft, AlignRight, Bold, BookOpenCheck, ChevronDown, ChevronRight, Code, Equal, ImagePlus, Italic, Link, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Redo2, Settings, SquareCode, Strikethrough, Subscript, Superscript, Table, TextQuote, Underline, Undo2 } from 'lucide-react';
 
@@ -509,6 +545,7 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
           <button className="qw-tb-btn qw-tb-icon qw-settings-btn" title="Settings" aria-label="Settings" onMouseDown={(e) => e.preventDefault()} onClick={() => openSettings('editor')}>
             <Settings aria-hidden />
           </button>
+          <PresentButton disabled={!ready} />
           <ProofToggle disabled={!ready} />
           <div className="qw-mode-toggle" role="group" aria-label="Editing mode">
           <button className={mode === 'visual' ? 'is-active' : ''} disabled={!ready} title={mode === 'source' ? `Switch to Visual (${modeKeyHint})` : undefined} onClick={() => void c.setMode('visual')}>
