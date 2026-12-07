@@ -26,7 +26,7 @@ import { proofUi, toggleProof } from '../proof/ProofPane';
 function ProofToggle({ disabled }: { disabled: boolean }) {
   const open = useStore(proofUi, (s) => s.open);
   return (
-    <button className={`qw-btn qw-btn-sm qw-proof-toggle${open ? ' is-active' : ''}`} disabled={disabled} aria-pressed={open} onClick={() => toggleProof()} title="Show the exported PDF, Word or HTML beside the page">
+    <button className={`qw-btn qw-btn-sm qw-proof-toggle${open ? ' is-active' : ''}`} disabled={disabled} aria-pressed={open} onClick={() => toggleProof()} title="Show the exported output beside the page">
       Proof
     </button>
   );
@@ -203,6 +203,7 @@ function SaveIndicator() {
 function FileMenu() {
   const c = useController();
   const hasDoc = useAppState((s) => !!s.payload);
+  const deck = useAppState((s) => isDeck(s.payload?.meta as Record<string, unknown> | undefined));
   const saveState = useAppState((s) => s.saveState);
   const [busy, setBusy] = useState<string | null>(null);
   const [recent, setRecent] = useState<RecentDoc[] | null>(null);
@@ -279,13 +280,18 @@ function FileMenu() {
                   <div className="qw-menu-sep" />
                 </>
               )}
-              {(
-                [
-                  ['PDF', 'pdf', false],
-                  ['Word', 'docx', false],
-                  ['Word with tracked changes', 'docx', true],
-                  ['HTML', 'html', false],
-                ] as const
+              {(deck
+                ? ([
+                    ['Slides (Reveal.js)', 'html', false],
+                    ['PowerPoint', 'pptx', false],
+                    ['PDF', 'pdf', false],
+                  ] as const)
+                : ([
+                    ['PDF', 'pdf', false],
+                    ['Word', 'docx', false],
+                    ['Word with tracked changes', 'docx', true],
+                    ['HTML', 'html', false],
+                  ] as const)
               ).map(([label, f, tc]) => item(label, () => void run(f, tc), { disabled: !!busy }))}
             </Sub>
             <div className="qw-menu-sep" />

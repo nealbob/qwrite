@@ -1,7 +1,9 @@
 /**
  * The proof pane (docs/TEMPLATES_PLAN.md, phase 5): the real output, read-only, in a column beside the page.
  * The page view is close and fast to edit in; the proof is exact, because it is the export: the Typst PDF,
- * the Word file as Microsoft Word (or LibreOffice) lays it out, or the HTML page. Server: server/src/proof.ts.
+ * the Word file as Microsoft Word (or LibreOffice) lays it out, or the HTML page. A deck's outputs are its
+ * Reveal.js slides, the PowerPoint file (as PowerPoint or LibreOffice lays it out) and the slides printed to PDF
+ * (docs/SLIDES_PLAN.md). Server: server/src/proof.ts.
  *
  * It refreshes on demand, and (Auto) a few seconds after edits settle; it says when it is out of date. This is
  * the one place to choose an output: the page view is always a sheet laid out as the first paged format
@@ -12,9 +14,9 @@ import { useEffect, useRef } from 'react';
 import { api, type ProofResult } from '../api';
 import { useAppState, useController } from '../ui/context';
 import { Store, useStore } from '../state/store';
-import { defaultTarget } from '../page/style';
+import { defaultTarget, isDeck } from '../page/style';
 
-export type ProofFormat = 'pdf' | 'docx' | 'html';
+export type ProofFormat = 'pdf' | 'docx' | 'html' | 'pptx';
 
 interface ProofState {
   open: boolean;
@@ -52,7 +54,10 @@ export function toggleProof(open = !proofUi.get().open) {
   persist();
 }
 
-const LABEL: Record<ProofFormat, string> = { pdf: 'PDF', docx: 'Word', html: 'HTML' };
+const LABEL: Record<ProofFormat, string> = { pdf: 'PDF', docx: 'Word', html: 'HTML', pptx: 'PowerPoint' };
+const DECK_LABEL: Record<ProofFormat, string> = { ...LABEL, html: 'Slides' };
+const DOC_FORMATS: ProofFormat[] = ['pdf', 'docx', 'html'];
+const DECK_FORMATS: ProofFormat[] = ['html', 'pptx', 'pdf'];
 
 /** Render the proof now (after saving pending edits); a request during a render runs once it ends. */
 async function refresh(c: ReturnType<typeof useController>, format: ProofFormat) {
@@ -101,7 +106,11 @@ export function ProofPane() {
   const path = useAppState((x) => x.payload?.path ?? '');
   const meta = useAppState((x) => x.payload?.meta) as Record<string, unknown> | undefined;
   const version = useAppState((x) => x.payload?.version ?? null);
-  const format: ProofFormat = s.format ?? defaultTarget(meta);
+  const deck = isDeck(meta);
+  const formats = deck ? DECK_FORMATS : DOC_FORMATS;
+  const labels = deck ? DECK_LABEL : LABEL;
+  // A choice that this kind of document does not offer (Word for a deck, PowerPoint for a document) falls back.
+  const format: ProofFormat = s.format && formats.includes(s.format) ? s.format : deck ? 'html' : (defaultTarget(meta) as ProofFormat);
   const saveState = useAppState((x) => x.saveState);
   // Edits not saved yet count too: the proof is made from the saved text.
   const stale = !!s.result?.ok && s.version !== null && (version !== s.version || saveState === 'unsaved' || saveState === 'saving');
@@ -137,9 +146,9 @@ export function ProofPane() {
       <Resize />
       <div className="qw-proof-head">
         <div className="qw-proof-formats" role="radiogroup" aria-label="Output">
-          {(['pdf', 'docx', 'html'] as ProofFormat[]).map((f) => (
+          {formats.map((f) => (
             <button key={f} role="radio" aria-checked={f === format} className={f === format ? 'is-active' : ''} onClick={() => f !== format && pick(f)}>
-              {LABEL[f]}
+              {labels[f]}
             </button>
           ))}
         </div>
@@ -160,7 +169,7 @@ export function ProofPane() {
         {!r && !s.busy && <span className="qw-muted">No proof yet.</span>}
       </div>
       <div className="qw-proof-body">
-        {src && <iframe key={src} className="qw-proof-frame" src={src} title={`Proof: ${LABEL[format]}`} />}
+        {src && <iframe key={src} className="qw-proof-frame" src={src} title={`Proof: ${labels[format]}`} />}
         {r && !r.ok && (
           <div className="qw-proof-error">
             <p className="qw-error-text">{r.error}</p>
@@ -172,7 +181,7 @@ export function ProofPane() {
             )}
           </div>
         )}
-        {s.busy && !src && <p className="qw-muted qw-proof-wait">Rendering the {LABEL[format]} proof…</p>}
+        {s.busy && !src && <p className="qw-muted qw-proof-wait">Rendering the {labels[format]} proof…</p>}
       </div>
     </aside>
   );

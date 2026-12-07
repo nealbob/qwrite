@@ -579,7 +579,7 @@ export interface RenderCitationsResponse {
   missing: string[];
 }
 
-export type ExportFormat = 'pdf' | 'docx' | 'html';
+export type ExportFormat = 'pdf' | 'docx' | 'html' | 'pptx';
 
 /** One paragraph style of a Word reference document, resolved through `basedOn` and the document defaults. */
 export interface RefDocParagraphStyle {

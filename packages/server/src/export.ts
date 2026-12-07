@@ -3,10 +3,12 @@ import path from 'node:path';
 import {
   coverWithAttrs,
   defaultCover,
+  isSlideFormat,
   parseComments,
   splitBlocks,
   stripComments,
   type ChangeSet,
+  type ExportFormat,
   type ExportRequest,
   type ExportResponse,
 } from '@qwrite/core';
@@ -22,6 +24,7 @@ import { applyDocxCover, coverDivAttrs, coverFirstPage, quietIndexedMetaWarnings
 import { RIGHT_ALIGN_FILTER, usesAlignment } from './rightAlign.js';
 import { CodeService, hasRunnableCode, pinKernel, quartoEnv } from './code.js';
 import type { CodeInfo } from '@qwrite/core';
+import { printDeck } from './deckPdf.js';
 
 const PROSE_KINDS = new Set(['paragraph', 'heading', 'list', 'blockquote', 'div']);
 
@@ -156,13 +159,29 @@ export function parseRenderLog(log: string): { errors: string[]; warnings: strin
  * (`typst` / `pdf*` / a template's `<name>-typst` for PDF, `docx` / `<name>-docx`, `html` / `<name>-html`),
  * else the plain format (Typst for PDF).
  */
-export function exportFormatKey(meta: Record<string, unknown>, ext: 'pdf' | 'docx' | 'html'): string {
+export function exportFormatKey(meta: Record<string, unknown>, ext: ExportFormat): string {
   const keys = formatKeys(meta);
+  const reveal = keys.find((k) => k === 'revealjs' || k.endsWith('-revealjs'));
+  if (ext === 'pptx') {
+    // The document's own PowerPoint format, else its deck template's (which every deck template defines).
+    const own = keys.find((k) => k === 'pptx' || k.endsWith('-pptx'));
+    return own ?? (reveal && reveal !== 'revealjs' ? reveal.replace(/-revealjs$/, '-pptx') : 'pptx');
+  }
+  if (ext === 'pdf' && isDeckMeta(meta)) {
+    // A deck's PDF: Beamer when it lists Beamer, else its Reveal.js slides, printed (deckPdf.ts).
+    return keys.find((k) => k === 'beamer' || k.endsWith('-beamer')) ?? reveal ?? 'revealjs';
+  }
   if (ext === 'pdf') return keys.find((k) => k === 'pdf' || k.startsWith('pdf') || k === 'typst' || k.startsWith('typst') || k.endsWith('-typst') || k.endsWith('-pdf')) ?? 'typst';
   const own = keys.find((k) => k === ext || k.endsWith(`-${ext}`));
   // A deck's web output is its Reveal.js slides (docs/SLIDES_PLAN.md).
-  if (!own && ext === 'html') return keys.find((k) => k === 'revealjs' || k.endsWith('-revealjs')) ?? ext;
+  if (!own && ext === 'html') return reveal ?? ext;
   return own ?? ext;
+}
+
+/** A deck: the document's first format is a slide format (docs/SLIDES_PLAN.md). */
+export function isDeckMeta(meta: Record<string, unknown>): boolean {
+  const first = formatKeys(meta)[0];
+  return !!first && isSlideFormat(first);
 }
 
 /** One line for the export log saying whether the document's code ran, and with what; null when it has none. */
@@ -258,7 +277,7 @@ ${source}`;
   }
 
   private async exportNow(req: ExportRequest, opts: { outName?: string } = {}): Promise<ExportResponse> {
-    if (!req || !['pdf', 'docx', 'html'].includes(req.format)) throw new HttpError(400, 'format must be pdf, docx or html');
+    if (!req || !['pdf', 'docx', 'html', 'pptx'].includes(req.format)) throw new HttpError(400, 'format must be pdf, docx, html or pptx');
     const meta = await this.doc.getMeta();
     const ext = req.format;
     const raw = await this.sourceFor(req);
@@ -270,13 +289,16 @@ ${source}`;
     const execute = typeof req.execute === 'boolean' ? req.execute : code.settings.exportRunsCode;
     if (!execute) args.push('--no-execute');
     const formatKey = exportFormatKey(meta, ext);
+    // A deck's PDF is its Reveal.js slides printed by a browser: Quarto writes the slides, then deckPdf prints them.
+    const printSlides = ext === 'pdf' && /(^|-)revealjs$/.test(formatKey);
+    const slidesName = `.${this.stem()}.qwrite-print.html`;
     args.push('--to', formatKey);
-    if (ext === 'html') args.push('-M', 'embed-resources:true');
+    if (ext === 'html' || printSlides) args.push('-M', 'embed-resources:true');
     // The cover filter then keeps the title in the metadata (see COVER_FILTER); the styles are hidden below.
     if (ext === 'docx') args.push('-M', 'qwrite-export:true');
     // A template's generated files (reference.docx, Typst partials, CSS) are rebuilt when its spec changed.
     const templateNotes = await refreshUsedTemplates(meta, this.doc.dir);
-    args.push('--output', outName);
+    args.push('--output', printSlides ? slidesName : outName);
     // Same prefix as the temp copy, so cleanup removes it too.
     const filterName = `.${this.stem()}.qwrite-export-table-note.lua`;
     const labelFilterName = `.${this.stem()}.qwrite-export-typst-labels.lua`;
@@ -317,6 +339,18 @@ ${source}`;
       await this.cleanup(`.${this.stem()}.qwrite-export`);
     }
     let ok = res.code === 0;
+    if (ok && printSlides) {
+      const html = path.join(this.doc.dir, slidesName);
+      try {
+        await printDeck(html, outPath);
+        notes.push('QWrite: printed the Reveal.js slides to PDF.');
+      } catch (e) {
+        ok = false;
+        notes.push(`QWrite: ${(e as Error).message}.`);
+      } finally {
+        await fs.rm(html, { force: true }).catch(() => {});
+      }
+    }
     if (ok) {
       try {
         await fs.access(outPath);

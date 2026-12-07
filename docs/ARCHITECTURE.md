@@ -1029,6 +1029,12 @@ opens the next; trailing `::: notes` sit between them on the desk (node decorati
 `pageLayout.over` lists slides that are too long (status bar). The title block is the title slide
 (`.qw-slides > .qw-titleblock`, the sheet's height less its bottom margin).
 
+A deck's outputs are Slides / PowerPoint / PDF (proof pane and File > Export; `isDeckMeta` on the server).
+PowerPoint renders the template's `-pptx` format with the generated `reference.pptx` (`pptx.ts`, Pandoc's default
+patched from the spec); the PowerPoint proof is laid out by PowerPoint automation, else LibreOffice. PDF renders
+the Reveal.js format self-contained to `.<stem>.qwrite-print.html` and prints it with headless Edge/Chrome
+(`deckPdf.ts`; msedge.exe can exit before the PDF is written, so `printDeck` waits for a complete file).
+
 ## Document folders and styles
 
 Decisions and reasons: `DOCUMENT_FORMAT_PLAN.md`. A new document is a folder, `Crop report/`: `Crop report.qmd`,

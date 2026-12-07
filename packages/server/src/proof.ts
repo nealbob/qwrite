@@ -19,10 +19,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { DocService } from './doc.js';
-import type { ExportService } from './export.js';
+import { isDeckMeta, type ExportService } from './export.js';
 import { HttpError, run } from './util.js';
+import { findPptxConverter, powerPointToPdf } from './deckPdf.js';
 
-export type ProofFormat = 'pdf' | 'docx' | 'html';
+export type ProofFormat = 'pdf' | 'docx' | 'html' | 'pptx';
 
 export interface ProofResult {
   ok: boolean;
@@ -60,20 +61,34 @@ function sofficeCandidates(): string[] {
 
 /** How a Word proof is made here: Word (Windows, registered for automation), else LibreOffice, else none. Cached. */
 export function findDocxConverter(fresh = false): Promise<DocxConverter | null> {
-  if (fresh) converterCache = null;
+  if (fresh) {
+    converterCache = null;
+    sofficeCache = null;
+  }
   converterCache ??= (async () => {
     if (process.env.QWRITE_DOCX_CONVERTER !== 'libreoffice' && process.platform === 'win32') {
       const r = await run('reg', ['query', 'HKCR\\Word.Application\\CurVer'], { timeoutMs: 10_000 }).catch(() => null);
       if (r && r.code === 0) return { kind: 'word', program: 'powershell' };
     }
+    const lo = await findSoffice();
+    return lo ? { kind: 'libreoffice', program: lo } : null;
+  })();
+  return converterCache;
+}
+
+let sofficeCache: Promise<string | null> | null = null;
+
+/** LibreOffice's soffice, when it runs here. Cached. */
+function findSoffice(): Promise<string | null> {
+  sofficeCache ??= (async () => {
     for (const c of sofficeCandidates()) {
       if (path.isAbsolute(c) && !fsSync.existsSync(c)) continue;
       const r = await run(c, ['--version'], { timeoutMs: 30_000 }).catch(() => null);
-      if (r && r.code === 0) return { kind: 'libreoffice', program: c };
+      if (r && r.code === 0) return c;
     }
     return null;
   })();
-  return converterCache;
+  return sofficeCache;
 }
 
 /**
@@ -116,7 +131,7 @@ async function wordToPdf(docx: string, pdf: string, work: string): Promise<strin
   return log;
 }
 
-async function libreOfficeToPdf(program: string, docx: string, outDir: string, work: string): Promise<string> {
+async function libreOfficeToPdf(program: string, /** a .docx or .pptx */ docx: string, outDir: string, work: string): Promise<string> {
   // A profile of its own, so a LibreOffice the user has open does not take the job (or block it).
   const profile = pathToFileURL(path.join(work, 'lo-profile')).href;
   const r = await run(program, [`-env:UserInstallation=${profile}`, '--headless', '--convert-to', 'pdf', '--outdir', outDir, docx], { timeoutMs: 180_000 });
@@ -131,6 +146,10 @@ const LABEL: Record<string, string> = {
   word: 'Word proof (Microsoft Word)',
   libreoffice: 'Word proof (LibreOffice: may differ slightly from Word)',
   html: 'HTML proof (as exported)',
+  slides: 'Slides (Reveal.js, as exported)',
+  'slides-pdf': 'PDF proof (the slides, printed)',
+  powerpoint: 'PowerPoint proof (Microsoft PowerPoint)',
+  'libreoffice-pptx': 'PowerPoint proof (LibreOffice: may differ slightly from PowerPoint)',
 };
 
 export class ProofService {
@@ -154,7 +173,7 @@ export class ProofService {
   }
 
   async render(format: ProofFormat): Promise<ProofResult> {
-    if (!['pdf', 'docx', 'html'].includes(format)) throw new HttpError(400, 'format must be pdf, docx or html');
+    if (!['pdf', 'docx', 'html', 'pptx'].includes(format)) throw new HttpError(400, 'format must be pdf, docx, html or pptx');
     const t0 = Date.now();
     await fs.mkdir(this.dir, { recursive: true });
     const n = ++this.seq;
@@ -177,9 +196,27 @@ export class ProofService {
     const name = `proof-${n}.${ext}`;
     const target = path.join(this.dir, name);
     let log = res.log;
-    let engine = format === 'pdf' ? 'typst' : format === 'html' ? 'html' : '';
+    const deck = isDeckMeta(await this.doc.getMeta());
+    let engine = format === 'pdf' ? (deck ? 'slides-pdf' : 'typst') : format === 'html' ? (deck ? 'slides' : 'html') : '';
     try {
-      if (format === 'docx') {
+      if (format === 'pptx') {
+        const pptx = path.join(this.dir, `proof-${n}.pptx`);
+        await fs.rename(inFolder, pptx).catch(async () => {
+          await fs.copyFile(inFolder, pptx);
+          await fs.rm(inFolder, { force: true });
+        });
+        const conv = await findPptxConverter(findSoffice);
+        if (!conv) return done({ ok: false, log, error: 'A PowerPoint proof needs Microsoft PowerPoint or LibreOffice on this computer to lay the file out: neither was found.' });
+        engine = conv.kind === 'powerpoint' ? 'powerpoint' : 'libreoffice-pptx';
+        const work = path.join(this.dir, `work-${n}`);
+        await fs.mkdir(work, { recursive: true });
+        try {
+          log += '\n' + (conv.kind === 'powerpoint' ? await powerPointToPdf(pptx, target, work) : await libreOfficeToPdf(conv.program, pptx, this.dir, work));
+        } finally {
+          await fs.rm(work, { recursive: true, force: true }).catch(() => {});
+          await fs.rm(pptx, { force: true }).catch(() => {});
+        }
+      } else if (format === 'docx') {
         const docx = path.join(this.dir, `proof-${n}.docx`);
         await fs.rename(inFolder, docx).catch(async () => {
           await fs.copyFile(inFolder, docx);

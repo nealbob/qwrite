@@ -100,7 +100,7 @@ export interface ResolvedComment {
 /** A proof render (server/src/proof.ts ProofResult). */
 export interface ProofResult {
   ok: boolean;
-  format: 'pdf' | 'docx' | 'html';
+  format: 'pdf' | 'docx' | 'html' | 'pptx';
   name?: string;
   engine?: string;
   label?: string;
@@ -168,7 +168,7 @@ export const api = {
   fsOpen: (path: string) => call<{ path: string }>('POST', '/api/fs/open', { path }),
   fsNew: (path: string, title?: string, template?: string) => call<{ path: string }>('POST', '/api/fs/new', { path, title, template }),
   /** The proof pane: render the real output (server/src/proof.ts). */
-  proof: (format: 'pdf' | 'docx' | 'html') => call<ProofResult>('POST', '/api/proof', { format }),
+  proof: (format: 'pdf' | 'docx' | 'html' | 'pptx') => call<ProofResult>('POST', '/api/proof', { format }),
   /** File > Save as template: the open document into My templates. */
   templateSaveAs: (b: { name: string; title: string; description?: string; keepText: boolean; spec?: Record<string, unknown> | null; replace?: boolean }) =>
     call<{ dir: string; name: string; assets: string[]; warnings: string[] }>('POST', '/api/template/save-as', b),

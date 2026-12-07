@@ -29,6 +29,21 @@ Not yet in phase 1 as planned: the Styles tab still shows every section for a de
 numbering do nothing there), and the footer and logo are not drawn on the sheets (the footer is noted above
 the first slide).
 
+**Phase 2, done (2026-12-07):**
+
+- `reference.pptx` for deck templates (`server/src/pptx.ts`, `buildReferencePptx`): Pandoc's default with the
+  spec's heading and body fonts, text, background, heading and link colours, type sizes (px on the slide taken to
+  points on PowerPoint's 720 pt slide, so proportions match the page view and Reveal.js), the slide size for the
+  aspect (shapes scaled to fit), the title slide's background and colours, and section headers without all caps.
+  Layout names are kept. A deck template's `_extension.yml` gains `pptx: {reference-doc: reference.pptx}`.
+- Export (`ExportFormat` gains `pptx`): `exportFormatKey` gives a deck's PowerPoint as its own `-pptx` format,
+  else its template's (`qwrite-revealjs` -> `qwrite-pptx`); a deck's PDF is Beamer when it lists Beamer, else its
+  Reveal.js slides rendered self-contained and printed by headless Edge or Chrome in `?print-pdf` mode
+  (`server/src/deckPdf.ts`; `QWRITE_CHROME` names another Chromium browser). Not Electron's `printToPDF` as first
+  planned: the browser works for the server on its own too, and Edge is always on Windows.
+- Proof pane and File > Export offer Slides / PowerPoint / PDF for a deck. The PowerPoint proof is the `.pptx`
+  laid out by PowerPoint (automation, as Word is for the Word proof), else LibreOffice.
+
 ## Goal
 
 Let a writer make a presentation in QWrite with the same editor, review, comments, citations, git history and
@@ -170,8 +185,7 @@ statistics show slide count, words per slide and the longest slides instead of r
   Reveal.js.
 - Export: `exportFormatKey` learns `revealjs` and `pptx` keys (`<name>-revealjs`, `<name>-pptx`); `html` export of a
   deck is the self-contained Reveal.js file (`embed-resources: true`, as now). PDF export renders Reveal.js, then
-  `printToPDF` in a hidden Electron window (desktop only; the server-only path would need headless Chromium or
-  `decktape`, later).
+  prints it with headless Edge or Chrome (`deckPdf.ts`).
 - The docx-only post-processing (cover, table notes, floats) does not run for pptx; the existing Lua filters are
   checked one by one for Reveal.js and pptx output.
 
@@ -188,7 +202,7 @@ statistics show slide count, words per slide and the longest slides instead of r
    apply); Reveal.js theme and format generated; slide-sized sheets with structural breaks and overflow marking;
    speaker notes panel; Present; one or two bundled deck templates (`talk`, `talk-dark`) with starters and
    thumbnails in the gallery.
-2. **All three outputs.** PDF through Electron `printToPDF`; generated `reference.pptx` and the `pptx` format;
+2. **All three outputs.** PDF printed from Reveal.js (headless Edge/Chrome); generated `reference.pptx` and the `pptx` format;
    Slides / PowerPoint / PDF in the proof pane and export menu.
 3. **Slide tools.** Builds with step badges, the slide inspector, layout blocks, drag-to-reorder thumbnails,
    slide statistics, deck writing memory, MCP deck tools.
