@@ -999,6 +999,7 @@ async function templatesIn(root: string, source: TemplateInfo['source']): Promis
           name: e.name,
           title: s.title,
           description: s.description,
+          kind: s.kind,
           source,
           dir: d,
           starter: fsSync.existsSync(path.join(d, STARTER_FILE)),

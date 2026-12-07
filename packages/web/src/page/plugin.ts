@@ -194,13 +194,11 @@ export function slideBreakDom(part: 'both' | 'end' | 'start', num: number, fill:
     }
     if (over > 0.5) {
       // The part of the slide's content below the bottom edge of the sheet, shaded, with a note.
+      // The slide's edge is a red line; below it (off the slide) the desk shows through the overflowing text.
       const o = document.createElement('div');
       o.className = 'qw-sl-over';
+      o.title = 'Too long for the slide';
       o.style.setProperty('--over', `${over.toFixed(1)}px`);
-      const label = document.createElement('span');
-      label.className = 'qw-sl-over-label';
-      label.textContent = 'Too long for the slide';
-      o.appendChild(label);
       end.appendChild(o);
     }
     el.appendChild(end);
@@ -526,16 +524,20 @@ export function pagePlugin(c: DocController): Plugin<PState> {
           const cs = getComputedStyle(el);
           const mt = Math.max(0, parseFloat(cs.marginTop) || 0);
           const mb = Math.max(0, parseFloat(cs.marginBottom) || 0);
+          // Speaker notes are not drawn on the sheet (the notes pane under the page shows them): no room taken.
+          const notes = isNotes(node);
           blocks.push({
-            h: r.height / z,
-            gapBefore: first ? 0 : Math.max(prevMb, mt),
+            h: notes ? 0 : r.height / z,
+            gapBefore: first || notes ? 0 : Math.max(prevMb, mt),
             starts: startsSlide(node.type.name, node.attrs.level as number | undefined, cfg.slideLevel),
-            notes: isNotes(node),
+            notes,
           });
           offs.push(offset);
           nodes.push(node);
-          prevMb = mb;
-          first = false;
+          if (!notes) {
+            prevMb = mb;
+            first = false;
+          }
         });
         const title = !!article.querySelector(':scope > .qw-titleblock');
         const slides = layoutSlides(blocks, cfg.contentHpx, title);
@@ -561,10 +563,11 @@ export function pagePlugin(c: DocController): Plugin<PState> {
               sigParts.push(`s${from}:${n}`);
             }
           }
-          // Trailing speaker notes: drawn under the sheet.
+          // Speaker notes (anywhere in the slide): hidden on the sheet, edited in the notes pane.
           const notesTo = next ? next.first : blocks.length;
-          for (let i = Math.max(0, sl.end); i < notesTo; i++) {
-            decos.push(Decoration.node(offs[i], offs[i] + nodes[i].nodeSize, { class: 'qw-sl-under' }));
+          for (let i = Math.max(0, sl.first); i < notesTo; i++) {
+            if (!blocks[i].notes) continue;
+            decos.push(Decoration.node(offs[i], offs[i] + nodes[i].nodeSize, { class: 'qw-sl-notes-off' }));
             sigParts.push(`n${offs[i]}`);
           }
           if (next) {

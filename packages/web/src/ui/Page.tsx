@@ -19,6 +19,7 @@ import { fileUrl } from '../editor/schema';
 import { useTemplateSpecs } from './templateStatus';
 import { isMac } from './modeKey';
 import { setPanes } from './panes';
+import { installSingleSlide } from '../page/singleSlide';
 import '../page/page.css';
 
 const mod = isMac ? '⌘' : 'Ctrl';
@@ -399,7 +400,9 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
   const incremental = !!style.slides?.incremental;
   const pages = useStore(pageLayout, (l) => l.pages);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const articleRef = useRef<HTMLElement>(null);
   const [fit, setFit] = useState(1);
+  const single = !!style.slides && paging && prefs.slideView === 'single';
 
   useEffect(() => installLinkClicks(), []);
 
@@ -407,11 +410,19 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
     pageConfig.set({ paging, contentHpx: geo.contentHpx, secDepth, slideLevel, slideNumbers, slideFooter, slideLogo, incremental });
   }, [paging, geo.contentHpx, secDepth, slideLevel, slideNumbers, slideFooter, slideLogo, incremental]);
 
-  // "Fit width": scale so the sheet fills the desk, never above 100%.
+  // "Fit width": scale so the sheet fills the desk, never above 100%. A deck: "Fit slide", the whole slide in the
+  // desk (as large as it fits, also above 100%).
+  const slideFit = !!style.slides && paging;
   useEffect(() => {
     const desk = wrapRef.current?.parentElement;
     if (!desk) return;
     const calc = () => {
+      if (slideFit) {
+        const w = desk.clientWidth - 40;
+        const h = desk.clientHeight - 40;
+        setFit(geo.widthPx > 0 && w > 0 && h > 0 ? Math.max(0.25, Math.min(3, w / geo.widthPx, h / geo.pageHpx)) : 1);
+        return;
+      }
       const avail = desk.clientWidth - 48;
       setFit(geo.widthPx > 0 && avail > 0 ? Math.max(0.35, Math.min(1, avail / geo.widthPx)) : 1);
     };
@@ -419,9 +430,17 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
     const ro = new ResizeObserver(calc);
     ro.observe(desk);
     return () => ro.disconnect();
-  }, [geo.widthPx]);
+  }, [geo.widthPx, geo.pageHpx, slideFit]);
 
   const zoom = prefs.zoom === 'fit' ? fit : prefs.zoom;
+  // One slide at a time: the desk shows the current slide only (page/singleSlide.ts).
+  const hasTitle = meta?.title !== undefined && meta?.title !== null;
+  useEffect(() => {
+    const desk = wrapRef.current?.parentElement;
+    const article = articleRef.current;
+    if (!single || !visible || !editor || !desk || !article) return;
+    return installSingleSlide(desk, article, editor, { level: slideLevel, title: hasTitle, zoom });
+  }, [single, visible, editor, slideLevel, hasTitle, zoom]);
   useEffect(() => {
     if (visible) fitScale.set({ v: fit });
   }, [fit, visible]);
@@ -453,6 +472,7 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
   return (
     <div ref={wrapRef} className="qw-zoom" style={{ zoom, display: visible ? undefined : 'none' }}>
       <article
+        ref={articleRef}
         className={cls}
         style={vars}
         lang={meta?.lang || prefs.hyphenate ? style.lang : undefined}
@@ -522,11 +542,18 @@ export function PageStatus({ editor }: { editor: Editor | null }) {
 /** View-menu entries for the page view (rendered inside the View menu). */
 export function PageMenuItems() {
   const path = useAppState((s) => s.payload?.path ?? '');
+  const deck = useAppState((s) => isDeck(s.payload?.meta as Record<string, unknown> | undefined));
   const prefs = usePagePrefs(path);
   const set = (p: Parameters<typeof setPagePrefs>[1]) => setPagePrefs(path, p);
   const keep = (e: React.MouseEvent) => e.preventDefault();
   return (
     <>
+      {deck && (
+        <button role="menuitemcheckbox" aria-checked={prefs.slideView === 'single'} title="Off: all the slides, one under another" onMouseDown={keep} onClick={() => set({ slideView: prefs.slideView === 'single' ? 'scroll' : 'single' })}>
+          <span className="qw-menu-check">{prefs.slideView === 'single' ? '✓' : ''}</span>One slide at a time
+          <span className="qw-menu-hint">PgUp / PgDn</span>
+        </button>
+      )}
       <button role="menuitemcheckbox" aria-checked={prefs.pageBreaks} title="Off: one continuous column, as a web page reads" onMouseDown={keep} onClick={() => set({ pageBreaks: !prefs.pageBreaks })}>
         <span className="qw-menu-check">{prefs.pageBreaks ? '✓' : ''}</span>Show page breaks
       </button>
@@ -541,7 +568,7 @@ export function PageMenuItems() {
       </button>
       <div className="qw-menu-head">Zoom{prefs.zoom !== 'fit' ? ` · ${Math.round(prefs.zoom * 100)}%` : ''}</div>
       <button role="menuitemradio" aria-checked={prefs.zoom === 'fit'} onMouseDown={keep} onClick={() => set({ zoom: 'fit' })}>
-        <span className="qw-menu-check">{prefs.zoom === 'fit' ? '●' : ''}</span>Fit width
+        <span className="qw-menu-check">{prefs.zoom === 'fit' ? '●' : ''}</span>{deck ? 'Fit slide' : 'Fit width'}
       </button>
       <button role="menuitemradio" aria-checked={prefs.zoom === 1} onMouseDown={keep} onClick={() => set({ zoom: 1 })}>
         <span className="qw-menu-check">{prefs.zoom === 1 ? '●' : ''}</span>Actual size (100%)

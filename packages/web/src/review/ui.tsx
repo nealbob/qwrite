@@ -3,7 +3,9 @@
  * comment composer and floating Comment button, the view switch, the status
  * bar, and keyboard shortcuts.
  */
-import { Check, ChevronDown, ChevronUp, MessageSquarePlus, X } from 'lucide-react';
+import { BookOpen, Check, ChevronDown, ChevronUp, MessageSquarePlus, Presentation, X } from 'lucide-react';
+import { desktop } from '../desktop';
+import { isDeck } from '../page/style';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/core';
 import { isSelf, type Change, type CommentThread } from '@qwrite/core/types';
@@ -855,6 +857,48 @@ function wordCount(editor: Editor): number {
   return m ? m.length : 0;
 }
 
+/**
+ * Status bar button that shows the HTML render (the proof's HTML) full screen: a deck's Reveal.js slides
+ * ("Presentation mode") or a document's HTML page ("Reading view"). In the desktop app it opens a window of its
+ * own (Esc ends it; a deck's S opens the presenter view), else a browser tab.
+ */
+function PresentButton() {
+  const c = useController();
+  const deck = useAppState((s) => isDeck(s.payload?.meta as Record<string, unknown> | undefined));
+  const [busy, setBusy] = useState(false);
+  const present = async () => {
+    setBusy(true);
+    // A browser opens the tab now (a popup after an await is blocked), and is sent to the page when it is ready.
+    const tab = desktop?.present ? null : window.open('about:blank', '_blank');
+    try {
+      await c.flush();
+      const r = await api.proof('html');
+      if (!r.ok || !r.name) throw new Error(r.error || `The ${deck ? 'slides' : 'document'} could not be rendered (see the proof pane for the log).`);
+      const url = `${location.origin}/api/proof/file?name=${encodeURIComponent(r.name)}`;
+      if (desktop?.present) await desktop.present(url);
+      else if (tab) tab.location.href = url;
+      else window.open(url, '_blank');
+    } catch (e) {
+      tab?.close();
+      c.toast(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const Icon = deck ? Presentation : BookOpen;
+  return (
+    <button
+      className="qw-status-btn qw-present-btn"
+      disabled={busy}
+      onClick={() => void present()}
+      title={deck ? 'Show the slides full screen (Reveal.js). Esc ends the show; S opens the presenter view with your notes.' : 'Read the HTML output full screen. Esc closes it.'}
+    >
+      <Icon aria-hidden size={13} />
+      {busy ? 'Rendering…' : deck ? 'Presentation mode' : 'Reading view'}
+    </button>
+  );
+}
+
 export function StatusBar({ editor }: { editor: Editor | null }) {
   const c = useController();
   const [words, setWords] = useState(0);
@@ -958,6 +1002,7 @@ export function StatusBar({ editor }: { editor: Editor | null }) {
         </span>
       )}
       <div className="qw-tb-spacer" />
+      {loaded && <PresentButton />}
       <span className={connected ? 'qw-conn' : 'qw-conn is-off'}>{connected ? '● Connected' : '○ Not connected'}</span>
     </footer>
   );

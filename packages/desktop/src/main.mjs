@@ -381,11 +381,12 @@ function startGui() {
     if (err) throw new Error(err);
   });
   ipcMain.on('qwrite:quit', () => void quitAll());
-  // Present: a deck's Reveal.js slides full screen, on another display when there is one (the presenter view,
-  // opened with S, then stays on this one). Esc ends the show. Only the server's own proof files are shown.
+  // Present: the proof's HTML page full screen, on another display when there is one: a deck's Reveal.js slides
+  // (its presenter view, opened with S, then stays on this one) or a document's plain HTML ("Reading view").
+  // Esc ends it. The S key is the page's own (Reveal.js), so a plain page ignores it. Only the server's own proof files are shown.
   ipcMain.handle('qwrite:present', async (e, url) => {
     const u = String(url);
-    if (!u.startsWith(`${ORIGIN}/api/proof/file?`)) throw new Error('not a slide show');
+    if (!u.startsWith(`${ORIGIN}/api/proof/file?`)) throw new Error('not a proof page');
     const parent = BrowserWindow.fromWebContents(e.sender);
     const here = parent ? screen.getDisplayMatching(parent.getBounds()) : screen.getPrimaryDisplay();
     const other = screen.getAllDisplays().find((d) => d.id !== here.id) ?? here;

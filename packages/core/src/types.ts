@@ -769,6 +769,8 @@ export interface TemplateInfo {
   name: string;
   title: string;
   description: string;
+  /** A slide deck template (`kind: slides`) or a document one. */
+  kind: 'document' | 'slides';
   /** In the document's folder (or above), in My templates (`~/.qwrite/templates`) or bundled with qwrite. */
   source: 'project' | 'library' | 'bundled';
   /** Folder holding qwrite-template.yml (absolute). */
@@ -927,6 +929,8 @@ export interface RecentCard extends RecentDoc {
   /** The qwrite template its formats use (`report` for `report-docx`), and that template's title. */
   template: string | null;
   templateTitle: string | null;
+  /** A slide deck (its template is `kind: slides`, or its first format is a slide format) or a document. */
+  kind: 'document' | 'slides';
   /** Its picture (`GET /api/fs/recent-thumb?path=&template=`): its first page, else its template's. Changes when the picture does; null: none. */
   thumb: string | null;
   /** A picture of its first page is being drawn: ask again. */

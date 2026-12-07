@@ -3,7 +3,7 @@ import type { RecentCard } from '@qwrite/core/types';
 import { api } from '../api';
 import { useController } from '../ui/context';
 import { openFileDialog, openPath } from './store';
-import { TemplateCards, whilePending } from './TemplateGallery';
+import { KindToggle, matchesKind, TemplateCards, useKindFilter, whilePending } from './TemplateGallery';
 
 /** "3 days ago", "today", or a date. */
 function ago(iso: string): string {
@@ -49,6 +49,7 @@ export function StartScreen() {
   const [cards, setCards] = useState<RecentCard[] | null>(null);
   const [tab, setTab] = useState<'recent' | 'new' | null>(null);
   const [q, setQ] = useState('');
+  const [kind] = useKindFilter();
   const [error, setError] = useState<string | null>(null);
   useEffect(
     () =>
@@ -65,9 +66,10 @@ export function StartScreen() {
   const shown = tab ?? (cards === null ? null : cards.length ? 'recent' : 'new');
   const filtered = useMemo(() => {
     const t = q.trim().toLowerCase();
-    if (!cards || !t) return cards ?? [];
-    return cards.filter((d) => [d.title, d.subtitle, d.author, d.templateTitle, d.name, d.path].some((x) => x?.toLowerCase().includes(t)));
-  }, [cards, q]);
+    const ofKind = (cards ?? []).filter((d) => matchesKind(kind, d.kind));
+    if (!t) return ofKind;
+    return ofKind.filter((d) => [d.title, d.subtitle, d.author, d.templateTitle, d.name, d.path].some((x) => x?.toLowerCase().includes(t)));
+  }, [cards, q, kind]);
   const open = (p: string) => openPath(c, p).catch((e) => setError(e instanceof Error ? e.message : String(e)));
   return (
     <div className="qw-start">
@@ -98,6 +100,7 @@ export function StartScreen() {
               New from a template
             </button>
           </div>
+          <KindToggle />
           {shown === 'recent' ? (
             cards && cards.length ? (
               <>

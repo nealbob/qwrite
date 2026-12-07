@@ -7,7 +7,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import YAML from 'yaml';
-import { countWords, splitExtensionFormat } from '@qwrite/core';
+import { countWords, isSlideFormat, splitExtensionFormat } from '@qwrite/core';
 import type { RecentCard, RecentDoc } from '@qwrite/core/types';
 import { yamlParts } from './doc.js';
 import { hasOwnFolder } from './docfolder.js';
@@ -68,12 +68,18 @@ export async function recentCard(r: RecentDoc, thumbs: ThumbService, draw = fals
   const parent = used ? parentTemplate(path.dirname(r.path), used) : null;
   const template = parent?.name ?? used;
   let templateTitle: string | null = parent?.title ?? null;
-  if (template && !templateTitle) {
+  let templateKind: 'document' | 'slides' | null = null;
+  if (template) {
     const dir = path.dirname(r.path);
     const found = findExtensionDir(dir, template);
     const src = found?.hasSpec ? found.dir : sourceTemplateDir(template);
-    if (src) templateTitle = await readSpec(src).then((s) => s.parsed.spec.title, () => null);
+    const spec = src ? await readSpec(src).then((s) => s.parsed.spec, () => null) : null;
+    templateTitle ??= spec?.title ?? null;
+    templateKind = spec?.kind ?? null;
   }
+  // A deck: its template says so, else its first format is a slide format (mirrors isDeck in the web app).
+  const first = formatKeys(meta)[0];
+  const kind = templateKind === 'slides' || (!!first && isSlideFormat(first)) ? 'slides' : 'document';
   const own = thumbs.document(r.path, meta, draw);
   return {
     ...r,
@@ -82,6 +88,7 @@ export async function recentCard(r: RecentDoc, thumbs: ThumbService, draw = fals
     author: authorNames(meta.author),
     template,
     templateTitle,
+    kind,
     thumb: own.file ? path.basename(own.file) : template && templateThumbnail(path.dirname(r.path), template) ? 'template' : null,
     thumbPending: own.pending,
     place: placeOf(r.path),

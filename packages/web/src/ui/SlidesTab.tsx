@@ -1,26 +1,28 @@
 /**
- * The Slides tab of the left pane, for a deck (docs/SLIDES_PLAN.md, phase 3): the settings of the slide holding
- * the cursor (transition, background, auto-animate, speaker notes), written as attributes on its heading
- * (`## Results {transition="fade"}`), and the list of slides: click to go, drag to move a slide with all its text.
+ * A deck's left pane and slide settings (docs/SLIDES_PLAN.md, phase 3 and slide UX):
+ * - The Outline tab: a picture of every slide (drawn from the page view's own text), click to go, drag to move a
+ *   slide with all its text, + to add one after the current slide.
+ * - The Styles tab's "Current slide" section: the settings of the slide shown (transition, background colour and
+ *   picture, auto-animate, speaker notes), written as attributes on its heading (`## Results {transition="fade"}`).
  */
-import { GripVertical, StickyNote } from "lucide-react";
-import { useEffect, useReducer, useState } from "react";
-import type { Editor } from "@tiptap/core";
-import { SLIDE_TRANSITIONS } from "@qwrite/core";
-import { useAppState, useController } from "./context";
-import { useStore } from "../state/store";
-import { pageLayout } from "../page/plugin";
-import { deckSlideLevel } from "../page/style";
-import {
-  deckSlides,
-  moveSlide,
-  slideAt,
-  slideOption,
-  withSlideOption,
-  type DeckSlide,
-  type SlideKey,
-} from "../page/deck";
-import { resolveMetaFields } from "../pandoc/shortcode";
+import { GripVertical, Plus, StickyNote } from 'lucide-react';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import type { Editor } from '@tiptap/core';
+import { TextSelection } from '@tiptap/pm/state';
+import { SLIDE_TRANSITIONS } from '@qwrite/core';
+import { useAppState, useController } from './context';
+import { useStore } from '../state/store';
+import { pageLayout } from '../page/plugin';
+import { deckSlideLevel } from '../page/style';
+import { getPagePrefs } from '../page/prefs';
+import { showSlide, shownSlide } from '../page/singleSlide';
+import { deckSlides, moveSlide, slideAt, slideOption, withSlideOption, type DeckSlide, type SlideKey } from '../page/deck';
+import { resolveMetaFields } from '../pandoc/shortcode';
+import { isLocalPicture } from '../editor/pictures';
+import { filePath } from '../editor/schema';
+import { openFileDialog } from '../files/store';
+import { api } from '../api';
+import { focusNotes } from './NotesPane';
 
 const NONE: number[] = [];
 
@@ -29,71 +31,169 @@ function useEditorTick(editor: Editor | null) {
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     if (!editor) return;
-    editor.on("transaction", tick);
+    editor.on('transaction', tick);
     return () => {
-      editor.off("transaction", tick);
+      editor.off('transaction', tick);
     };
   }, [editor]);
 }
 
-export function SlidesTab() {
+/** The slide shown: index into `slides`, or -1 for the title slide. */
+function currentSlide(editor: Editor, slides: DeckSlide[], hasTitle: boolean, path: string, shown: number): number {
+  if (hasTitle && shown === 0 && getPagePrefs(path).slideView === 'single') return -1;
+  return slideAt(slides, editor.state.selection.from);
+}
+
+// --- thumbnails --------------------------------------------------------------------------------------------
+
+/**
+ * Pictures of the slides: copies of the page view's own DOM for each slide's blocks (notes left out), in a sheet
+ * with the page's classes and style variables, scaled down. The title slide is a copy of the title block.
+ */
+function buildThumbs(editor: Editor, slides: DeckSlide[], hasTitle: boolean): HTMLElement[] {
+  const view = editor.view;
+  const article = view.dom.closest('article.qw-page') as HTMLElement | null;
+  if (!article) return [];
+  const sheet = () => {
+    const s = document.createElement('div');
+    s.className = `${article.className} qw-thumb-sheet`;
+    s.setAttribute('style', article.getAttribute('style') ?? '');
+    s.style.clipPath = '';
+    return s;
+  };
+  const clean = (el: HTMLElement) => {
+    el.querySelectorAll('.ProseMirror-widget, .qw-label-chip, .qw-title-remove, .qw-cover-btn').forEach((w) => w.remove());
+    el.querySelectorAll('[contenteditable]').forEach((w) => w.removeAttribute('contenteditable'));
+    el.querySelectorAll('[id]').forEach((w) => w.removeAttribute('id'));
+    return el;
+  };
+  const out: HTMLElement[] = [];
+  if (hasTitle) {
+    const s = sheet();
+    const tb = article.querySelector(':scope > .qw-titleblock');
+    if (tb) s.appendChild(clean(tb.cloneNode(true) as HTMLElement));
+    out.push(s);
+  }
+  const doc = view.state.doc;
+  for (const sl of slides) {
+    const s = sheet();
+    const body = document.createElement('div');
+    body.className = 'qw-doc';
+    doc.forEach((node, offset) => {
+      if (offset < sl.from || offset >= sl.to) return;
+      if (node.type.name === 'div' && ((node.attrs.pattr?.[1] ?? []) as string[]).includes('notes')) return;
+      const el = view.nodeDOM(offset) as HTMLElement | null;
+      if (el && el.nodeType === 1) body.appendChild(clean(el.cloneNode(true) as HTMLElement));
+    });
+    s.appendChild(body);
+    const head = sl.heading !== null ? doc.nodeAt(sl.heading) : null;
+    const bg = head ? slideOption(head, 'background-color') : '';
+    if (bg) s.style.setProperty('--qw-page', bg);
+    out.push(s);
+  }
+  return out;
+}
+
+/** Rebuild the pictures a moment after the text or the layout changes. */
+function useThumbs(editor: Editor | null, level: number, hasTitle: boolean): HTMLElement[] {
+  const [thumbs, setThumbs] = useState<HTMLElement[]>([]);
+  useEffect(() => {
+    if (!editor) return;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const run = (ms: number) => {
+      clearTimeout(t);
+      t = setTimeout(() => setThumbs(buildThumbs(editor, deckSlides(editor.state.doc, level), hasTitle)), ms);
+    };
+    const onUpdate = () => run(500);
+    editor.on('update', onUpdate);
+    const un = pageLayout.subscribe(() => run(150));
+    run(300);
+    return () => {
+      clearTimeout(t);
+      editor.off('update', onUpdate);
+      un();
+    };
+  }, [editor, level, hasTitle]);
+  return thumbs;
+}
+
+/** One slide's picture, scaled to the width of its box. */
+function Thumb({ sheet }: { sheet: HTMLElement | undefined }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    if (!sheet) {
+      el.replaceChildren();
+      return;
+    }
+    el.replaceChildren(sheet);
+    const fit = () => {
+      const w = sheet.offsetWidth;
+      const h = sheet.offsetHeight;
+      if (!w || !h) return;
+      const s = el.clientWidth / w;
+      sheet.style.transform = `scale(${s})`;
+      el.style.height = `${h * s}px`;
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [sheet]);
+  return <div ref={box} className="qw-thumb" aria-hidden />;
+}
+
+// --- the Outline tab ---------------------------------------------------------------------------------------
+
+export function SlideOutline() {
   const c = useController();
   const mode = useAppState((s) => s.mode);
-  const meta = useAppState((s) => s.payload?.meta) as
-    Record<string, unknown> | undefined;
+  const meta = useAppState((s) => s.payload?.meta) as Record<string, unknown> | undefined;
+  const path = useAppState((s) => s.payload?.path ?? '');
+  const shown = useStore(shownSlide, (s) => s.k);
   const editor = c.editor;
   useEditorTick(editor);
   const level = deckSlideLevel(meta);
+  const hasTitle = meta?.title !== undefined && meta?.title !== null;
   const over = useStore(pageLayout, (l) => l.over) ?? NONE;
-  if (mode === "source")
+  const thumbs = useThumbs(mode === 'visual' ? editor : null, level, hasTitle);
+  if (mode === 'source')
     return (
       <p className="qw-muted qw-small">
-        The slide list and slide settings work in Visual mode. In Source, a
-        slide&apos;s settings are attributes on its heading, as in{" "}
-        <code>## Results {'{transition="fade"}'}</code>.
+        The slide pictures and slide settings work in the Visual editor. In Source, a slide starts at a heading (<code>{'#'.repeat(level)} Title</code>) or a <code>---</code> line.
       </p>
     );
   if (!editor) return null;
   const slides = deckSlides(editor.state.doc, level);
-  const cur = slideAt(slides, editor.state.selection.from);
-  // The title slide is slide 1 when the document has a title (as the page view and Reveal.js count).
-  const first = meta?.title ? 2 : 1;
+  const cur = currentSlide(editor, slides, hasTitle, path, shown);
   return (
     <div className="qw-slides-tab">
-      <SlideSettings
-        editor={editor}
-        slide={slides[cur] ?? null}
-        num={cur + first}
-        level={level}
-      />
-      <h3 className="qw-side-h">Slides</h3>
-      <SlideList
-        editor={editor}
-        slides={slides}
-        cur={cur}
-        first={first}
-        level={level}
-        over={over}
-        meta={meta}
-      />
+      <SlideList editor={editor} slides={slides} cur={cur} level={level} over={over} meta={meta} hasTitle={hasTitle} thumbs={thumbs} />
+      <button className="qw-btn qw-slide-add" onClick={() => addSlide(editor, slides, cur, level)} title={`Add a slide after this one (a heading ${'#'.repeat(level)}: type its title)`}>
+        <Plus size={14} aria-hidden /> New slide
+      </button>
     </div>
   );
 }
 
-function SlideList(props: {
-  editor: Editor;
-  slides: DeckSlide[];
-  cur: number;
-  first: number;
-  level: number;
-  over: number[];
-  meta: Record<string, unknown> | undefined;
-}) {
+/**
+ * Add a slide after slide `cur` (-1: the title slide, so first): an empty heading at the slide level, with the
+ * cursor in it. A heading rather than `---`: most slides have a title, and the Slide settings need a heading.
+ */
+function addSlide(editor: Editor, slides: DeckSlide[], cur: number, level: number) {
+  const st = editor.state;
+  const at = cur < 0 ? 0 : (slides[cur]?.to ?? st.doc.content.size);
+  const tr = st.tr.insert(at, st.schema.nodes.heading.create({ level }));
+  editor.view.dispatch(tr.setSelection(TextSelection.create(tr.doc, at + 1)).scrollIntoView());
+  editor.view.focus();
+}
+
+function SlideList(props: { editor: Editor; slides: DeckSlide[]; cur: number; level: number; over: number[]; meta: Record<string, unknown> | undefined; hasTitle: boolean; thumbs: HTMLElement[] }) {
   const c = useController();
-  const { editor, slides, cur, first, level, over, meta } = props;
-  const title = meta?.title
-    ? resolveMetaFields(String(meta.title), meta)
-    : null;
+  const { editor, slides, cur, level, over, meta, hasTitle, thumbs } = props;
+  const first = hasTitle ? 2 : 1;
+  const title = hasTitle ? resolveMetaFields(String(meta?.title ?? ''), meta) : null;
   const [drag, setDrag] = useState<number | null>(null);
   const [drop, setDrop] = useState<number | null>(null);
   const end = () => {
@@ -107,38 +207,39 @@ function SlideList(props: {
     }
     end();
   };
+  const t0 = hasTitle ? 1 : 0;
   return (
-    <ol
-      className="qw-slide-list"
-      onDragLeave={(e) =>
-        !e.currentTarget.contains(e.relatedTarget as Node) && setDrop(null)
-      }
-    >
+    <ol className="qw-slide-list" onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDrop(null)}>
       {title !== null && (
-        <li className="qw-slide-row is-title">
-          <span className="qw-slide-num">1</span>
-          <span className="qw-slide-title">{title || "Title slide"}</span>
+        <li className={`qw-slide-row is-title${cur === -1 ? ' is-current' : ''}`}>
+          <button className="qw-slide-go" onClick={() => showSlide(0)} title="Slide 1: the title slide (from the title, subtitle, authors and date)">
+            <span className="qw-slide-num">1</span>
+            <span className="qw-slide-card">
+              <Thumb sheet={thumbs[0]} />
+              <span className="qw-slide-title">{title || 'Title slide'}</span>
+            </span>
+          </button>
         </li>
       )}
       {slides.map((s, i) => {
         const num = i + first;
         const section = s.heading !== null && s.level < level;
         const cls = [
-          "qw-slide-row",
-          i === cur ? "is-current" : "",
-          section ? "is-section" : "",
-          drag === i ? "is-dragging" : "",
-          drop === i ? "drop-before" : "",
-          drop === slides.length && i === slides.length - 1 ? "drop-after" : "",
-        ].join(" ");
+          'qw-slide-row',
+          i === cur ? 'is-current' : '',
+          section ? 'is-section' : '',
+          drag === i ? 'is-dragging' : '',
+          drop === i ? 'drop-before' : '',
+          drop === slides.length && i === slides.length - 1 ? 'drop-after' : '',
+        ].join(' ');
         return (
           <li
             key={`${i}:${s.from}`}
             className={cls}
             draggable
             onDragStart={(e) => {
-              e.dataTransfer.effectAllowed = "move";
-              e.dataTransfer.setData("text/plain", String(num));
+              e.dataTransfer.effectAllowed = 'move';
+              e.dataTransfer.setData('text/plain', String(num));
               setDrag(i);
             }}
             onDragOver={(e) => {
@@ -153,32 +254,23 @@ function SlideList(props: {
             }}
             onDragEnd={end}
           >
-            <GripVertical size={12} className="qw-slide-grip" aria-hidden />
-            <button
-              className="qw-slide-go"
-              onClick={() => c.goTo(s.heading ?? s.from)}
-              title={`Slide ${num}: drag to move it with all its text`}
-            >
-              <span className="qw-slide-num">{num}</span>
-              <span className="qw-slide-title">
-                {s.title ? (
-                  resolveMetaFields(s.title, meta)
-                ) : (
-                  <em>{s.rule ? "(no title)" : "(before the first slide)"}</em>
-                )}
+            <button className="qw-slide-go" onClick={() => c.goTo(s.heading ?? s.from)} title={`Slide ${num}: click to show it, drag to move it with all its text`}>
+              <span className="qw-slide-num">
+                {num}
+                <GripVertical size={12} className="qw-slide-grip" aria-hidden />
               </span>
-              {s.hasNotes && (
-                <StickyNote
-                  size={11}
-                  className="qw-slide-notes"
-                  aria-label="has speaker notes"
-                />
-              )}
-              {over.includes(num) && (
-                <span className="qw-slide-over" title="Too long for the slide">
-                  long
+              <span className="qw-slide-card">
+                <Thumb sheet={thumbs[i + t0]} />
+                <span className="qw-slide-title">
+                  {s.title ? resolveMetaFields(s.title, meta) : <em>{s.rule ? '(no title)' : '(before the first slide)'}</em>}
+                  {s.hasNotes && <StickyNote size={11} className="qw-slide-notes" aria-label="has speaker notes" />}
+                  {over.includes(num) && (
+                    <span className="qw-slide-over" title="Too long for the slide">
+                      long
+                    </span>
+                  )}
                 </span>
-              )}
+              </span>
             </button>
           </li>
         );
@@ -187,122 +279,105 @@ function SlideList(props: {
   );
 }
 
+// --- the Styles tab's "Current slide" section --------------------------------------------------------------
+
 const TRANSITION_LABEL: Record<string, string> = {
-  "": "Deck default",
-  none: "None",
-  fade: "Fade",
-  slide: "Slide",
-  convex: "Convex",
-  concave: "Concave",
-  zoom: "Zoom",
+  '': 'Deck default',
+  none: 'None',
+  fade: 'Fade',
+  slide: 'Slide',
+  convex: 'Convex',
+  concave: 'Concave',
+  zoom: 'Zoom',
 };
 
-function SlideSettings({
-  editor,
-  slide,
-  num,
-  level,
-}: {
-  editor: Editor;
-  slide: DeckSlide | null;
-  num: number;
-  level: number;
-}) {
+/** The settings of the slide shown, for the Styles tab (decks only). */
+export function CurrentSlideSettings() {
   const c = useController();
-  if (!slide)
+  const meta = useAppState((s) => s.payload?.meta) as Record<string, unknown> | undefined;
+  const path = useAppState((s) => s.payload?.path ?? '');
+  const mode = useAppState((s) => s.mode);
+  const shown = useStore(shownSlide, (s) => s.k);
+  const editor = c.editor;
+  useEditorTick(editor);
+  if (mode === 'source')
     return (
-      <p className="qw-muted qw-small">
-        No slides yet: Slide &gt; New slide starts one.
+      <p className="qw-small qw-muted">
+        In Source, a slide&apos;s settings are attributes on its heading, as in <code>## Results {'{transition="fade"}'}</code>.
       </p>
     );
-  const head =
-    slide.heading !== null ? editor.state.doc.nodeAt(slide.heading) : null;
+  if (!editor) return null;
+  const level = deckSlideLevel(meta);
+  const hasTitle = meta?.title !== undefined && meta?.title !== null;
+  const slides = deckSlides(editor.state.doc, level);
+  const cur = currentSlide(editor, slides, hasTitle, path, shown);
+  if (cur === -1) return <p className="qw-small qw-muted">Slide 1 is the title slide: its colours and picture are under Title slide below.</p>;
+  const slide = slides[cur] ?? null;
+  if (!slide) return <p className="qw-muted qw-small">No slides yet: Slide &gt; New slide starts one.</p>;
+  const num = cur + (hasTitle ? 2 : 1);
+  const head = slide.heading !== null ? editor.state.doc.nodeAt(slide.heading) : null;
   const set = (key: SlideKey, value: string) => {
     const pos = slide.heading;
     const node = pos !== null ? editor.state.doc.nodeAt(pos) : null;
     if (pos === null || !node) return;
-    editor.view.dispatch(
-      editor.state.tr.setNodeMarkup(pos, undefined, {
-        ...node.attrs,
-        pattr: withSlideOption(node, key, value),
-      }),
-    );
-  };
-  const notes = () => {
-    if (
-      !editor.state.selection.from ||
-      editor.state.selection.from < slide.from ||
-      editor.state.selection.from > slide.to
-    )
-      c.goTo(slide.heading ?? slide.from);
-    c.insertNotes(level);
+    editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, pattr: withSlideOption(node, key, value) }));
   };
   return (
-    <section className="qw-slide-settings" aria-label="Slide settings">
-      <h3 className="qw-side-h">
+    <section className="qw-slide-settings" aria-label="Current slide settings">
+      <div className="qw-small qw-slide-which">
         Slide {num}
-        {slide.title && <span className="qw-muted"> · {slide.title}</span>}
-      </h3>
+        {slide.title && <span className="qw-muted"> · {resolveMetaFields(slide.title, meta)}</span>}
+      </div>
       {!head ? (
         slide.rule ? (
           <p className="qw-small qw-muted">
-            This slide starts with <code>---</code> and has no title. To set its
-            options, give it a heading (it can be empty:{" "}
-            <code>## {'{background-color="black"}'}</code>).
+            This slide starts with <code>---</code> and has no title. To set its options, give it a heading (it can be empty: <code>## {'{background-color="black"}'}</code>).
           </p>
         ) : (
-          <p className="qw-small qw-muted">
-            This text comes before the first slide heading.
-          </p>
+          <p className="qw-small qw-muted">This text comes before the first slide heading.</p>
         )
       ) : (
         <Fields head={head} set={set} />
       )}
       <div className="qw-slide-field">
         <span>Speaker notes</span>
-        <button className="qw-btn qw-btn-sm" onClick={notes}>
-          {slide.hasNotes
-            ? `Go to notes (${slide.notesWords} words)`
-            : "Add notes"}
+        <button className="qw-btn qw-btn-sm" onClick={focusNotes}>
+          {slide.hasNotes ? `Edit notes (${slide.notesWords} words)` : 'Add notes'}
         </button>
       </div>
-      <p className="qw-small qw-muted qw-slide-hint">
-        Reveal.js settings, also in its PDF. PowerPoint shows the slide plain.
-      </p>
+      <p className="qw-small qw-muted qw-slide-hint">Transition and auto-animate: HTML slides only. PowerPoint shows the slide plain.</p>
     </section>
   );
 }
 
-function Fields({
-  head,
-  set,
-}: {
-  head: NonNullable<ReturnType<Editor["state"]["doc"]["nodeAt"]>>;
-  set: (key: SlideKey, value: string) => void;
-}) {
-  const transition = slideOption(head, "transition");
-  const bg = slideOption(head, "background-color");
-  const img = slideOption(head, "background-image");
-  const anim = slideOption(head, "auto-animate");
+/** Copy a picture the user picked into the document's folder (a URL is kept as it is): its path for the text. */
+export function addPicture(p: string): Promise<string> {
+  return (isLocalPicture(p) ? api.pictureAdd({ path: p }) : Promise.resolve({ src: p })).then((r) => r.src);
+}
+
+function Fields({ head, set }: { head: NonNullable<ReturnType<Editor['state']['doc']['nodeAt']>>; set: (key: SlideKey, value: string) => void }) {
+  const c = useController();
+  const transition = slideOption(head, 'transition');
+  const bg = slideOption(head, 'background-color');
+  const img = slideOption(head, 'background-image');
+  const anim = slideOption(head, 'auto-animate');
   const [imgDraft, setImgDraft] = useState(img);
   useEffect(() => setImgDraft(img), [img]);
-  const hexBg = /^#[0-9a-f]{6}$/i.test(bg) ? bg : "#ffffff";
+  const hexBg = /^#[0-9a-f]{6}$/i.test(bg) ? bg : '#ffffff';
+  const choose = () =>
+    openFileDialog('image', {
+      onFile: (p) =>
+        void addPicture(p).then(
+          (src) => set('background-image', filePath(src)),
+          (e) => c.toast((e as Error).message),
+        ),
+    });
   return (
     <>
       <label className="qw-slide-field">
         <span>Transition</span>
-        <select
-          value={transition}
-          onChange={(e) => set("transition", e.target.value)}
-        >
-          {[
-            "",
-            ...SLIDE_TRANSITIONS,
-            ...(transition &&
-            !(SLIDE_TRANSITIONS as readonly string[]).includes(transition)
-              ? [transition]
-              : []),
-          ].map((t) => (
+        <select value={transition} onChange={(e) => set('transition', e.target.value)}>
+          {['', ...SLIDE_TRANSITIONS, ...(transition && !(SLIDE_TRANSITIONS as readonly string[]).includes(transition) ? [transition] : [])].map((t) => (
             <option key={t} value={t}>
               {TRANSITION_LABEL[t] ?? t}
             </option>
@@ -311,47 +386,39 @@ function Fields({
       </label>
       <div className="qw-slide-field">
         <span>Background</span>
-        <input
-          type="color"
-          value={hexBg}
-          onChange={(e) => set("background-color", e.target.value)}
-          aria-label="Background colour"
-        />
+        <input type="color" value={hexBg} onChange={(e) => set('background-color', e.target.value)} aria-label="Background colour" />
         {bg ? (
-          <button
-            className="qw-link-btn qw-small"
-            onClick={() => set("background-color", "")}
-          >
+          <button className="qw-link-btn qw-small" onClick={() => set('background-color', '')}>
             None
           </button>
         ) : (
-          <span className="qw-small qw-muted">deck&apos;s</span>
+          <span className="qw-small qw-muted">the deck&apos;s</span>
         )}
       </div>
-      <label className="qw-slide-field">
+      <div className="qw-slide-field">
         <span>Picture</span>
         <input
           type="text"
-          placeholder="assets/photo.jpg or a URL"
+          placeholder="None"
           value={imgDraft}
           onChange={(e) => setImgDraft(e.target.value)}
-          onBlur={() =>
-            imgDraft.trim() !== img && set("background-image", imgDraft.trim())
-          }
+          onBlur={() => imgDraft.trim() !== img && set('background-image', imgDraft.trim())}
           onKeyDown={(e) => {
-            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
           }}
+          aria-label="Background picture (a file beside the document or a URL)"
         />
-      </label>
-      <label
-        className="qw-slide-field qw-slide-check"
-        title="Moves matching text and pictures smoothly from the previous slide (which needs auto-animate too)"
-      >
-        <input
-          type="checkbox"
-          checked={anim === "true"}
-          onChange={(e) => set("auto-animate", e.target.checked ? "true" : "")}
-        />
+        <button className="qw-btn qw-btn-sm" onClick={choose}>
+          Choose…
+        </button>
+        {img && (
+          <button className="qw-link-btn qw-small" onClick={() => set('background-image', '')}>
+            None
+          </button>
+        )}
+      </div>
+      <label className="qw-slide-field qw-slide-check" title="Moves matching text and pictures smoothly from the previous slide (which needs auto-animate too)">
+        <input type="checkbox" checked={anim === 'true'} onChange={(e) => set('auto-animate', e.target.checked ? 'true' : '')} />
         <span>Auto-animate from the slide before</span>
       </label>
     </>

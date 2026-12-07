@@ -3,7 +3,7 @@
  * (the file dialog in 'new' mode with `template`), then the server writes the starter, copies its assets
  * and installs the template. See docs/TEMPLATES_PLAN.md, phases 1 and 1b.
  */
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { X } from 'lucide-react';
 import type { TemplateInfo } from '@qwrite/core/types';
 import { api } from '../api';
@@ -11,7 +11,34 @@ import { Store, useStore } from '../state/store';
 import { openFileDialog } from './store';
 
 const gallery = new Store<{ open: boolean }>({ open: false });
-export const openTemplateGallery = () => gallery.set({ open: true });
+
+/** Which kind of thing to list (recent documents, template cards); kept for the session, shared by the start screen and the dialog. */
+export type KindFilter = 'all' | 'document' | 'slides';
+const kindFilter = new Store<{ kind: KindFilter }>({ kind: 'all' });
+export const useKindFilter = (): [KindFilter, (k: KindFilter) => void] => [useStore(kindFilter, (s) => s.kind), (kind) => kindFilter.set({ kind })];
+
+/** Does something of this kind pass the filter? */
+export const matchesKind = (filter: KindFilter, kind: 'document' | 'slides' | undefined): boolean => filter === 'all' || (kind ?? 'document') === filter;
+
+/** The "All · Documents · Slide decks" toggle. */
+export function KindToggle() {
+  const [kind, setKind] = useKindFilter();
+  const opts: Array<[KindFilter, string]> = [['all', 'All'], ['document', 'Documents'], ['slides', 'Slide decks']];
+  return (
+    <div className="qw-seg qw-kind-filter" role="group" aria-label="Show">
+      {opts.map(([k, label]) => (
+        <button key={k} className={kind === k ? 'is-active' : ''} aria-pressed={kind === k} onClick={() => setKind(k)}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export const openTemplateGallery = (o: { kind?: KindFilter } = {}) => {
+  if (o.kind) kindFilter.set({ kind: o.kind });
+  gallery.set({ open: true });
+};
 const closeTemplateGallery = () => gallery.set({ open: false });
 
 /** Load a list, and again every few seconds while pictures in it are still being drawn. Returns the stop function. */
@@ -107,9 +134,12 @@ export function CardPage({ t }: { t: TemplateInfo }) {
 
 /** The template cards; choosing one asks where to save the new document. */
 export function TemplateCards({ onChosen }: { onChosen?: () => void }) {
-  const { templates, error } = useTemplates();
+  const { templates: all, error } = useTemplates();
+  const [kind] = useKindFilter();
+  const templates = useMemo(() => all?.filter((t) => matchesKind(kind, t.kind)) ?? null, [all, kind]);
   if (error) return <p className="qw-missing-note">{error}</p>;
   if (!templates) return <p className="qw-muted qw-small">Loading templates…</p>;
+  if (!templates.length) return <p className="qw-muted qw-small">No templates of this kind.</p>;
   return (
     <ul className="qw-tg-grid" aria-label="Templates">
       {templates.map((t) => (
@@ -152,6 +182,7 @@ export function TemplateGalleryDialog() {
           </button>
         </div>
         <div className="qw-modal-body">
+          <KindToggle />
           <TemplateCards onChosen={closeTemplateGallery} />
         </div>
       </div>

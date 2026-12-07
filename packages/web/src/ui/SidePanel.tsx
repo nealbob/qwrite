@@ -10,7 +10,7 @@ import { useStore } from '../state/store';
 import { pageConfig } from '../page/plugin';
 import { resolveMetaFields } from '../pandoc/shortcode';
 import { isDeck } from '../page/style';
-import { SlidesTab } from './SlidesTab';
+import { SlideOutline } from './SlidesTab';
 
 export interface SidePanelTab {
   id: string;
@@ -55,8 +55,8 @@ export const leftTabs: SidePanelTab[] = [
   { id: 'template', title: 'Styles', render: () => <StylesTab /> },
 ];
 
-/** A deck's left pane: the slide list and slide settings in place of the outline. */
-const deckTabs: SidePanelTab[] = [{ id: 'slides', title: 'Slides', render: () => <SlidesTab /> }, ...leftTabs.slice(1)];
+/** A deck's left pane: the outline is the slides, as pictures. */
+const deckTabs: SidePanelTab[] = [{ id: 'outline', title: 'Outline', render: () => <SlideOutline /> }, ...leftTabs.slice(1)];
 
 /** A chevron pointing left or right. */
 function Chevron({ dir }: { dir: 'left' | 'right' }) {

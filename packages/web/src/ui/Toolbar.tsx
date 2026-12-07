@@ -21,49 +21,18 @@ import { moveToOwnFolder, closeDocument, openFileDialog, openPath, quitApp, reve
 import { openTemplateGallery } from '../files/TemplateGallery';
 import { openSaveAsTemplate } from '../files/SaveAsTemplate';
 import { proofUi, toggleProof } from '../proof/ProofPane';
+import { focusNotes } from './NotesPane';
 
 /** Show or hide the proof (the exported output beside the page). */
 function ProofToggle({ disabled }: { disabled: boolean }) {
   const open = useStore(proofUi, (s) => s.open);
   return (
-    <button className={`qw-btn qw-btn-sm qw-proof-toggle${open ? ' is-active' : ''}`} disabled={disabled} aria-pressed={open} onClick={() => toggleProof()} title="Show the exported output beside the page">
-      Proof
-    </button>
-  );
-}
-
-/**
- * A deck's Present button: renders the Reveal.js slides (the proof's HTML render) and shows them full screen,
- * in a window of their own in the desktop app (Esc ends the show, S opens the presenter view), else a browser tab.
- */
-function PresentButton({ disabled }: { disabled: boolean }) {
-  const c = useController();
-  const meta = useAppState((s) => s.payload?.meta) as Record<string, unknown> | undefined;
-  const [busy, setBusy] = useState(false);
-  if (!isDeck(meta)) return null;
-  const present = async () => {
-    setBusy(true);
-    // A browser opens the tab now (a popup after an await is blocked), and is sent to the slides when they are ready.
-    const tab = desktop?.present ? null : window.open('about:blank', '_blank');
-    try {
-      await c.flush();
-      const r = await api.proof('html');
-      if (!r.ok || !r.name) throw new Error(r.error || 'The slides could not be rendered (see the proof pane for the log).');
-      const url = `${location.origin}/api/proof/file?name=${encodeURIComponent(r.name)}`;
-      if (desktop?.present) await desktop.present(url);
-      else if (tab) tab.location.href = url;
-      else window.open(url, '_blank');
-    } catch (e) {
-      tab?.close();
-      c.toast(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <button className="qw-btn qw-btn-sm qw-present-btn" disabled={disabled || busy} onClick={() => void present()} title="Show the slides full screen (Reveal.js). Esc ends the show; S opens the presenter view with your notes.">
-      {busy ? 'Rendering…' : 'Present'}
-    </button>
+    <label className="qw-switch qw-proof-switch" title="Show the exported output beside the page">
+      <button type="button" role="switch" aria-checked={open} className={`qw-switch-track${open ? ' is-on' : ''}`} disabled={disabled} onClick={() => toggleProof()}>
+        <span className="qw-switch-knob" />
+      </button>
+      <span>Proof</span>
+    </label>
   );
 }
 
@@ -84,7 +53,7 @@ import { openTemplateEditor } from './TemplateEditor';
 import { desktop } from '../desktop';
 import { deckSlideLevel, isDeck } from '../page/style';
 import { PageBreakIcon } from './icons';
-import { AlignCenter, AlignLeft, AlignRight, Bold, BookOpenCheck, ChevronDown, ChevronRight, Code, Equal, ImagePlus, Italic, Link, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Redo2, Settings, SquareCode, Strikethrough, Subscript, Superscript, Table, TextQuote, Underline, Undo2 } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, Bold, BookOpenCheck, ChevronDown, ChevronRight, Code, Equal, GalleryVerticalEnd, ImagePlus, Italic, Link, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Redo2, Settings, SquareCode, Strikethrough, Subscript, Superscript, Table, TextQuote, Underline, Undo2 } from 'lucide-react';
 
 function Menu({ label, title, children, disabled }: { label: React.ReactNode; title?: string; disabled?: boolean; children: (close: () => void) => React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -218,12 +187,12 @@ function SlideMenu({ disabled }: { disabled: boolean }) {
             {item('List one item at a time', () => c.toggleBuild('incremental'), { title: 'Wrap the list in ::: {.incremental} (again to remove). Reveal.js only.' })}
             <div className="qw-menu-sep" />
             {item('Two columns', () => c.insertColumns(), { title: ':::: columns with two columns, 50% each (PowerPoint: the Two Content layout)' })}
-            {item('Speaker notes', () => c.insertNotes(level), { title: "The slide's ::: notes (added at its end when it has none)" })}
+            {item('Speaker notes', () => (c.store.get().mode === 'source' ? c.insertNotes(level) : focusNotes()), { title: "The slide's ::: notes, in the notes pane under the slide (in Source: added at the slide's end)" })}
             <div className="qw-menu-sep" />
             {item('Slide settings…', () => {
-              c.store.set({ leftTab: 'slides' });
+              c.store.set({ leftTab: 'template' });
               setPanes({ left: true });
-            }, { title: 'Transition, background and other settings of the slide holding the cursor' })}
+            }, { title: 'Styles > Current slide: transition, background and other settings of the slide shown' })}
           </>
         );
       }}
@@ -278,7 +247,8 @@ function FileMenu() {
         );
         return (
           <>
-            {item('New…', () => openFileDialog('new'))}
+            {item('New document…', () => openFileDialog('new'))}
+            {item('New slide deck…', () => openTemplateGallery({ kind: 'slides' }))}
             {item('New from template…', () => openTemplateGallery())}
             {item('Save as template…', () => openSaveAsTemplate())}
             {item('Open…', () => openFileDialog('open'))}
@@ -516,7 +486,9 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
                     <div className="qw-menu-sep" />
                     {item('Code block', () => c.insertCodeBlock())}
                     {item('Horizontal rule', () => c.insertRule())}
-                    {item('Page break', () => c.insertPageBreak(), { hint: source ? undefined : pageBreakKey })}
+                    {deck
+                      ? item('New slide', () => c.insertSlide(deckSlideLevel(meta as Record<string, unknown> | undefined)))
+                      : item('Page break', () => c.insertPageBreak(), { hint: source ? undefined : pageBreakKey })}
                     <div className="qw-menu-sep" />
                     {item('Line block (verse, addresses)', () => c.insertLineBlock())}
                     {item('Definition list', () => c.insertDefinitionList())}
@@ -584,16 +556,15 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
           <button className="qw-tb-btn qw-tb-icon qw-settings-btn" title="Settings" aria-label="Settings" onMouseDown={(e) => e.preventDefault()} onClick={() => openSettings('editor')}>
             <Settings aria-hidden />
           </button>
-          <PresentButton disabled={!ready} />
-          <ProofToggle disabled={!ready} />
           <div className="qw-mode-toggle" role="group" aria-label="Editing mode">
           <button className={mode === 'visual' ? 'is-active' : ''} disabled={!ready} title={mode === 'source' ? `Switch to Visual (${modeKeyHint})` : undefined} onClick={() => void c.setMode('visual')}>
-            Visual
+            Visual editor
           </button>
           <button className={mode === 'source' ? 'is-active' : ''} disabled={!ready} title={mode === 'visual' ? `Switch to Source (${modeKeyHint})` : undefined} onClick={() => void c.setMode('source')}>
-            Source
+            Source editor
           </button>
           </div>
+          <ProofToggle disabled={!ready} />
         </div>
       </div>
       <div className="qw-formatbar">
@@ -700,9 +671,15 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
           <Btn title="Code block" disabled={!on} onClick={() => c.insertCodeBlock()}>
             <SquareCode aria-hidden />
           </Btn>
-          <Btn title={source ? 'Page break' : `Page break (${pageBreakKey})`} disabled={!on} onClick={() => c.insertPageBreak()}>
-            <PageBreakIcon aria-hidden />
-          </Btn>
+          {deck ? (
+            <Btn title="New slide" disabled={!on} onClick={() => c.insertSlide(deckSlideLevel(meta as Record<string, unknown> | undefined))}>
+              <GalleryVerticalEnd aria-hidden />
+            </Btn>
+          ) : (
+            <Btn title={source ? 'Page break' : `Page break (${pageBreakKey})`} disabled={!on} onClick={() => c.insertPageBreak()}>
+              <PageBreakIcon aria-hidden />
+            </Btn>
+          )}
           <Btn title="Equation" disabled={!on} onClick={() => c.insertMath(true)}>
             <Equal aria-hidden />
           </Btn>

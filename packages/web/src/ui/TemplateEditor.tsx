@@ -23,6 +23,7 @@ import { useAppState, useController } from './context';
 import { dragPaneWidth, endPaneResize, panes, setPanes } from './panes';
 import { refreshTemplates, setTemplateDraft, useTemplateStatus } from './templateStatus';
 import { Modal } from './Dialogs';
+import { CurrentSlideSettings, addPicture } from './SlidesTab';
 import {
   errorsAt,
   fieldText,
@@ -602,6 +603,7 @@ function HeaderFooterFields({ which, raw, spec, errors, set }: { which: 'header'
 
 /** A deck's slide settings (`slides:` in qwrite-template.yml): shape, numbers, footer, logo, builds, colours, title slide. */
 function SlidesSection({ raw, spec, errors, set }: { raw: Raw; spec: TemplateSpec; errors: string[]; set: (r: Raw) => void }) {
+  const c = useController();
   const at = (...p: string[]) => getAt(raw, p);
   const put = (p: string[]) => (v: unknown) => set(setAt(raw, p, v));
   const err = (...p: string[]) => <Errors list={errorsAt(errors, p)} />;
@@ -610,8 +612,28 @@ function SlidesSection({ raw, spec, errors, set }: { raw: Raw; spec: TemplateSpe
   const text = (p: string[], placeholder: string) => (
     <input className="qw-input" value={fieldText(at(...p))} placeholder={placeholder} onChange={(e) => put(p)(e.target.value || undefined)} />
   );
+  // A picture: its path, Choose… (copied beside the document), None.
+  const picture = (p: string[]) => (
+    <div className="qw-row" style={{ marginTop: 0, gap: 6 }}>
+      {text(p, 'None')}
+      <button
+        className="qw-btn qw-btn-sm"
+        onClick={() => openFileDialog('image', { onFile: (f) => void addPicture(f).then((src) => put(p)(filePath(src)), (e) => c.toast((e as Error).message)) })}
+      >
+        Choose…
+      </button>
+      {!!fieldText(at(...p)) && (
+        <button className="qw-link-btn qw-small" onClick={() => put(p)(undefined)}>
+          None
+        </button>
+      )}
+    </div>
+  );
   return (
     <>
+      <Section title="Current slide" open>
+        <CurrentSlideSettings />
+      </Section>
       <Section title="Slides" open>
         <Row label="Shape" path="slides.aspect">
           <Select value={at('slides', 'aspect')} options={['16:9', '4:3', '16:10'] as const} dflt="16:9" onChange={put(['slides', 'aspect'])} />
@@ -628,15 +650,15 @@ function SlidesSection({ raw, spec, errors, set }: { raw: Raw; spec: TemplateSpe
         <Row label="Footer" path="slides.footer" hint="On every slide; {{< meta title >}} puts the title in">
           {text(['slides', 'footer'], 'None')}
         </Row>
-        <Row label="Logo" path="slides.logo" hint="A picture in the template's folder, bottom right of every slide">
-          {text(['slides', 'logo'], 'None')}
+        <Row label="Logo" path="slides.logo" hint="A picture beside the document, bottom right of every slide">
+          {picture(['slides', 'logo'])}
         </Row>
-        <Row label="Transition" path="slides.transition" hint="Between slides (Reveal.js only)">
+        <Row label="Transition" path="slides.transition" hint="Between slides (HTML only)">
           <Select value={at('slides', 'transition')} options={['none', 'fade', 'slide', 'convex', 'concave', 'zoom'] as const} dflt="none" onChange={put(['slides', 'transition'])} />
         </Row>
         <Row label="Lists" path="slides.incremental">
           <label className="qw-te-check qw-small">
-            <input type="checkbox" checked={sl.incremental} onChange={(e) => put(['slides', 'incremental'])(e.target.checked)} /> One item at a time (Reveal.js)
+            <input type="checkbox" checked={sl.incremental} onChange={(e) => put(['slides', 'incremental'])(e.target.checked)} /> One item at a time (HTML only)
           </label>
         </Row>
         <Row label="Background">
@@ -659,7 +681,7 @@ function SlidesSection({ raw, spec, errors, set }: { raw: Raw; spec: TemplateSpe
           <ColorInput value={at('slides', 'title-slide', 'color')} dflt={sl.color ?? '#222222'} onChange={put(['slides', 'title-slide', 'color'])} />
         </Row>
         <Row label="Picture" hint="A background picture for the title slide (Reveal.js)">
-          {text(['slides', 'title-slide', 'image'], 'None')}
+          {picture(['slides', 'title-slide', 'image'])}
         </Row>
       </Section>
     </>

@@ -68,6 +68,24 @@ and logo are drawn on every sheet.
 - **MCP**: `get_document` on a deck lists its slides (number, line, title, notes, builds, words) with a short
   note on deck syntax (core `deckOutline`).
 
+**Slide UX pass, done (2026-12-08):**
+
+- **One slide at a time** (View > One slide at a time, on by default): the desk shows only the current slide, clipped
+  and centred (`page/singleSlide.ts`); the wheel and Page Up / Page Down move between slides (the cursor goes with
+  them). Zoom "Fit slide" fills the desk, also above 100%. No shadow lines between slides.
+- **Too long**: the slide's edge is a red line and what runs past it is shaded on the desk colour (no label).
+- **Speaker notes pane** under the page (`ui/NotesPane.tsx`, `page/notes.ts`): the current slide's `::: notes` as
+  plain text (paragraphs at blank lines; unchanged paragraphs keep their formatting); click the bar to fold, drag to
+  size. Notes are no longer drawn on the sheet.
+- **Outline tab** for a deck: pictures of the slides (copies of the page view's DOM, scaled), click, drag to move,
+  and **+ New slide** (an empty heading at the slide level after the current slide).
+- **Styles > Current slide** holds the per-slide settings; slide background, logo and title-slide pictures have
+  Choose… (copied beside the document).
+- Toolbar: Visual editor / Source editor, a Proof switch, Page break becomes New slide in a deck; the status bar
+  has Presentation mode (a deck) or Reading view (a document: its HTML full screen). File > New document / New
+  slide deck; the start screen and template gallery filter All / Documents / Slide decks (`kind` on templates and
+  recent documents).
+
 Not done: the page view does not draw a slide's own background colour or picture (they show in the proof and
 the outputs); the slide list is a list of titles, not pictures of the slides; a "draft a deck from a paper"
 tool.

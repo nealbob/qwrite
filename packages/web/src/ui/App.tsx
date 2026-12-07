@@ -10,6 +10,8 @@ import { Popovers } from './Popovers';
 import { Dialogs } from './Dialogs';
 import { SuggestMenu, Toast } from './Overlays';
 import { SourceEditor } from './SourceEditor';
+import { NotesPane } from './NotesPane';
+import { isDeck } from '../page/style';
 import { isModeSwitchKey } from './modeKey';
 import { installZoom } from './zoom';
 import { FileDialog } from '../files/FileDialog';
@@ -37,7 +39,9 @@ function Desk({ editor }: { editor: ReturnType<typeof useEditor> }) {
   // Once opened, the source editor stays mounted (hidden) so switching back is quick.
   const sourceOpened = useRef(false);
   if (mode === 'source') sourceOpened.current = true;
+  const deck = useAppState((s) => isDeck(s.payload?.meta as Record<string, unknown> | undefined));
   return (
+    <div className="qw-desk-col">
     <main className="qw-desk">
       {loadError && (
         <div className="qw-banner qw-banner-error">
@@ -53,6 +57,8 @@ function Desk({ editor }: { editor: ReturnType<typeof useEditor> }) {
         </div>
       )}
     </main>
+    {deck && loaded && mode === 'visual' && <NotesPane />}
+    </div>
   );
 }
 
