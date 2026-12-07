@@ -28,9 +28,46 @@ export interface PageConfig {
   slideLevel: number;
   /** A deck shows slide numbers. */
   slideNumbers: boolean;
+  /** A deck's footer on every slide ('' for none), meta fields resolved. */
+  slideFooter: string;
+  /** A deck's logo, as a URL the page can load, or null. */
+  slideLogo: string | null;
+  /** A deck's lists build one item at a time (`incremental: true`). */
+  incremental: boolean;
 }
 
-export const pageConfig = new Store<PageConfig>({ paging: false, contentHpx: 0, secDepth: 0, slideLevel: 0, slideNumbers: false });
+export const pageConfig = new Store<PageConfig>({ paging: false, contentHpx: 0, secDepth: 0, slideLevel: 0, slideNumbers: false, slideFooter: '', slideLogo: null, incremental: false });
+
+const classesOf = (n: PMNode): string[] => (((n.attrs.pattr as [string, string[], unknown] | undefined)?.[1] ?? []) as string[]);
+
+/**
+ * Build steps of one slide's blocks, as Reveal.js shows them: a `::: {.fragment}` div is a step, and in
+ * `::: {.incremental}` (or a deck with `incremental: true`, unless `.nonincremental`) each item of a list is
+ * one. Returns [position, step] for each node that appears on a click, in order.
+ */
+export function slideSteps(nodes: Array<{ node: PMNode; pos: number }>, incremental: boolean): Array<[number, number, number]> {
+  const out: Array<[number, number, number]> = [];
+  let step = 0;
+  const walk = (node: PMNode, pos: number, inc: boolean) => {
+    const name = node.type.name;
+    if (name === 'div' || name === 'callout') {
+      const cls = classesOf(node);
+      if (cls.includes('notes')) return;
+      if (cls.includes('fragment')) out.push([pos, pos + node.nodeSize, ++step]);
+      const nextInc = cls.includes('nonincremental') ? false : cls.includes('incremental') ? true : inc;
+      node.forEach((child, off) => walk(child, pos + 1 + off, nextInc));
+      return;
+    }
+    if ((name === 'bulletList' || name === 'orderedList') && inc) {
+      node.forEach((li, off) => {
+        out.push([pos + 1 + off, pos + 1 + off + li.nodeSize, ++step]);
+      });
+      return;
+    }
+  };
+  for (const { node, pos } of nodes) walk(node, pos, incremental);
+  return out;
+}
 
 export interface PageLayout {
   pages: number;
@@ -120,14 +157,14 @@ export function liBreakAttrs(page: number, fill: number, gap: number, off: numbe
   };
 }
 
-const isNotes = (n: PMNode) => n.type.name === 'div' && (((n.attrs.pattr as [string, string[], unknown] | undefined)?.[1] ?? []) as string[]).includes('notes');
+const isNotes = (n: PMNode) => n.type.name === 'div' && classesOf(n).includes('notes');
 
 /**
  * The DOM between two slides, or part of it: `end` closes a slide (its empty space, bottom margin and number,
  * and how much it is too long), `start` opens the next (the gap between sheets and its top margin). Speaker
  * notes at the end of a slide sit between the two, under the sheet.
  */
-export function slideBreakDom(part: 'both' | 'end' | 'start', num: number, fill: number, over: number, numbered: boolean): HTMLElement {
+export function slideBreakDom(part: 'both' | 'end' | 'start', num: number, fill: number, over: number, numbered: boolean, marks: { footer: string; logo: string | null } = { footer: '', logo: null }): HTMLElement {
   const el = document.createElement('div');
   el.className = `qw-pgbreak qw-sl-brk qw-sl-${part}`;
   el.contentEditable = 'false';
@@ -141,6 +178,19 @@ export function slideBreakDom(part: 'both' | 'end' | 'start', num: number, fill:
       n.className = 'qw-pgb-num qw-sl-num';
       n.textContent = String(num);
       end.appendChild(n);
+    }
+    if (marks.footer) {
+      const f = document.createElement('span');
+      f.className = 'qw-sl-footer';
+      f.textContent = marks.footer;
+      end.appendChild(f);
+    }
+    if (marks.logo) {
+      const img = document.createElement('img');
+      img.className = 'qw-sl-logo';
+      img.src = marks.logo;
+      img.alt = '';
+      end.appendChild(img);
     }
     if (over > 0.5) {
       // The part of the slide's content below the bottom edge of the sheet, shaded, with a note.
@@ -242,7 +292,7 @@ export function pagePlugin(c: DocController): Plugin<PState> {
       let lastPaging = pageConfig.get().paging;
       let lastContentH = pageConfig.get().contentHpx;
       let lastLevel = pageConfig.get().slideLevel;
-      let lastNums = pageConfig.get().slideNumbers;
+      let lastNums = '';
       let lastSize = 0;
       let observed: Element | null = null;
 
@@ -494,13 +544,23 @@ export function pagePlugin(c: DocController): Plugin<PState> {
         const widget = (pos: number, part: 'both' | 'end' | 'start', sl: Slide | null, num: number, side = -1) => {
           const fill = sl?.fill ?? 0;
           const over = sl?.over ?? 0;
-          const key = `sl${part}${num}:${Math.round(fill)}:${Math.round(over)}:${cfg.slideNumbers ? 1 : 0}`;
+          const key = `sl${part}${num}:${Math.round(fill)}:${Math.round(over)}:${cfg.slideNumbers ? 1 : 0}:${cfg.slideFooter}:${cfg.slideLogo ?? ''}`;
           sigParts.push(`${pos}:${key}`);
-          decos.push(Decoration.widget(pos, () => slideBreakDom(part, num, fill, over, cfg.slideNumbers && !(title && num === 1)), { side, key, ignoreSelection: true, stopEvent: () => true }));
+          const marks = { footer: cfg.slideFooter, logo: cfg.slideLogo };
+          decos.push(Decoration.widget(pos, () => slideBreakDom(part, num, fill, over, cfg.slideNumbers && !(title && num === 1), marks), { side, key, ignoreSelection: true, stopEvent: () => true }));
         };
         slides.forEach((sl, k) => {
           const next = slides[k + 1];
           const num = k + 1;
+          // Build steps: a numbered badge on what appears on a click (Reveal.js only).
+          if (sl.first >= 0) {
+            const on = [];
+            for (let i = sl.first; i < sl.end; i++) on.push({ node: nodes[i], pos: offs[i] });
+            for (const [from, to, n] of slideSteps(on, cfg.incremental)) {
+              decos.push(Decoration.node(from, to, { class: 'qw-step', 'data-qw-step': String(n) }));
+              sigParts.push(`s${from}:${n}`);
+            }
+          }
           // Trailing speaker notes: drawn under the sheet.
           const notesTo = next ? next.first : blocks.length;
           for (let i = Math.max(0, sl.end); i < notesTo; i++) {
@@ -533,11 +593,12 @@ export function pagePlugin(c: DocController): Plugin<PState> {
           lastDepth = cfg.secDepth;
           refreshNums();
         }
-        if (cfg.paging !== lastPaging || cfg.contentHpx !== lastContentH || cfg.slideLevel !== lastLevel || cfg.slideNumbers !== lastNums) {
+        const deckKey = `${cfg.slideNumbers}|${cfg.slideFooter}|${cfg.slideLogo}|${cfg.incremental}`;
+        if (cfg.paging !== lastPaging || cfg.contentHpx !== lastContentH || cfg.slideLevel !== lastLevel || deckKey !== lastNums) {
           lastPaging = cfg.paging;
           lastContentH = cfg.contentHpx;
           lastLevel = cfg.slideLevel;
-          lastNums = cfg.slideNumbers;
+          lastNums = deckKey;
           schedule(30);
         }
       });

@@ -64,3 +64,4 @@ export {
   type StatsResponse,
 } from './stats.js';
 export { frontPartOf, frontParts } from './frontParts.js';
+export { deckFormat, deckLevel, deckOutline, type DeckOutlineSlide } from './deck.js';

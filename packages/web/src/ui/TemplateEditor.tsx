@@ -600,6 +600,72 @@ function HeaderFooterFields({ which, raw, spec, errors, set }: { which: 'header'
   );
 }
 
+/** A deck's slide settings (`slides:` in qwrite-template.yml): shape, numbers, footer, logo, builds, colours, title slide. */
+function SlidesSection({ raw, spec, errors, set }: { raw: Raw; spec: TemplateSpec; errors: string[]; set: (r: Raw) => void }) {
+  const at = (...p: string[]) => getAt(raw, p);
+  const put = (p: string[]) => (v: unknown) => set(setAt(raw, p, v));
+  const err = (...p: string[]) => <Errors list={errorsAt(errors, p)} />;
+  const sl = spec.slides;
+  if (!sl) return null;
+  const text = (p: string[], placeholder: string) => (
+    <input className="qw-input" value={fieldText(at(...p))} placeholder={placeholder} onChange={(e) => put(p)(e.target.value || undefined)} />
+  );
+  return (
+    <>
+      <Section title="Slides" open>
+        <Row label="Shape" path="slides.aspect">
+          <Select value={at('slides', 'aspect')} options={['16:9', '4:3', '16:10'] as const} dflt="16:9" onChange={put(['slides', 'aspect'])} />
+        </Row>
+        <Row label="Padding" path="page.margins" hint="Space between the slide's edges and its text: a length (30pt)">
+          <ValueInput value={at('page', 'margins')} placeholder={fmtPt(spec.page.margins.top)} onChange={put(['page', 'margins'])} width={90} />
+        </Row>
+        {err('page', 'margins')}
+        <Row label="Numbers" path="slides.slide-number">
+          <label className="qw-te-check qw-small">
+            <input type="checkbox" checked={sl.slideNumber} onChange={(e) => put(['slides', 'slide-number'])(e.target.checked)} /> Slide numbers
+          </label>
+        </Row>
+        <Row label="Footer" path="slides.footer" hint="On every slide; {{< meta title >}} puts the title in">
+          {text(['slides', 'footer'], 'None')}
+        </Row>
+        <Row label="Logo" path="slides.logo" hint="A picture in the template's folder, bottom right of every slide">
+          {text(['slides', 'logo'], 'None')}
+        </Row>
+        <Row label="Transition" path="slides.transition" hint="Between slides (Reveal.js only)">
+          <Select value={at('slides', 'transition')} options={['none', 'fade', 'slide', 'convex', 'concave', 'zoom'] as const} dflt="none" onChange={put(['slides', 'transition'])} />
+        </Row>
+        <Row label="Lists" path="slides.incremental">
+          <label className="qw-te-check qw-small">
+            <input type="checkbox" checked={sl.incremental} onChange={(e) => put(['slides', 'incremental'])(e.target.checked)} /> One item at a time (Reveal.js)
+          </label>
+        </Row>
+        <Row label="Background">
+          <ColorInput value={at('slides', 'background')} dflt="#ffffff" onChange={put(['slides', 'background'])} />
+        </Row>
+        <Row label="Text colour">
+          <ColorInput value={at('slides', 'color')} dflt="#222222" onChange={put(['slides', 'color'])} />
+        </Row>
+        <Row label="Link colour">
+          <ColorInput value={at('colors', 'link')} dflt={DEFAULTS.colors.link} onChange={put(['colors', 'link'])} />
+        </Row>
+        {err('slides')}
+        {err('colors', 'link')}
+      </Section>
+      <Section title="Title slide">
+        <Row label="Background">
+          <ColorInput value={at('slides', 'title-slide', 'background')} dflt={sl.background ?? '#ffffff'} onChange={put(['slides', 'title-slide', 'background'])} />
+        </Row>
+        <Row label="Text colour">
+          <ColorInput value={at('slides', 'title-slide', 'color')} dflt={sl.color ?? '#222222'} onChange={put(['slides', 'title-slide', 'color'])} />
+        </Row>
+        <Row label="Picture" hint="A background picture for the title slide (Reveal.js)">
+          {text(['slides', 'title-slide', 'image'], 'None')}
+        </Row>
+      </Section>
+    </>
+  );
+}
+
 function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: TemplateSpec; errors: string[]; set: (r: Raw) => void; fonts: FontsResponse | null }) {
   const at = (...p: string[]) => getAt(raw, p);
   const put = (p: string[]) => (v: unknown) => set(setAt(raw, p, v));
@@ -615,9 +681,13 @@ function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: Templ
     ['header-footer', 'headerFooter', 'Header & footer'],
   ];
   const line = spec.spacing.line != null ? String(spec.spacing.line) : fmtPt(spec.spacing.lineExactPt ?? 0);
+  // A deck (kind: slides): slide settings in place of the page; what does not apply to slides is left out.
+  const deck = spec.kind === 'slides';
 
   return (
     <div className="qw-te-form">
+      {deck && <SlidesSection raw={raw} spec={spec} errors={errors} set={set} />}
+      {!deck && (
       <Section title="Page" open>
         <Row label="Paper" path="page.paper">
           <Select value={at('page', 'paper')} options={PAPERS} dflt={DEFAULTS.page.paper} onChange={put(['page', 'paper'])} />
@@ -645,6 +715,7 @@ function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: Templ
         </Row>
         {err('page', 'margins')}
       </Section>
+      )}
 
       <Section title="Fonts" open>
         <Row label="Body" path="fonts.body">
@@ -696,17 +767,21 @@ function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: Templ
         <Row label="Space after">
           <ValueInput value={at('spacing', 'after')} placeholder={fmtPt(spec.spacing.afterPt)} onChange={put(['spacing', 'after'])} width={80} />
         </Row>
-        <Row label="First-line indent" hint="0 for none; never after a heading">
-          <ValueInput value={at('spacing', 'indent')} placeholder={fmtPt(spec.spacing.indentPt)} onChange={put(['spacing', 'indent'])} width={80} />
-        </Row>
+        {!deck && (
+          <Row label="First-line indent" hint="0 for none; never after a heading">
+            <ValueInput value={at('spacing', 'indent')} placeholder={fmtPt(spec.spacing.indentPt)} onChange={put(['spacing', 'indent'])} width={80} />
+          </Row>
+        )}
         {err('spacing', 'before')}
         {err('spacing', 'after')}
         {err('spacing', 'indent')}
-        <Row label="Justify">
-          <label className="qw-te-check qw-small">
-            <input type="checkbox" checked={spec.justify} onChange={(e) => put(['justify'])(e.target.checked)} /> Justified text
-          </label>
-        </Row>
+        {!deck && (
+          <Row label="Justify">
+            <label className="qw-te-check qw-small">
+              <input type="checkbox" checked={spec.justify} onChange={(e) => put(['justify'])(e.target.checked)} /> Justified text
+            </label>
+          </Row>
+        )}
         <Row label="Table lines" hint="Line spacing in table cells: a multiple">
           <ValueInput value={at('spacing', 'table-line')} placeholder={`${spec.spacing.tableLine}`} onChange={put(['spacing', 'table-line'])} width={80} />
         </Row>
@@ -718,11 +793,13 @@ function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: Templ
       </Section>
 
       <Section title="Headings">
-        <Row label="Numbers" path="headings.numbered">
-          <label className="qw-te-check qw-small">
-            <input type="checkbox" checked={spec.headings.numbered} onChange={(e) => put(['headings', 'numbered'])(e.target.checked)} /> 1, 1.1, 1.1.1
-          </label>
-        </Row>
+        {!deck && (
+          <Row label="Numbers" path="headings.numbered">
+            <label className="qw-te-check qw-small">
+              <input type="checkbox" checked={spec.headings.numbered} onChange={(e) => put(['headings', 'numbered'])(e.target.checked)} /> 1, 1.1, 1.1.1
+            </label>
+          </Row>
+        )}
         <table className="qw-te-levels">
           <thead>
             <tr>
@@ -770,6 +847,7 @@ function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: Templ
         {err('colors', 'heading')}
       </Section>
 
+      {!deck && (
       <Section title="Captions & links">
         <Row label="Table captions">
           <Select value={at('captions', 'table')} options={['above', 'below'] as const} dflt={DEFAULTS.captions.table} onChange={put(['captions', 'table'])} />
@@ -789,15 +867,19 @@ function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: Templ
         </Row>
         {err('colors', 'link')}
       </Section>
+      )}
 
-      <CoverSection raw={raw} spec={spec} errors={errors} set={set} />
-
-      <Section title="Header">
-        <HeaderFooterFields which="header" raw={raw} spec={spec} errors={errors} set={set} />
-      </Section>
-      <Section title="Footer">
-        <HeaderFooterFields which="footer" raw={raw} spec={spec} errors={errors} set={set} />
-      </Section>
+      {!deck && (
+        <>
+          <CoverSection raw={raw} spec={spec} errors={errors} set={set} />
+          <Section title="Header">
+            <HeaderFooterFields which="header" raw={raw} spec={spec} errors={errors} set={set} />
+          </Section>
+          <Section title="Footer">
+            <HeaderFooterFields which="footer" raw={raw} spec={spec} errors={errors} set={set} />
+          </Section>
+        </>
+      )}
     </div>
   );
 }

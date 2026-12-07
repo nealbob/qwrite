@@ -40,6 +40,23 @@ describe('report', () => {
     expect(html).toContain('Words in final text');
     expect(html).toContain('Authorship map');
   });
+  it("reports a deck's slides: talk time, slides without notes or too long, words per slide", () => {
+    const html = renderReport(sample(), {
+      slides: [
+        { num: 2, title: 'Part one', words: 2, notesWords: 0, hasNotes: false, over: false, section: true },
+        { num: 3, title: 'The <question>', words: 40, notesWords: 130, hasNotes: true, over: true, section: false },
+        { num: 4, title: '', words: 10, notesWords: 0, hasNotes: false, over: false, section: false },
+      ],
+    });
+    expect(html).toContain('<h2>Slides</h2>');
+    expect(html).toContain('The &lt;question&gt;');
+    expect(html).toContain('Slides without notes');
+    expect(html).toContain('too long');
+    expect(html).not.toContain('Reading time');
+    expect(html).not.toContain('<h2>Sections</h2>');
+    // 2 + 130 + 10 words at 130 a minute.
+    expect(html).toMatch(/<span>Talk time[^<]*<\/span><span>1 min<\/span>/);
+  });
   it('describes roles and leaves out the AI-use statement', () => {
     const s = sample();
     expect(roleOf(s.authors.find((a) => a.name === 'Claude')!)).toBe('drafting and editing');

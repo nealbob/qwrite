@@ -9,6 +9,8 @@ import { SourceControl } from '../git/GitUI';
 import { useStore } from '../state/store';
 import { pageConfig } from '../page/plugin';
 import { resolveMetaFields } from '../pandoc/shortcode';
+import { isDeck } from '../page/style';
+import { SlidesTab } from './SlidesTab';
 
 export interface SidePanelTab {
   id: string;
@@ -52,6 +54,9 @@ export const leftTabs: SidePanelTab[] = [
   },
   { id: 'template', title: 'Styles', render: () => <StylesTab /> },
 ];
+
+/** A deck's left pane: the slide list and slide settings in place of the outline. */
+const deckTabs: SidePanelTab[] = [{ id: 'slides', title: 'Slides', render: () => <SlidesTab /> }, ...leftTabs.slice(1)];
 
 /** A chevron pointing left or right. */
 function Chevron({ dir }: { dir: 'left' | 'right' }) {
@@ -150,11 +155,13 @@ export function LeftPanel() {
   const open = usePanes((p) => p.left);
   const active = useAppState((s) => s.leftTab);
   const pick = (id: string) => c.store.set({ leftTab: id });
-  if (!open) return <Rail side="left" labels={leftTabs} onPick={pick} />;
-  const tab = leftTabs.find((t) => t.id === active) ?? leftTabs[0];
+  const deck = useAppState((s) => isDeck(s.payload?.meta as Record<string, unknown> | undefined));
+  const tabs = deck ? deckTabs : leftTabs;
+  if (!open) return <Rail side="left" labels={tabs} onPick={pick} />;
+  const tab = tabs.find((t) => t.id === active) ?? tabs[0];
   return (
     <aside className="qw-side qw-side-left">
-      <Tabs tabs={leftTabs} active={tab.id} onPick={pick} side="left" />
+      <Tabs tabs={tabs} active={tab.id} onPick={pick} side="left" />
       <div className="qw-side-body">{tab.render()}</div>
       <ResizeHandle side="left" />
     </aside>

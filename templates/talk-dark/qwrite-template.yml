@@ -35,3 +35,6 @@ sizes:
 colors:
   heading: "#F2B544"
   link: "#7FB3FF"
+
+memory:
+  genre: [talk]

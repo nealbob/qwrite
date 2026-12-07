@@ -394,6 +394,9 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
   const secDepth = style.sectionNumbers.enabled ? style.sectionNumbers.depth : 0;
   const slideLevel = style.slides && paging ? style.slides.level : 0;
   const slideNumbers = !!style.slides?.number;
+  const slideFooter = style.slides?.footer ? resolveMetaFields(style.slides.footer, meta) : '';
+  const slideLogo = style.slides?.logo ? fileUrl(style.slides.logo) : null;
+  const incremental = !!style.slides?.incremental;
   const pages = useStore(pageLayout, (l) => l.pages);
   const wrapRef = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState(1);
@@ -401,8 +404,8 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
   useEffect(() => installLinkClicks(), []);
 
   useEffect(() => {
-    pageConfig.set({ paging, contentHpx: geo.contentHpx, secDepth, slideLevel, slideNumbers });
-  }, [paging, geo.contentHpx, secDepth, slideLevel, slideNumbers]);
+    pageConfig.set({ paging, contentHpx: geo.contentHpx, secDepth, slideLevel, slideNumbers, slideFooter, slideLogo, incremental });
+  }, [paging, geo.contentHpx, secDepth, slideLevel, slideNumbers, slideFooter, slideLogo, incremental]);
 
   // "Fit width": scale so the sheet fills the desk, never above 100%.
   useEffect(() => {
@@ -464,7 +467,6 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
         }}
       >
         {meta && <TitleBlock meta={meta} showRest={prefs.titleBlock} />}
-        {style.slides?.footer && paging && <div className="qw-sl-footer-note" contentEditable={false} title="The footer on every slide (slides: footer, or footer: in the front matter)">{style.slides.footer}</div>}
         {style.toc.enabled && <Toc editor={editor} depth={style.toc.depth} title={style.toc.title} numbered={style.sectionNumbers.enabled} withPages={paging} />}
         <EditorContent editor={editor} />
         <ReferencesSection />

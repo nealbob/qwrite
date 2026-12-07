@@ -25,9 +25,8 @@ Related: `TEMPLATES_PLAN.md` (templates as kinds of document), `DOCUMENT_FORMAT_
 - Bundled `talk` and `talk-dark` templates with a starter deck; a deck's gallery picture is its title slide
   drawn with Typst (`titleSlideTyp`).
 
-Not yet in phase 1 as planned: the Styles tab still shows every section for a deck (paper and headings
-numbering do nothing there), and the footer and logo are not drawn on the sheets (the footer is noted above
-the first slide).
+Phase 1's two loose ends were done in phase 3: the Styles tab shows slide settings for a deck, and the footer
+and logo are drawn on every sheet.
 
 **Phase 2, done (2026-12-07):**
 
@@ -43,6 +42,35 @@ the first slide).
   planned: the browser works for the server on its own too, and Edge is always on Windows.
 - Proof pane and File > Export offer Slides / PowerPoint / PDF for a deck. The PowerPoint proof is the `.pptx`
   laid out by PowerPoint (automation, as Word is for the Word proof), else LibreOffice.
+
+**Phase 3, done (2026-12-07):**
+
+- **Slide menu** (decks only, `ui/Toolbar.tsx` `SlideMenu`): New slide / New section (a heading at or above the
+  slide level), Appears on a click (`::: {.fragment}`), List one item at a time (`::: {.incremental}`; again to
+  remove), Two columns, Speaker notes (the slide's `::: notes`, added at its end), Slide settings. Source mode
+  gets the same text (`source/commands.ts` `wrapBlocks`, `inserts.slide/columns/notes`).
+- **Builds in the page view**: build divs drawn with a quiet bar and label (`BlockViews.tsx`), and the steps
+  numbered in the margin as Reveal.js will show them (`page/plugin.ts` `slideSteps`; `incremental: true` decks
+  number every list's items).
+- **Slides tab** (left pane, in place of the outline; `ui/SlidesTab.tsx`, `page/deck.ts`): the slide holding the
+  cursor (transition, background colour and picture, auto-animate, notes), written as attributes on its heading
+  (`## Results {transition="fade"}`); and the slide list, with section slides, notes and too-long marks: click
+  to go, drag to move a slide with all its text (one undo step). Visual mode only; in Source the attributes
+  are the text.
+- **Styles tab** for a deck: a Slides section (shape, padding, numbers, footer, logo, transition, lists,
+  colours) and a Title slide section in place of Page, Cover, Header and Footer; paragraph indent, justify,
+  heading numbers and captions are hidden.
+- **Footer and logo** drawn at the foot of every sheet (meta fields resolved).
+- **Statistics** for a deck: slides, talk time (notes, else slide text, at 130 words a minute), slides without
+  notes or too long, and a Slides table (words per slide, notes) in place of Sections.
+- **Writing memory**: the talk templates tag decks `genre: talk` and carry two memories (few words per slide;
+  notes carry the detail).
+- **MCP**: `get_document` on a deck lists its slides (number, line, title, notes, builds, words) with a short
+  note on deck syntax (core `deckOutline`).
+
+Not done: the page view does not draw a slide's own background colour or picture (they show in the proof and
+the outputs); the slide list is a list of titles, not pictures of the slides; a "draft a deck from a paper"
+tool.
 
 ## Goal
 
@@ -204,7 +232,7 @@ statistics show slide count, words per slide and the longest slides instead of r
    thumbnails in the gallery.
 2. **All three outputs.** PDF printed from Reveal.js (headless Edge/Chrome); generated `reference.pptx` and the `pptx` format;
    Slides / PowerPoint / PDF in the proof pane and export menu.
-3. **Slide tools.** Builds with step badges, the slide inspector, layout blocks, drag-to-reorder thumbnails,
+3. **Slide tools.** Builds with step badges, the slide inspector, layout blocks, drag-to-reorder slide list,
    slide statistics, deck writing memory, MCP deck tools.
 
 ## Open questions

@@ -82,7 +82,7 @@ import { openStats } from '../stats/store';
 import { openApplyTemplate } from '../files/ApplyTemplate';
 import { openTemplateEditor } from './TemplateEditor';
 import { desktop } from '../desktop';
-import { isDeck } from '../page/style';
+import { deckSlideLevel, isDeck } from '../page/style';
 import { PageBreakIcon } from './icons';
 import { AlignCenter, AlignLeft, AlignRight, Bold, BookOpenCheck, ChevronDown, ChevronRight, Code, Equal, ImagePlus, Italic, Link, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Redo2, Settings, SquareCode, Strikethrough, Subscript, Superscript, Table, TextQuote, Underline, Undo2 } from 'lucide-react';
 
@@ -197,6 +197,37 @@ function SaveIndicator() {
       {!connected && <span className="qw-offline">offline · </span>}
       {text}
     </span>
+  );
+}
+
+/** Slide (decks only, docs/SLIDES_PLAN.md phase 3): new slides, builds, layouts and notes, written as Quarto. */
+function SlideMenu({ disabled }: { disabled: boolean }) {
+  const c = useController();
+  const meta = useAppState((s) => s.payload?.meta) as Record<string, unknown> | undefined;
+  const level = deckSlideLevel(meta);
+  return (
+    <Menu label="Slide" disabled={disabled}>
+      {(close) => {
+        const item = menuItem(close);
+        return (
+          <>
+            {item('New slide', () => c.insertSlide(level), { title: `A heading ${'#'.repeat(level)} starts a slide` })}
+            {level > 1 && item('New section', () => c.insertSlide(level - 1), { title: `A heading ${'#'.repeat(level - 1)}: a section title slide` })}
+            <div className="qw-menu-sep" />
+            {item('Appears on a click', () => c.toggleBuild('fragment'), { title: 'Wrap the paragraph or list in ::: {.fragment} (again to remove). Reveal.js only: PowerPoint and PDF show it at once.' })}
+            {item('List one item at a time', () => c.toggleBuild('incremental'), { title: 'Wrap the list in ::: {.incremental} (again to remove). Reveal.js only.' })}
+            <div className="qw-menu-sep" />
+            {item('Two columns', () => c.insertColumns(), { title: ':::: columns with two columns, 50% each (PowerPoint: the Two Content layout)' })}
+            {item('Speaker notes', () => c.insertNotes(level), { title: "The slide's ::: notes (added at its end when it has none)" })}
+            <div className="qw-menu-sep" />
+            {item('Slide settings…', () => {
+              c.store.set({ leftTab: 'slides' });
+              setPanes({ left: true });
+            }, { title: 'Transition, background and other settings of the slide holding the cursor' })}
+          </>
+        );
+      }}
+    </Menu>
   );
 }
 
@@ -457,6 +488,7 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
   };
   const rightOpen = usePanes((p) => p.right);
   const fields = metaKeys(meta);
+  const deck = isDeck(meta as Record<string, unknown> | undefined);
 
   return (
     <div className="qw-toolbar">
@@ -492,6 +524,7 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
                 );
               }}
             </Menu>
+            {deck && <SlideMenu disabled={!on} />}
             <Menu label="References" disabled={!on}>
               {(close) => {
                 const item = menuItem(close);

@@ -105,6 +105,22 @@ export function DivView(props: NodeViewProps) {
       </NodeViewWrapper>
     );
   }
+  if (pattr[1].includes('fragment') || pattr[1].includes('incremental') || pattr[1].includes('nonincremental')) {
+    // Builds (Reveal.js): `::: {.fragment}` appears on a click; `::: {.incremental}` shows its list one item at a
+    // time. The page view numbers the steps (page/plugin.ts slideSteps).
+    const kind = pattr[1].includes('nonincremental') ? 'All at once' : pattr[1].includes('incremental') ? 'One item at a time' : 'Appears on a click';
+    const cls = pattr[1].find((c) => c === 'fragment' || c === 'incremental' || c === 'nonincremental');
+    const rest = pattr[1].filter((c) => c !== cls && c !== 'fragment');
+    return (
+      <NodeViewWrapper className="qw-build" title={`Build (::: {.${cls}}): Reveal.js only; PowerPoint and PDF show it at once`}>
+        <div className="qw-build-label" contentEditable={false}>
+          {kind}
+          {rest.length > 0 && <span className="qw-build-more"> · {rest.join(' ')}</span>}
+        </div>
+        <NodeViewContent />
+      </NodeViewWrapper>
+    );
+  }
   if (pattr[1].includes('imprint')) {
     // `::: {.imprint}`: the small print (copyright, licence, how to cite); a template puts it at the foot of its page.
     return (

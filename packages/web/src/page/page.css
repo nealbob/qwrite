@@ -311,7 +311,17 @@
 .qw-slides .qw-sl-start .qw-pgb-gap { box-shadow: inset 0 -7px 6px -6px rgba(0, 0, 0, 0.28); }
 .qw-slides .qw-sl-end:has(+ .qw-sl-under) .qw-pgb-end, .qw-slides .qw-sl-end .qw-pgb-end { box-shadow: none; }
 /* The footer every slide shows (as Reveal.js does), noted once above the first slide. */
-.qw-sl-footer-note { position: absolute; top: -20px; left: 0; font: 11px var(--qw-sans); color: var(--qw-muted); }
+/* The footer and logo on every slide (Reveal.js: footer bottom centre, logo bottom right; the number sits left of the logo). */
+.qw-slides .qw-sl-footer { position: absolute; bottom: calc(var(--pv-mb) * 0.35); left: 15%; right: 15%; text-align: center; font-size: 0.5em; color: var(--sl-color, #8a8f96); opacity: 0.8; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: none; }
+.qw-slides .qw-sl-logo { position: absolute; bottom: calc(var(--pv-mb) * 0.25); right: calc(var(--pv-mr) * 0.5); max-height: calc(var(--pv-mb) * 1.4); max-width: 18%; object-fit: contain; user-select: none; }
+.qw-slides .qw-sl-logo ~ .qw-sl-over, .qw-slides .qw-pgb-end:has(.qw-sl-logo) .qw-sl-num { right: calc(var(--pv-mr) * 0.5 + 18% + 8px); }
+/* Build steps: what appears on a click carries its step number in the left margin. */
+.qw-slides .qw-step { position: relative; }
+.qw-slides .qw-step::before {
+  content: attr(data-qw-step); position: absolute; left: calc(var(--pv-ml) * -0.62); top: 0.15em; min-width: 16px; height: 16px; padding: 0 3px; box-sizing: border-box;
+  border-radius: 8px; background: #7b5cd6; color: #fff; font: 600 10px/16px var(--qw-sans); text-align: center; user-select: none; pointer-events: none;
+}
+.qw-slides li.qw-step::before { left: calc(var(--pv-ml) * -0.62 - 1.5em); }
 
 @media print {
   .qw-pgbreak, .qw-pgb-last { display: none; }
@@ -326,3 +336,7 @@
 .qw-column { flex: 1 1 0; min-width: 0; outline: 1px dashed transparent; outline-offset: 3px; }
 .qw-columns:hover .qw-column { outline-color: var(--qw-line, #ddd); }
 .qw-column > div > :last-child { margin-bottom: 0; }
+/* Builds: a quiet bar and label (the step numbers are badges in the margin). */
+.qw-pv .qw-build { position: relative; border-left: 2px solid #c9bdf0; padding-left: 0.5em; margin-left: -0.6em; }
+.qw-build-label { position: absolute; top: -1.15em; left: 0.5em; font: 600 9px var(--qw-sans); letter-spacing: 0.04em; text-transform: uppercase; color: #7b5cd6; opacity: 0.75; user-select: none; white-space: nowrap; }
+.qw-build-more { text-transform: none; font-weight: 400; }

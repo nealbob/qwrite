@@ -7,12 +7,12 @@
 import type { Editor } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { EditorState, NodeSelection, TextSelection, type Selection } from '@tiptap/pm/state';
-import { Mapping } from '@tiptap/pm/transform';
+import { findWrapping, Mapping } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
 import type { CommentThread, DocPayload, PandocBlock, SaveResponse, ServerEvent, ZoteroHit, ZoteroStatus } from '@qwrite/core/types';
 import { api, ApiError } from '../api';
 import { connectEvents } from '../api';
-import { inserts, type SourceCommand } from '../source/commands';
+import { inserts, wrapBlocks, type SourceCommand } from '../source/commands';
 import { initialState } from '../state/app';
 import { buildBookkeeping, fromPM, isAllKeep, toPM, type Bookkeeping } from '../pandoc/doc';
 import { syncWithServer } from '../pandoc/sync';
@@ -934,6 +934,106 @@ export class DocController {
       .focus()
       .insertContent({ type: 'callout', attrs: { pattr: ['', [`callout-${kind}`], []] }, content: [{ type: 'paragraph' }] })
       .run();
+  }
+
+  // -------------------------------------------------------------------------
+  // Slides (docs/SLIDES_PLAN.md, phase 3). Each writes plain Quarto: headings, fenced divs.
+
+  /** A new slide (a heading at `level`: `##` by default) after the block holding the cursor, cursor in it. */
+  insertSlide(level: number): void {
+    if (this.inSource(inserts.slide(level))) return;
+    const editor = this.editor;
+    if (!editor) return;
+    const { state } = editor;
+    const sel = state.selection;
+    const at = sel.$from.depth === 0 ? sel.to : sel.$from.after(1);
+    const h = state.schema.nodes.heading.create({ level });
+    const tr = state.tr.insert(at, h);
+    editor.view.dispatch(tr.setSelection(TextSelection.create(tr.doc, at + 1)).scrollIntoView());
+    editor.view.focus();
+  }
+
+  /**
+   * Builds: wrap the block holding the cursor (a whole list, when it is in one) in `::: {.fragment}` (appears on a
+   * click) or `::: {.incremental}` (its list's items appear one at a time); inside such a div already, unwrap it.
+   */
+  toggleBuild(cls: 'fragment' | 'incremental'): void {
+    const editor = this.editor;
+    if (this.store.get().mode === 'source') {
+      this.sourceView?.run(wrapBlocks(`::: {.${cls}}`));
+      return;
+    }
+    if (!editor) return;
+    const { state } = editor;
+    const { $from, $to } = state.selection;
+    for (let d = $from.depth; d > 0; d--) {
+      const n = $from.node(d);
+      if (n.type.name === 'div' && ((n.attrs.pattr?.[1] ?? []) as string[]).includes(cls)) {
+        const pos = $from.before(d);
+        // The text moves back by one (the div's opening): keep the cursor where it was in it.
+        const { from, to } = state.selection;
+        const tr = state.tr.replaceWith(pos, pos + n.nodeSize, n.content);
+        editor.view.dispatch(tr.setSelection(TextSelection.create(tr.doc, from - 1, to - 1)).scrollIntoView());
+        editor.view.focus();
+        return;
+      }
+    }
+    const lists = new Set(['bulletList', 'orderedList', 'listItem']);
+    const range = $from.blockRange($to, (p) => !lists.has(p.type.name));
+    if (!range) return;
+    const wrapping = findWrapping(range, state.schema.nodes.div, { pattr: ['', [cls], []] });
+    if (!wrapping) return;
+    editor.view.dispatch(state.tr.wrap(range, wrapping).scrollIntoView());
+    editor.view.focus();
+  }
+
+  /** Two columns (`:::: columns` with two `::: {.column width="50%"}`), cursor in the first. */
+  insertColumns(): void {
+    if (this.inSource(inserts.columns())) return;
+    const col = { type: 'div', attrs: { pattr: ['', ['column'], [['width', '50%']]] }, content: [{ type: 'paragraph' }] };
+    this.editor
+      ?.chain()
+      .focus()
+      .insertContent({ type: 'div', attrs: { pattr: ['', ['columns'], []] }, content: [col, col] })
+      .run();
+  }
+
+  /**
+   * Speaker notes for the slide holding the cursor: goes to its `::: notes` when it has one, else adds one at the
+   * end of the slide (before the next heading at or above `level`, or `---`). Source mode: a notes div here.
+   */
+  insertNotes(level: number): void {
+    if (this.inSource(inserts.notes())) return;
+    const editor = this.editor;
+    if (!editor) return;
+    const { state } = editor;
+    const doc = state.doc;
+    const here = state.selection.$from.depth === 0 ? state.selection.from : state.selection.$from.before(1);
+    let end = doc.content.size;
+    let found = false;
+    let notesAt = -1;
+    doc.forEach((node, offset) => {
+      if (found || offset < here) return;
+      const starts = node.type.name === 'horizontalRule' || (node.type.name === 'heading' && (node.attrs.level as number) <= level);
+      if (offset > here && starts) {
+        end = offset;
+        found = true;
+        return;
+      }
+      if (node.type.name === 'div' && ((node.attrs.pattr?.[1] ?? []) as string[]).includes('notes')) notesAt = offset;
+    });
+    let tr = state.tr;
+    let cursor: number;
+    if (notesAt >= 0) {
+      const n = doc.nodeAt(notesAt)!;
+      cursor = notesAt + n.nodeSize - 2;
+    } else {
+      const { div, paragraph } = state.schema.nodes;
+      tr = tr.insert(end, div.create({ pattr: ['', ['notes'], []] }, paragraph.create()));
+      cursor = end + 2;
+    }
+    editor.view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(cursor))).scrollIntoView());
+    editor.view.focus();
   }
 
   /** Line block (`| line`): turns the current paragraph into one (or back), or starts a new one. */

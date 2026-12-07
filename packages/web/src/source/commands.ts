@@ -287,6 +287,29 @@ function block(head: string, tail: string, opts: { content?: string; contentFrom
   };
 }
 
+/**
+ * Wrap whole blocks in a fenced div (`::: {.fragment}` ... `:::`): the selected lines, or the paragraph or list
+ * holding the cursor (the lines between blank lines), with blank lines around the fences.
+ */
+export function wrapBlocks(head: string, tail = ':::'): SourceCommand {
+  return (state) => {
+    const doc = state.doc;
+    const { from, to } = state.selection.main;
+    let a = doc.lineAt(from);
+    let b = doc.lineAt(to);
+    if (from === to || a.text.trim() !== '') {
+      while (a.number > 1 && doc.line(a.number - 1).text.trim() !== '') a = doc.line(a.number - 1);
+      while (b.number < doc.lines && doc.line(b.number + 1).text.trim() !== '') b = doc.line(b.number + 1);
+    }
+    const body = doc.sliceString(a.from, b.to);
+    const pre = a.number > 1 && doc.line(a.number - 1).text.trim() !== '' ? '\n' : '';
+    const post = b.number < doc.lines && doc.line(b.number + 1).text.trim() !== '' ? '\n' : '';
+    const insert = `${pre}${head}\n${body}${body ? '\n' : ''}${tail}${post}`;
+    const anchor = a.from + pre.length + head.length + 1;
+    return { changes: { from: a.from, to: b.to, insert }, selection: { anchor: anchor + body.length }, userEvent: 'input' };
+  };
+}
+
 export const inserts = {
   /** `[@a; @b, p. 3]` */
   citation: (keys: string[], locator = ''): SourceCommand => {
@@ -309,6 +332,12 @@ export const inserts = {
   },
   callout: (kind: string): SourceCommand => block(`::: {.callout-${kind}}\n`, '\n:::', { contentFromSelection: true }),
   codeBlock: (): SourceCommand => block('```\n', '\n```', { contentFromSelection: true }),
+  /** A new slide (`## `) or section (`# `) heading, cursor after the marks. */
+  slide: (level: number): SourceCommand => block('#'.repeat(Math.max(1, Math.min(6, level))) + ' ', '', {}),
+  /** Two columns: `:::: columns` with two `::: {.column width="50%"}`. */
+  columns: (): SourceCommand => block(':::: columns\n\n::: {.column width="50%"}\n', '\n:::\n\n::: {.column width="50%"}\n\n:::\n\n::::', {}),
+  /** Speaker notes: `::: notes`. */
+  notes: (): SourceCommand => block('::: notes\n', '\n:::', { contentFromSelection: true }),
   horizontalRule: (): SourceCommand => block('---', '', {}),
   /** `{{< pagebreak >}}` as its own block after the paragraph holding the cursor (blank lines around it, none doubled). */
   pageBreak: (): SourceCommand => (state) => {

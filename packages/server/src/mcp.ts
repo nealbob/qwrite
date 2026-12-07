@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { parseComments, splitBlocks, type SelectionInfo } from '@qwrite/core';
+import { deckFormat, deckLevel, deckOutline, parseComments, splitBlocks, type SelectionInfo } from '@qwrite/core';
 import { cleanAuthorName } from './settings.js';
 import type { DocService } from './doc.js';
 import type { ReviewService } from './review.js';
@@ -142,6 +142,29 @@ function contexts(text: string, find: string): Array<{ index: number; context: s
     from = i + Math.max(1, find.length);
   }
   return res;
+}
+
+/** A deck's slides, for agents: where each starts and what it has (docs/SLIDES_PLAN.md). '' for a document. */
+async function deckSummary(ctx: AppContext, text: string): Promise<string> {
+  try {
+    const meta = await ctx.doc.getMeta();
+    if (!deckFormat(meta)) return '';
+    const level = deckLevel(meta);
+    const slides = deckOutline(text, level, !!meta.title);
+    const lines = [
+      `This document is a slide deck (Reveal.js / PowerPoint). Slides start at headings of level ${level} or above (${'#'.repeat(level)}) and at ---; higher headings are section title slides. ` +
+        'Speaker notes go in a ::: notes div at the end of a slide; ::: {.incremental} shows a list one item at a time and ::: {.fragment} on a click. Keep slide text short; put the detail in the notes.',
+      `Slides (${slides.length + (meta.title ? 1 : 0)}):`,
+    ];
+    if (meta.title) lines.push('  1. title slide (from the front matter)');
+    for (const sl of slides) {
+      const tags = [sl.section ? 'section' : '', sl.notes ? 'notes' : 'no notes', sl.builds ? 'builds' : '', `${sl.words} words`].filter(Boolean).join(', ');
+      lines.push(`  ${sl.num}. ${sl.line ? `line ${sl.line}: ` : ''}${sl.title || '(no title)'} [${tags}]`);
+    }
+    return lines.join('\n') + '\n';
+  } catch {
+    return '';
+  }
 }
 
 async function memorySummary(ctx: AppContext): Promise<string> {
@@ -326,7 +349,8 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
     {
       description:
         'Read the current document as raw markdown (.qmd), including CriticMarkup comments ({==anchor==}{>>@author: text<<}). ' +
-        'Optionally pass `section` (a heading text or {#id}) to get only that section. Also returns a summary of pending tracked changes and open comments.',
+        'Optionally pass `section` (a heading text or {#id}) to get only that section. Also returns a summary of pending tracked changes and open comments. ' +
+        'For a slide deck (first format revealjs/pptx), also lists its slides: number, starting line, title, speaker notes and builds.',
       inputSchema: { section: z.string().optional().describe('Heading text or id of the section to return.') },
     },
     ({ section }) =>
@@ -341,7 +365,7 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
         return {
           content: [
             { type: 'text', text: body },
-            { type: 'text', text: `---\n${await pendingSummary(ctx)}\n${commentsSummary(t)}${await memorySummary(ctx)}` },
+            { type: 'text', text: `---\n${await deckSummary(ctx, t)}${await pendingSummary(ctx)}\n${commentsSummary(t)}${await memorySummary(ctx)}` },
           ],
         };
       }),

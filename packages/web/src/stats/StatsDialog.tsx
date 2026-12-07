@@ -9,7 +9,8 @@ import { useAppState, useController } from '../ui/context';
 import { Modal } from '../ui/Dialogs';
 import { pageLayout } from '../page/plugin';
 import { getPagePrefs } from '../page/prefs';
-import { pageTarget } from '../page/style';
+import { deckSlideLevel, isDeck, pageTarget } from '../page/style';
+import { deckSlides } from '../page/deck';
 import { closeStats, useStatsOpen } from './store';
 import { AuthorPicker } from '../review/ui';
 import { renderReport, type ReportExtras } from './report';
@@ -49,11 +50,29 @@ function StatsReport() {
   useEffect(() => void load(), [load]);
 
   const extras = useMemo<ReportExtras>(() => {
-    const target = pageTarget(meta as Record<string, unknown> | undefined);
+    const m = meta as Record<string, unknown> | undefined;
+    const target = pageTarget(m);
+    if (isDeck(m) && c.editor && mode === 'visual') {
+      // A deck: per-slide words and notes from the editor (the title slide is slide 1 when there is a title).
+      const level = deckSlideLevel(m);
+      const first = m?.title ? 2 : 1;
+      const over = pageLayout.get().over ?? [];
+      const slides = deckSlides(c.editor.state.doc, level).map((sl, i) => ({
+        num: i + first,
+        title: sl.title,
+        words: sl.words,
+        notesWords: sl.notesWords,
+        hasNotes: sl.hasNotes,
+        over: over.includes(i + first),
+        section: sl.heading !== null && sl.level < level,
+      }));
+      return { slides };
+    }
     // Pages come from the page view's layout: only while it is laid out in pages (visual mode, page breaks on).
     if (!getPagePrefs(path).pageBreaks || mode !== 'visual') return {};
     return { pages: pageLayout.get().pages, pagesOf: TARGET_LABEL[target] };
-  }, [path, meta, mode]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path, meta, mode, stats]);
   const html = useMemo(() => (stats ? renderReport(stats, extras) : ''), [stats, extras]);
 
   const save = () => {

@@ -10,6 +10,39 @@ export interface ReportExtras {
   pages?: number;
   /** What the page view previews, e.g. "PDF (A4)". */
   pagesOf?: string;
+  /** A deck: its slides, in order (from the editor; docs/SLIDES_PLAN.md phase 3). */
+  slides?: DeckStat[];
+}
+
+export interface DeckStat {
+  num: number;
+  title: string;
+  words: number;
+  notesWords: number;
+  hasNotes: boolean;
+  /** Too long for the slide in the page view. */
+  over: boolean;
+  /** A section title slide. */
+  section: boolean;
+}
+
+/** Words a speaker says in a minute, for a talk's length. */
+const SPEAKING_WPM = 130;
+
+/** The Slides section: words per slide, notes, slides too long or without notes. */
+function slidesTable(list: DeckStat[]): string {
+  if (!list.length) return '';
+  const body = list.filter((d) => !d.section);
+  const max = Math.max(1, ...list.map((d) => d.words));
+  const rows = list
+    .map((d) => {
+      const flags = [d.over ? '<span class="flag">too long</span>' : '', !d.section && !d.hasNotes ? '<span class="flag soft">no notes</span>' : ''].join(' ');
+      const bar = `<div class="bar"><div style="width:${((d.words / max) * 100).toFixed(1)}%"></div></div>`;
+      return `<tr${d.section ? ' class="section"' : ''}><td class="num">${d.num}</td><td>${esc(d.title) || '<em>(no title)</em>'}</td><td class="num">${d.words}</td><td>${bar}</td><td class="num">${d.notesWords || ''}</td><td>${flags}</td></tr>`;
+    })
+    .join('');
+  const avg = body.length ? Math.round(body.reduce((a, d) => a + d.words, 0) / body.length) : 0;
+  return `<section><h2>Slides</h2><p class="note">${avg} words per slide on average${body.length ? `; the longest has ${Math.max(...body.map((d) => d.words))}` : ''}. Slides read best with few words: the detail goes in the speaker notes.</p><table class="slides"><tr><th>#</th><th>Slide</th><th>Words</th><th></th><th>Notes</th><th></th></tr>${rows}</table></section>`;
 }
 
 /** The author palette (as styles.css `.qw-col-*`). */
@@ -242,6 +275,13 @@ td.l { text-align: left; white-space: normal; }
 .chip small { color: #667080; margin-left: 3px; }
 blockquote { margin: 6px 0; padding: 8px 12px; border-left: 3px solid #dde1e6; color: #3a3f47; font: 13.5px/1.5 'Charter', Cambria, Georgia, serif; }
 .note { font-size: 11.5px; color: #667080; margin-top: 4px; }
+table.slides td, table.slides th { text-align: left; }
+table.slides td.num { text-align: right; font-variant-numeric: tabular-nums; color: #4a5260; }
+table.slides tr.section td { font-weight: 600; background: #f4f6f9; }
+table.slides .bar { width: 90px; height: 6px; background: #eef0f3; border-radius: 3px; overflow: hidden; }
+table.slides .bar > div { height: 100%; background: #6b8fd6; }
+.flag { font-size: 10.5px; color: #b42318; border: 1px solid #f1b5ae; border-radius: 3px; padding: 0 4px; white-space: nowrap; }
+.flag.soft { color: #8a6d12; border-color: #ead48f; }
 .warn { background: #fff8e6; border: 1px solid #f2dfa7; border-radius: 6px; padding: 6px 10px; font-size: 12px; margin: 8px 0; }
 section { break-inside: avoid; }
 @media print { body { background: #fff; } .page { padding: 0; max-width: none; } h2 { break-after: avoid; } }
@@ -382,10 +422,16 @@ export function renderReport(s: StatsResponse, x: ReportExtras = {}): string {
   const d = s.doc;
   const h = s.history;
   const span = h?.firstDate ? `${fmtDate(h.firstDate)} – ${fmtDate(h.lastDate)}` : '';
+  const deck = x.slides;
+  const talkWords = deck ? deck.reduce((a, sl) => a + Math.max(sl.notesWords, sl.words), 0) : 0;
   const facts = [
     fact(fmt(d.words), 'Words'),
-    x.pages ? fact(String(x.pages), `Pages${x.pagesOf ? ` (${esc(x.pagesOf)})` : ''}`) : '',
-    fact(minutes(d.readingMinutes), 'Reading time'),
+    deck ? fact(String(deck.length ? deck[deck.length - 1].num : 1), 'Slides') : '',
+    deck ? fact(minutes(talkWords / SPEAKING_WPM), 'Talk time (notes, else slide text, at 130 words a minute)') : '',
+    deck ? fact(String(deck.filter((sl) => !sl.section && !sl.hasNotes).length), 'Slides without notes') : '',
+    deck && deck.some((sl) => sl.over) ? fact(String(deck.filter((sl) => sl.over).length), 'Slides too long') : '',
+    !deck && x.pages ? fact(String(x.pages), `Pages${x.pagesOf ? ` (${esc(x.pagesOf)})` : ''}`) : '',
+    !deck ? fact(minutes(d.readingMinutes), 'Reading time') : '',
     fact(fmt(d.sentences), 'Sentences'),
     fact(fmt(d.paragraphs), 'Paragraphs'),
     d.wordsIn.abstract ? fact(fmt(d.wordsIn.abstract), 'Abstract words') : '',
@@ -415,7 +461,7 @@ export function renderReport(s: StatsResponse, x: ReportExtras = {}): string {
 ${contribution(s)}
 ${growth}
 ${map}
-${sectionsTable(s)}
+${deck ? slidesTable(deck) : sectionsTable(s)}
 ${writing(s)}
 </div></body></html>`;
 }

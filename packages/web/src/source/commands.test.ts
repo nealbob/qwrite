@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EditorSelection, EditorState } from '@codemirror/state';
-import { headingInfo, headingLevel, indent, inserts, insertLink, outdent, setAlign, setHeading, setHeadingStyle, sourceAlign, sourceStyle, toggleList, toggleQuote, unwrapTableNote, wrapInline, wrapTableNote, type SourceCommand } from './commands';
+import { headingInfo, headingLevel, indent, inserts, insertLink, outdent, setAlign, setHeading, setHeadingStyle, sourceAlign, sourceStyle, toggleList, toggleQuote, unwrapTableNote, wrapBlocks, wrapInline, wrapTableNote, type SourceCommand } from './commands';
 
 /**
  * Run a command on `input`, where `|` marks the cursor or `<` `>` mark the
@@ -101,6 +101,18 @@ describe('lists, quotes, indentation', () => {
     expect(run(outdent(), '<  - a\n  - b>')).toBe('<- a\n- b>');
     expect(run(outdent(), '\ttext|')).toBe('text|');
     expect(run(outdent(), 'text|')).toBe('text|');
+  });
+});
+
+describe('slides', () => {
+  it('wraps the paragraph or list holding the cursor in a build div, with blank lines kept', () => {
+    expect(run(wrapBlocks('::: {.fragment}'), 'A\n\n- x|\n- y\n\nB')).toBe('A\n\n::: {.fragment}\n- x\n- y|\n:::\n\nB');
+    expect(run(wrapBlocks('::: {.incremental}'), '- a|')).toBe('::: {.incremental}\n- a|\n:::');
+  });
+  it('inserts slides, columns and notes', () => {
+    expect(run(inserts.slide(2), 'Text\n\n|')).toBe('Text\n\n## |');
+    expect(run(inserts.columns(), '|')).toBe(':::: columns\n\n::: {.column width="50%"}\n|\n:::\n\n::: {.column width="50%"}\n\n:::\n\n::::');
+    expect(run(inserts.notes(), '|')).toBe('::: notes\n|\n:::');
   });
 });
 

@@ -1035,6 +1035,13 @@ patched from the spec); the PowerPoint proof is laid out by PowerPoint automatio
 the Reveal.js format self-contained to `.<stem>.qwrite-print.html` and prints it with headless Edge/Chrome
 (`deckPdf.ts`; msedge.exe can exit before the PDF is written, so `printDeck` waits for a complete file).
 
+Slide tools (phase 3): `page/deck.ts` reads a deck's slides from the editor document (`deckSlides`), moves one
+(`moveSlide`) and edits a slide's options as key-values on its heading (`withSlideOption`); `ui/SlidesTab.tsx`
+is the Slides tab built on it, and the controller's `insertSlide` / `toggleBuild` / `insertColumns` /
+`insertNotes` back the Slide menu. The plugin's `runSlides` also numbers build steps (`slideSteps`, node
+decorations `.qw-step[data-qw-step]`) and passes the footer and logo (`PageConfig.slideFooter/slideLogo`) to
+`slideBreakDom`. On the text side, core `deckOutline` (`deck.ts`) lists the slides for MCP `get_document`.
+
 ## Document folders and styles
 
 Decisions and reasons: `DOCUMENT_FORMAT_PLAN.md`. A new document is a folder, `Crop report/`: `Crop report.qmd`,

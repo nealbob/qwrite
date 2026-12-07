@@ -91,6 +91,10 @@ export interface SlideView {
   level: number;
   number: boolean;
   footer: string;
+  /** Logo picture (a path as written), or null. */
+  logo: string | null;
+  /** Lists build one item at a time unless marked `.nonincremental`. */
+  incremental: boolean;
   /** Slide background and text colour (null: white and the default text colour). */
   background: string | null;
   color: string | null;
@@ -157,6 +161,11 @@ export function isDeck(meta: Meta | null | undefined): boolean {
   return !!first && isSlideFormat(first[0]);
 }
 
+/** A deck's slide level: headings at or above it start a slide (`slide-level`, 2 by default). */
+export function deckSlideLevel(meta: Meta | null | undefined): number {
+  return deriveSlideStyle(meta).slides?.level ?? 2;
+}
+
 /** Reveal.js's slide size when neither the front matter nor a template gives one. */
 const REVEAL_DEFAULT = { width: 1050, height: 700, fontPx: 40 };
 
@@ -202,6 +211,8 @@ export function deriveSlideStyle(metaIn: Meta | null | undefined, templates?: Re
       level: Number.isFinite(lv) && lv >= 1 && lv <= 6 ? Math.floor(lv) : 2,
       number: has(s, 'slide-number') ? opt(s, 'slide-number') !== false && opt(s, 'slide-number') !== 'false' : (sl?.slideNumber ?? false),
       footer: str(opt(s, 'footer')) || sl?.footer || '',
+      logo: str(opt(s, 'logo')) || sl?.logo || null,
+      incremental: has(s, 'incremental') ? truthy(opt(s, 'incremental')) : (sl?.incremental ?? false),
       background: sl?.background ?? null,
       color: sl?.color ?? null,
       titleSlide: sl?.titleSlide ?? { background: null, color: null, image: null },
