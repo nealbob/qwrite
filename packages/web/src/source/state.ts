@@ -16,3 +16,6 @@ export const NO_SOURCE_FMT: SourceFmt = { level: 0, style: '0', align: 'left', c
 export const sourceFmt = new Store<SourceFmt>(NO_SOURCE_FMT);
 
 export const useSourceFmt = <S,>(select: (f: SourceFmt) => S): S => useStore(sourceFmt, select);
+
+/** The source text changed or the cursor moved (for the Outline tab in Source mode). */
+export const sourceTick = new Store<{ n: number; cursor: number }>({ n: 0, cursor: 0 });

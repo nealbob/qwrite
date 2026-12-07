@@ -28,6 +28,7 @@ import { provisionalPlugin } from '../review/provisional';
 import { commentClipboardPlugin } from '../review/clipboard';
 import { pagePlugin, isPageBreakBlock } from '../page/plugin';
 import { rightNavPlugin } from './rightNav';
+import { buildFocusPlugin } from './buildFocus';
 import { TableCaptionView } from '../table/TableUI';
 import { TableBehaviour } from '../table/plugin';
 import { codeBlockView, codeHighlightPlugin } from './codeBlock';
@@ -215,6 +216,7 @@ export function editorExtensions(c: DocController): AnyExtension[] {
         }),
         pagePlugin(c),
         rightNavPlugin(),
+        buildFocusPlugin(),
       ];
     },
   });

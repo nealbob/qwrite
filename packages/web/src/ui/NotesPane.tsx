@@ -175,7 +175,6 @@ export function NotesPane() {
               ref={ref}
               className="qw-notes-text"
               value={text}
-              placeholder="Notes for this slide: what to say. Only you see them (presenter view, PowerPoint notes)."
               spellCheck
               onChange={(e) => {
                 const v = e.target.value;

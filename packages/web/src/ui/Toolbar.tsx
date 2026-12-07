@@ -248,7 +248,7 @@ function FileMenu() {
         return (
           <>
             {item('New document…', () => openFileDialog('new'))}
-            {item('New slide deck…', () => openTemplateGallery({ kind: 'slides' }))}
+            {item('New presentation…', () => openTemplateGallery({ kind: 'slides' }))}
             {item('New from template…', () => openTemplateGallery())}
             {item('Save as template…', () => openSaveAsTemplate())}
             {item('Open…', () => openFileDialog('open'))}

@@ -10,7 +10,7 @@ import { quartoDecorations, quartoTheme } from '../source/quarto';
 import { schemeById } from '../source/themes';
 import { sourcePrefs } from '../source/prefs';
 import { headingLevel, insertLink, sourceAlign, sourceStyle, wrapInline, type SourceCommand } from '../source/commands';
-import { NO_SOURCE_FMT, sourceFmt } from '../source/state';
+import { NO_SOURCE_FMT, sourceFmt, sourceTick } from '../source/state';
 import { citeExtensions, setCiteContext, type CiteContext } from '../source/cite';
 import type { AppState } from '../state/app';
 import type { DocController } from '../editor/controller';
@@ -68,6 +68,7 @@ export function SourceEditor({ active = true }: { active?: boolean }) {
       const next = { level: headingLevel(state), style: sourceStyle(state), align: sourceAlign(state), canUndo: undoDepth(state) > 0, canRedo: redoDepth(state) > 0 };
       const cur = sourceFmt.get();
       if (cur.level !== next.level || cur.style !== next.style || cur.align !== next.align || cur.canUndo !== next.canUndo || cur.canRedo !== next.canRedo) sourceFmt.set(next);
+      sourceTick.set({ n: sourceTick.get().n + 1, cursor: state.selection.main.head });
     };
     const makeState = (doc: string, anchor: number) => {
       const first = prefsExt();
@@ -146,6 +147,11 @@ export function SourceEditor({ active = true }: { active?: boolean }) {
         view.focus();
       },
       selectionText: () => view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to),
+      goTo: (pos) => {
+        const at = Math.min(pos, view.state.doc.length);
+        view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'start', yMargin: 60 }) });
+        view.focus();
+      },
     };
     life.current = {
       // Shown (again): the view is kept while Visual mode is up, so catch it up with the controller's

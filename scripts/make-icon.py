@@ -1,5 +1,5 @@
-"""Draws the app icon: a rounded tile in four shades of blue (darkest top-left,
-lightest bottom-right) with a white Palatino Linotype Q.
+"""Draws the app icon: a rounded tile of four squares, two blue on top (documents) and two
+orange below (slides), with a white Palatino Linotype Q.
 Writes assets/qwrite.svg (the Q as an outline, so no font is needed),
 assets/qwrite.png, assets/qwrite.ico and packages/web/public/favicon.png.
 Needs Palatino Linotype Bold (C:\\Windows\\Fonts\\palab.ttf), Pillow and fontTools.
@@ -12,8 +12,8 @@ from fontTools.pens.transformPen import TransformPen
 
 ROOT = Path(__file__).resolve().parent.parent
 FONT = r'C:\Windows\Fonts\palab.ttf'
-# Quadrants: top-left, top-right, bottom-left, bottom-right.
-SHADES = ['#132f63', '#224c95', '#3163b4', '#5791e2']
+# Quadrants: top-left, top-right, bottom-left, bottom-right. Blue for documents, orange for slides.
+SHADES = ['#132f63', '#224c95', '#d35230', '#ee7a4a']
 TILE = (8, 8, 248, 248); RADIUS = 64
 SIZE = 176                    # Q font size, in a 256 box
 BASELINE = 122 + 0.35 * SIZE  # matches the concept SVG

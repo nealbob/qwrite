@@ -304,6 +304,12 @@
 }
 .qw-sl-end .qw-pgb-end, .qw-sl-both .qw-pgb-end { position: relative; }
 .qw-sl-status-over { color: #b42318; }
+/* Per-slide backgrounds (page/slideBackgrounds.ts): a layer behind the text; the break widgets let it show through. */
+.qw-page.qw-slides { isolation: isolate; }
+.qw-slides .qw-pgb-end, .qw-slides .qw-pgb-top { background: transparent; }
+.qw-sl-bgs { position: absolute; inset: 0; z-index: -1; pointer-events: none; user-select: none; }
+.qw-sl-bg { position: absolute; left: 0; right: 0; overflow: hidden; }
+.qw-sl-bg-pic { position: absolute; inset: 0; background: center / cover no-repeat; }
 /* Speaker notes are edited in the notes pane, not on the sheet. */
 .qw-slides .qw-sl-notes-off { display: none !important; }
 /* Between slides: plain desk, no shadow lines (a slide is not a page). */
@@ -318,7 +324,9 @@
 .qw-slides .qw-step::before {
   content: attr(data-qw-step); position: absolute; left: calc(var(--pv-ml) * -0.62); top: 0.15em; min-width: 16px; height: 16px; padding: 0 3px; box-sizing: border-box;
   border-radius: 8px; background: #7b5cd6; color: #fff; font: 600 10px/16px var(--qw-sans); text-align: center; user-select: none; pointer-events: none;
+  opacity: 0; transition: opacity 0.15s;
 }
+.qw-slides .qw-step:hover::before, .qw-slides .qw-build:hover .qw-step::before, .qw-slides .is-sel-in .qw-step::before, .qw-slides .qw-step.is-sel-in::before { opacity: 1; }
 .qw-slides li.qw-step::before { left: calc(var(--pv-ml) * -0.62 - 1.5em); }
 
 @media print {
@@ -335,6 +343,9 @@
 .qw-columns:hover .qw-column { outline-color: var(--qw-line, #ddd); }
 .qw-column > div > :last-child { margin-bottom: 0; }
 /* Builds: a quiet bar and label (the step numbers are badges in the margin). */
-.qw-pv .qw-build { position: relative; border-left: 2px solid #c9bdf0; padding-left: 0.5em; margin-left: -0.6em; }
-.qw-build-label { position: absolute; top: -1.15em; left: 0.5em; font: 600 9px var(--qw-sans); letter-spacing: 0.04em; text-transform: uppercase; color: #7b5cd6; opacity: 0.75; user-select: none; white-space: nowrap; }
+/* Shown only on hover or with the cursor inside (editor/buildFocus.ts), so the slide reads as it will look. */
+.qw-pv .qw-build { position: relative; border-left: 2px solid transparent; padding-left: 0.5em; margin-left: -0.6em; transition: border-color 0.15s; }
+.qw-build-label { position: absolute; top: -1.15em; left: 0.5em; font: 600 9px var(--qw-sans); letter-spacing: 0.04em; text-transform: uppercase; color: #7b5cd6; opacity: 0; transition: opacity 0.15s; user-select: none; white-space: nowrap; pointer-events: none; }
+.qw-pv .qw-build:hover, .qw-pv .is-sel-in > .qw-build, .qw-pv .qw-build.is-sel-in { border-left-color: #c9bdf0; }
+.qw-build:hover > .qw-build-label, .is-sel-in > .qw-build > .qw-build-label, .qw-build.is-sel-in > .qw-build-label { opacity: 0.75; }
 .qw-build-more { text-transform: none; font-weight: 400; }

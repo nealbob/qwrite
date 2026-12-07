@@ -38,6 +38,8 @@ export interface SourceView {
   undo(): void;
   redo(): void;
   selectionText(): string;
+  /** Put the cursor at offset `pos` and scroll it to the top. */
+  goTo(pos: number): void;
 }
 
 export class DocController {

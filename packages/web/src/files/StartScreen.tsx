@@ -49,7 +49,7 @@ export function StartScreen() {
   const [cards, setCards] = useState<RecentCard[] | null>(null);
   const [tab, setTab] = useState<'recent' | 'new' | null>(null);
   const [q, setQ] = useState('');
-  const [kind] = useKindFilter();
+  const [kind, setKind] = useKindFilter();
   const [error, setError] = useState<string | null>(null);
   useEffect(
     () =>
@@ -75,7 +75,7 @@ export function StartScreen() {
     <div className="qw-start">
       <h1 className="qw-start-brand">QWrite</h1>
       <p className="qw-muted qw-start-tagline">
-        Full-featured AI-ready document editor built on{' '}
+        Fully-featured document and presentation editor built on{' '}
         <a href="https://quarto.org" target="_blank" rel="noopener noreferrer">
           Quarto
         </a>{' '}
@@ -84,6 +84,15 @@ export function StartScreen() {
       <div className="qw-row" style={{ justifyContent: 'center' }}>
         <button className="qw-btn qw-btn-primary" onClick={() => openFileDialog('new')}>
           New document…
+        </button>
+        <button
+          className="qw-btn"
+          onClick={() => {
+            setKind('slides');
+            setTab('new');
+          }}
+        >
+          New presentation…
         </button>
         <button className="qw-btn" onClick={() => openFileDialog('open')}>
           Open…

@@ -632,7 +632,14 @@ function SlidesSection({ raw, spec, errors, set }: { raw: Raw; spec: TemplateSpe
   return (
     <>
       <Section title="Current slide" open>
-        <CurrentSlideSettings />
+        <CurrentSlideSettings
+          deckColor={sl.color ?? '#222222'}
+          title={{
+            background: <ColorInput value={at('slides', 'title-slide', 'background')} dflt={sl.background ?? '#ffffff'} onChange={put(['slides', 'title-slide', 'background'])} />,
+            image: picture(['slides', 'title-slide', 'image']),
+            color: <ColorInput value={at('slides', 'title-slide', 'color')} dflt={sl.color ?? '#222222'} onChange={put(['slides', 'title-slide', 'color'])} />,
+          }}
+        />
       </Section>
       <Section title="Slides" open>
         <Row label="Shape" path="slides.aspect">
@@ -653,7 +660,7 @@ function SlidesSection({ raw, spec, errors, set }: { raw: Raw; spec: TemplateSpe
         <Row label="Logo" path="slides.logo" hint="A picture beside the document, bottom right of every slide">
           {picture(['slides', 'logo'])}
         </Row>
-        <Row label="Transition" path="slides.transition" hint="Between slides (HTML only)">
+        <Row label="Transition" path="slides.transition" hint="Between slides. HTML slides only: PowerPoint and PDF show the slides plain.">
           <Select value={at('slides', 'transition')} options={['none', 'fade', 'slide', 'convex', 'concave', 'zoom'] as const} dflt="none" onChange={put(['slides', 'transition'])} />
         </Row>
         <Row label="Lists" path="slides.incremental">
@@ -661,7 +668,7 @@ function SlidesSection({ raw, spec, errors, set }: { raw: Raw; spec: TemplateSpe
             <input type="checkbox" checked={sl.incremental} onChange={(e) => put(['slides', 'incremental'])(e.target.checked)} /> One item at a time (HTML only)
           </label>
         </Row>
-        <Row label="Background">
+        <Row label="Background colour">
           <ColorInput value={at('slides', 'background')} dflt="#ffffff" onChange={put(['slides', 'background'])} />
         </Row>
         <Row label="Text colour">
@@ -672,17 +679,6 @@ function SlidesSection({ raw, spec, errors, set }: { raw: Raw; spec: TemplateSpe
         </Row>
         {err('slides')}
         {err('colors', 'link')}
-      </Section>
-      <Section title="Title slide">
-        <Row label="Background">
-          <ColorInput value={at('slides', 'title-slide', 'background')} dflt={sl.background ?? '#ffffff'} onChange={put(['slides', 'title-slide', 'background'])} />
-        </Row>
-        <Row label="Text colour">
-          <ColorInput value={at('slides', 'title-slide', 'color')} dflt={sl.color ?? '#222222'} onChange={put(['slides', 'title-slide', 'color'])} />
-        </Row>
-        <Row label="Picture" hint="A background picture for the title slide (Reveal.js)">
-          {picture(['slides', 'title-slide', 'image'])}
-        </Row>
       </Section>
     </>
   );

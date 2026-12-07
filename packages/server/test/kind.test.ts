@@ -33,5 +33,9 @@ describe('document and slide deck kinds', () => {
     expect(await card('c.qmd', 'title: C\nformat:\n  talk-revealjs: default')).toBe('slides');
     expect(await card('d.qmd', 'title: D\nformat:\n  docx: default\n  revealjs: default')).toBe('document');
     expect(await card('e.qmd', 'title: E')).toBe('document');
+    // A project's own deck format (the Slides filter used to miss these), and string / list forms of `format`.
+    expect(await card('f.qmd', 'title: F\nformat:\n  qwrite-revealjs: default')).toBe('slides');
+    expect(await card('g.qmd', 'title: G\nformat: [pptx, docx]')).toBe('slides');
+    expect(await card('h.qmd', 'title: H\nformat:\n  - revealjs')).toBe('slides');
   });
 });

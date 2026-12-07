@@ -112,9 +112,9 @@ export function DivView(props: NodeViewProps) {
     const cls = pattr[1].find((c) => c === 'fragment' || c === 'incremental' || c === 'nonincremental');
     const rest = pattr[1].filter((c) => c !== cls && c !== 'fragment');
     return (
-      <NodeViewWrapper className="qw-build" title={`Build (::: {.${cls}}): Reveal.js only; PowerPoint and PDF show it at once`}>
+      <NodeViewWrapper className="qw-build" title={`Animation: ${kind.toLowerCase()} (::: {.${cls}}). HTML slides only; PowerPoint and PDF show it at once`}>
         <div className="qw-build-label" contentEditable={false}>
-          {kind}
+          Animation
           {rest.length > 0 && <span className="qw-build-more"> · {rest.join(' ')}</span>}
         </div>
         <NodeViewContent />

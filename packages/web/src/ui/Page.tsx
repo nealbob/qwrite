@@ -20,6 +20,7 @@ import { useTemplateSpecs } from './templateStatus';
 import { isMac } from './modeKey';
 import { setPanes } from './panes';
 import { installSingleSlide } from '../page/singleSlide';
+import { installSlideBackgrounds } from '../page/slideBackgrounds';
 import '../page/page.css';
 
 const mod = isMac ? '⌘' : 'Ctrl';
@@ -441,6 +442,13 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
     if (!single || !visible || !editor || !desk || !article) return;
     return installSingleSlide(desk, article, editor, { level: slideLevel, title: hasTitle, zoom });
   }, [single, visible, editor, slideLevel, hasTitle, zoom]);
+  // Per-slide background colours and pictures, behind the text (page/slideBackgrounds.ts).
+  const deckBgs = !!style.slides;
+  useEffect(() => {
+    const article = articleRef.current;
+    if (!deckBgs || !slideLevel || !visible || !editor || !article) return;
+    return installSlideBackgrounds(article, editor, { level: slideLevel, title: hasTitle, zoom });
+  }, [deckBgs, visible, editor, slideLevel, hasTitle, zoom]);
   useEffect(() => {
     if (visible) fitScale.set({ v: fit });
   }, [fit, visible]);
