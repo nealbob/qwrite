@@ -14,6 +14,8 @@ import { NotesPane } from './NotesPane';
 import { isDeck } from '../page/style';
 import { isModeSwitchKey } from './modeKey';
 import { installZoom } from './zoom';
+import { FindBar } from '../find/FindBar';
+import { installFindKeys } from '../find/keys';
 import { FileDialog } from '../files/FileDialog';
 import { StartScreen } from '../files/StartScreen';
 import { TemplateGalleryDialog } from '../files/TemplateGallery';
@@ -57,6 +59,8 @@ function Desk({ editor }: { editor: ReturnType<typeof useEditor> }) {
         </div>
       )}
     </main>
+    {/* After the editors, so their find targets are registered before the bar's effect runs. */}
+    <FindBar />
     {deck && loaded && mode === 'visual' && <NotesPane />}
     </div>
   );
@@ -84,6 +88,7 @@ export function App({ controller, extraTabs }: { controller: DocController; extr
   useEffect(() => initGit(controller), [controller]);
   useEffect(() => initMemory(controller), [controller]);
   useEffect(() => installZoom(controller), [controller]);
+  useEffect(() => installFindKeys(controller), [controller]);
 
   useEffect(() => {
     // Visual <-> Source from anywhere (capture phase, so ProseMirror, CodeMirror and Vim never see the key).

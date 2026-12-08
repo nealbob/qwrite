@@ -849,9 +849,9 @@ export interface StatsAuthor extends Omit<AuthorContribution, 'name' | 'kind' | 
   name: string;
   kind: AuthorKind;
   self: boolean;
-  /** Colour slot as in AuthorInfo.color: 'human', 'outside', 'c0', 'c1', …; 'prehistory' for PRE_HISTORY_AUTHOR. */
+  /** Colour slot as in AuthorInfo.color: 'human', 'outside', 'c0', 'c1', …; 'prehistory' / 'template' for PRE_HISTORY_AUTHOR / TEMPLATE_AUTHOR. */
   color: string;
-  /** Text whose author was never recorded (it predates QWrite's history and nobody has said who wrote it). */
+  /** PRE_HISTORY_AUTHOR: text that was already in the file when QWrite's history began (a file carries no author). */
   unknown?: boolean;
   /** Their changes the reviewer accepted / rejected (from `.qwrite/review-log.jsonl`). */
   accepted: number;

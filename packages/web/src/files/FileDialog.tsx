@@ -7,21 +7,21 @@ import { fileUrl } from '../editor/schema';
 import { closeFileDialog, fileUi, openFileDialog, openPath, relativeTo, useFileUi, type FileDialogMode } from './store';
 import { desktop } from '../desktop';
 
-const TITLES: Record<FileDialogMode, string> = { open: 'Open document', new: 'New document', saveas: 'Save a copy as', folder: 'Choose a folder', image: 'Choose an image', save: 'Save' };
+const TITLES: Record<FileDialogMode, string> = { open: 'Open document', new: 'New document', saveas: 'Save a copy as', folder: 'Select a folder', image: 'Choose an image', save: 'Save' };
 
 const sepOf = (p: string) => (p.includes('\\') || /^[A-Za-z]:/.test(p) ? '\\' : '/');
 const dirname = (p: string) => p.replace(/[\\/][^\\/]*$/, '') || p;
 const join = (dir: string, name: string) => (dir.endsWith('/') || dir.endsWith('\\') ? dir + name : dir + sepOf(dir) + name);
 
 /**
- * The folder a dialog starts in: the document's, but for a new document or a copy the one its folder is in
- * (a document has a folder of its own; inside it, only a file would be added).
+ * The folder a dialog starts in: the document's, but for a new document, a copy or Open the one its folder is in
+ * (a document has a folder of its own; inside it, only a file would be added, and Open chooses a document's folder).
  */
 function startFolder(mode: FileDialogMode, doc: { path: string; meta?: Record<string, unknown> } | null): string {
   if (!doc?.path) return '';
   const dir = dirname(doc.path);
-  const own = /"qwrite-(docx|typst|html)"/.test(JSON.stringify(doc.meta?.format ?? ''));
-  return own && (mode === 'new' || mode === 'saveas') ? dirname(dir) : dir;
+  const own = /"qwrite-[a-z]+"/.test(JSON.stringify(doc.meta?.format ?? ''));
+  return own && (mode === 'new' || mode === 'saveas' || mode === 'open') ? dirname(dir) : dir;
 }
 
 /** The in-app file chooser (a browser page has no native file paths); in the desktop app, the native dialogs. */
@@ -36,7 +36,20 @@ export function FileDialog() {
 const DOCS = [{ name: 'Quarto and Markdown', extensions: ['qmd', 'md'] }];
 const IMAGES = [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'pdf'] }];
 
-/** Runs the native dialog for `mode` once, then does what the in-app chooser's submit does. */
+/** A name for a new document (or copy) in `dir` that no folder or document there has yet: "Untitled", "Untitled 2", … */
+async function freeName(dir: string, base: string): Promise<string> {
+  if (!dir) return base;
+  const taken = new Set(await api.fsList(dir).then((r) => r.entries.map((e) => e.name.replace(/\.(qmd|md)$/i, '').toLowerCase()), () => [] as string[]));
+  let name = base;
+  for (let i = 2; taken.has(name.toLowerCase()) && i < 1000; i++) name = `${base} ${i}`;
+  return name;
+}
+
+/**
+ * Runs the native dialog for `mode`, then does what the in-app chooser's submit does. A new document or a copy
+ * is a folder: the save dialog asks for its place and name in one step (the name becomes the folder's and the
+ * .qmd's). Open chooses the document's folder; the server opens the document in it.
+ */
 function NativeChooser({ mode }: { mode: FileDialogMode }) {
   const c = useController();
   const current = useAppState((s) => s.payload);
@@ -44,17 +57,55 @@ function NativeChooser({ mode }: { mode: FileDialogMode }) {
     let alive = true;
     void (async () => {
       const ui = fileUi.get();
+      const d = desktop!;
       const docDir = current?.path ? dirname(current.path) : '';
       const startIn = ui.startDir ?? startFolder(mode, current);
-      // A new document or a copy is a folder: choose (or make) it, and the .qmd takes its name.
-      const asFolder = mode === 'new' || mode === 'saveas';
-      const suggested = mode === 'save' ? (ui.defaultName ?? '') : '';
-      const kind = mode === 'folder' || asFolder ? 'folder' : mode === 'save' ? 'save' : 'open';
-      const filters = mode === 'image' ? IMAGES : mode === 'save' && ui.filter === 'html' ? [{ name: 'HTML', extensions: ['html'] }] : kind === 'folder' ? undefined : DOCS;
+      const at = (name: string) => (startIn && name ? join(startIn, name) : startIn || name || undefined);
       const title = mode === 'new' && ui.templateTitle ? `New document from "${ui.templateTitle}"` : (mode === 'save' && ui.title) || TITLES[mode];
-      const heading = asFolder ? `${title}: make or choose an empty folder (its name is the document's)` : title;
       try {
-        const target = await desktop!.pick({ kind, title: heading, defaultPath: startIn && suggested ? join(startIn, suggested) : startIn || suggested || undefined, filters });
+        if (mode === 'new' || mode === 'saveas') {
+          const base = mode === 'new' ? (ui.defaultName ?? 'Untitled').replace(/\.(qmd|md)$/i, '') : `${(current?.name ?? 'document').replace(/\.[^.]+$/, '')} copy`;
+          let suggested = await freeName(startIn, base);
+          // A name that is taken (a folder with files in it): say so, and ask again.
+          for (;;) {
+            const target = alive ? await d.pick({ kind: 'save', title, defaultPath: at(suggested), buttonLabel: mode === 'new' ? 'Create' : 'Save', nameFieldLabel: 'Name:' }) : null;
+            if (!alive || !target) break;
+            await c.flush().catch(() => {});
+            try {
+              if (mode === 'new') await api.fsNew(target, undefined, ui.template);
+              else for (const w of (await api.fsSaveAs(target)).warnings ?? []) c.toast(w);
+              break;
+            } catch (e) {
+              const m = msg(e);
+              c.toast(m);
+              if (!/already exists/i.test(m)) break;
+              suggested = target.replace(/^.*[\\/]/, '').replace(/\.(qmd|md)$/i, '');
+            }
+          }
+          if (alive) closeFileDialog();
+          return;
+        }
+        if (mode === 'open') {
+          // Older desktop apps (bridge version < 4) have no folder-only dialog: they choose the .qmd itself.
+          const byFolder = d.version >= 4;
+          let target = await d.pick(byFolder ? { kind: 'openFolder', title, defaultPath: at(''), buttonLabel: 'Open' } : { kind: 'open', title, defaultPath: at(''), filters: DOCS });
+          if (!alive) return;
+          closeFileDialog();
+          if (!target) return;
+          try {
+            await openPath(c, target);
+          } catch (e) {
+            // A folder with several documents in it: choose one of them.
+            if (!byFolder || !/several documents/i.test(msg(e))) throw e;
+            target = await d.pick({ kind: 'open', title: `${title}: choose one of the documents in "${target.replace(/^.*[\\/]/, '')}"`, defaultPath: target, filters: DOCS });
+            if (target) await openPath(c, target);
+          }
+          return;
+        }
+        const suggested = mode === 'save' ? (ui.defaultName ?? '') : '';
+        const kind = mode === 'folder' ? 'folder' : mode === 'save' ? 'save' : 'open';
+        const filters = mode === 'image' ? IMAGES : mode === 'save' && ui.filter === 'html' ? [{ name: 'HTML', extensions: ['html'] }] : undefined;
+        const target = await d.pick({ kind, title: mode === 'folder' ? 'Select a folder' : title, defaultPath: at(suggested), filters });
         if (!alive) return;
         closeFileDialog();
         if (!target) return;
@@ -62,14 +113,6 @@ function NativeChooser({ mode }: { mode: FileDialogMode }) {
         if (mode === 'folder') ui.onFolder?.(target);
         else if (mode === 'image') ui.onFile?.(docDir ? relativeTo(docDir, target) : target.replace(/\\/g, '/'));
         else if (mode === 'save') await ui.onSave?.(target, true);
-        else if (mode === 'open') await openPath(c, target);
-        else if (mode === 'new') {
-          await c.flush().catch(() => {});
-          await api.fsNew(target, undefined, ui.template, true);
-        } else {
-          await c.flush().catch(() => {});
-          for (const w of (await api.fsSaveAs(target, true)).warnings ?? []) c.toast(w);
-        }
       } catch (e) {
         closeFileDialog();
         c.toast(msg(e));
@@ -143,7 +186,9 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
 
   const dir = list?.dir ?? '';
   const docDir = current?.path ? dirname(current.path) : '';
-  const target = mode === 'folder' ? dir || null : mode === 'open' || mode === 'image' ? selected : dir && name.trim() ? join(dir, name.trim()) : null;
+  // Open: the document chosen, else this folder when a document is in it (the server opens the folder's document).
+  const docHere = mode === 'open' && !!dir && !!list?.entries.some((e) => e.kind === 'file');
+  const target = mode === 'folder' ? dir || null : mode === 'open' ? (selected ?? (docHere ? dir : null)) : mode === 'image' ? selected : dir && name.trim() ? join(dir, name.trim()) : null;
 
   const submit = async (overwrite = false) => {
     if (!target) return;
@@ -245,6 +290,7 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
             </ul>
           </div>
           {note && <p className="qw-small qw-fd-note">{note}</p>}
+          {mode === 'open' && !note && <p className="qw-muted qw-small qw-fd-note">Go into the document&apos;s folder and choose Open, or choose one of the documents listed.</p>}
           {mode === 'image' && selected && docDir && !/\.pdf$/i.test(selected) && (
             <div style={{ marginTop: 8 }}>
               <img alt="" src={fileUrl(relativeTo(docDir, selected))} style={{ maxHeight: 90, maxWidth: '100%', border: '1px solid var(--qw-line)' }} />

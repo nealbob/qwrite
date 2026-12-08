@@ -7,7 +7,7 @@
  * committing to the repo are kind 'human' but not self); colour uses the name.
  * Pure: unit-tested.
  */
-import { OUTSIDE_EDIT_AUTHOR, isSelf, type AuthorInfo, type AuthorKind, type Change } from '@qwrite/core/types';
+import { OUTSIDE_EDIT_AUTHOR, PRE_HISTORY_AUTHOR, isSelf, isTemplateAuthor, type AuthorInfo, type AuthorKind, type Change } from '@qwrite/core/types';
 import { handleOf, isAiHandle } from './comments';
 
 /** Number of colours in the non-human palette (`.qw-col-c0` … in styles.css). */
@@ -28,8 +28,10 @@ export function matchesFilter(c: Pick<Change, 'author' | 'authorKind' | 'self'>,
 }
 
 function slot(color: string | undefined, name: string): string {
-  if (color === 'human' || color === 'outside') return color;
+  if (color === 'human' || color === 'outside' || color === 'prehistory' || color === 'template') return color;
   if (name === OUTSIDE_EDIT_AUTHOR) return 'outside';
+  if (name === PRE_HISTORY_AUTHOR) return 'prehistory';
+  if (isTemplateAuthor(name)) return 'template';
   const m = /^c(\d+)$/.exec(color ?? '');
   return `c${m ? Number(m[1]) % PALETTE_SIZE : 0}`;
 }
@@ -51,7 +53,7 @@ export class AuthorBook {
     }
   }
 
-  /** CSS classes for an author: `qw-by-human`, or `qw-by-ai qw-col-cN` / `qw-col-outside`. */
+  /** CSS classes for an author: `qw-by-human`, or `qw-by-ai qw-col-cN` / `qw-col-outside` / `qw-col-prehistory` / `qw-col-template`. */
   cls(name: string, kind: AuthorKind): string {
     if (this.isMe(name, kind)) return 'qw-by-human';
     return `qw-by-ai qw-col-${slot(this.byName.get(name)?.color, name)}`;
@@ -88,7 +90,7 @@ export class AuthorBook {
 
   /** Non-human authors that can be offered in "Who made this?" choices (not the neutral Outside edit). */
   aiAuthors(): AuthorInfo[] {
-    return this.list.filter((a) => a.kind !== 'human' && a.name !== OUTSIDE_EDIT_AUTHOR);
+    return this.list.filter((a) => a.kind !== 'human' && a.name !== OUTSIDE_EDIT_AUTHOR && a.name !== PRE_HISTORY_AUTHOR && !isTemplateAuthor(a.name));
   }
 }
 

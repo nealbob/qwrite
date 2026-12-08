@@ -7,6 +7,7 @@
 import type { Editor } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { EditorState, NodeSelection, TextSelection, type Selection } from '@tiptap/pm/state';
+import { isColumn } from './columns';
 import { findWrapping, Mapping } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
 import type { CommentThread, DocPayload, PandocBlock, SaveResponse, ServerEvent, ZoteroHit, ZoteroStatus } from '@qwrite/core/types';
@@ -992,12 +993,24 @@ export class DocController {
   /** Two columns (`:::: columns` with two `::: {.column width="50%"}`), cursor in the first. */
   insertColumns(): void {
     if (this.inSource(inserts.columns())) return;
+    const editor = this.editor;
+    if (!editor) return;
     const col = { type: 'div', attrs: { pattr: ['', ['column'], [['width', '50%']]] }, content: [{ type: 'paragraph' }] };
-    this.editor
-      ?.chain()
+    const at = editor.state.selection.from;
+    editor
+      .chain()
       .focus()
       .insertContent({ type: 'div', attrs: { pattr: ['', ['columns'], []] }, content: [col, col] })
       .run();
+    // Into the first column's (empty) paragraph.
+    const { state } = editor;
+    let inside = -1;
+    state.doc.nodesBetween(Math.max(0, at - 2), state.doc.content.size, (n, pos) => {
+      if (inside >= 0) return false;
+      if (isColumn(n) && pos >= at - 2) inside = pos + 2;
+      return inside < 0;
+    });
+    if (inside >= 0) editor.view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, inside)).scrollIntoView());
   }
 
   /**

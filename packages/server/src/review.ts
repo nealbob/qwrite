@@ -25,7 +25,10 @@ import {
   type AuthorKind,
   type HistoryMode,
   isSelf,
+  isTemplateAuthor,
   OUTSIDE_EDIT_AUTHOR,
+  PRE_HISTORY_AUTHOR,
+  TEMPLATE_AUTHOR,
 } from '@qwrite/core';
 import { handleOf, type DocService, type WriteSource } from './doc.js';
 import { OUTSIDE_IDENTITY, aiIdentity, type Identity, type VersionChain } from './git.js';
@@ -272,12 +275,44 @@ export class ReviewService {
     return c;
   }
 
+  /** Last baseAuthorship result, keyed on the start version, its credit and the baseline. */
+  private baseAuthCache: { key: string; ranges: AuthorRange[] | undefined } | null = null;
+
+  /**
+   * Side history: who wrote the baseline text, where it is still the text the document started with
+   * (QWrite's start version): PRE_HISTORY_AUTHOR, or whom that version is credited to (TEMPLATE_AUTHOR).
+   * The rest of the baseline is the user's, as before. Undefined when nothing of it predates the history.
+   */
+  private async baseAuthorship(chain: VersionChain): Promise<AuthorRange[] | undefined> {
+    const git = this.doc.git;
+    if (git.mode !== 'side') return undefined;
+    const start = await git.startVersion();
+    if (!start) return undefined;
+    const o = (await this.attribution.get())[start.sha];
+    const key = JSON.stringify([start.sha, o ?? null, chain.baseline.sha, git.human]);
+    if (this.baseAuthCache?.key === key) return this.baseAuthCache.ranges;
+    let ranges: AuthorRange[] | undefined;
+    const startText = stripCommentsWithMap(start.text).text;
+    const mine = o && (o.self ?? o.authorKind === 'human');
+    if (startText.trim() && !mine) {
+      const who = { author: o?.author ?? PRE_HISTORY_AUTHOR, authorKind: o?.authorKind ?? ('human' as const), self: false };
+      ranges = computeChanges([
+        { text: startText, ...who },
+        { text: chain.baseline.text, author: git.human.name, authorKind: 'human', self: true },
+      ]).authorship;
+      if (!ranges.some((a) => !isSelf(a))) ranges = undefined;
+    }
+    this.baseAuthCache = { key, ranges };
+    return ranges;
+  }
+
   private async fromChain(chain: VersionChain, text: string): Promise<Computed> {
     const { trackHuman } = await this.settings.get();
+    const baseAuthorship = await this.baseAuthorship(chain);
     // Comments are not edits: every version is compared with its comment markup removed.
     const r = computeChanges(
       chain.versions.map((v) => ({ ...v, text: stripCommentsWithMap(v.text).text })),
-      { absorbHuman: !trackHuman },
+      { absorbHuman: !trackHuman, baseAuthorship },
     );
     const map = stripCommentsWithMap(text);
     // Changes are in stripped coordinates; the API speaks real-file coordinates for the current text.
@@ -307,7 +342,7 @@ export class ReviewService {
       fellBack: chain.fellBack,
       toReal: (o, bias) => map.toOriginal(o, bias),
       versions: chain.versions,
-      authors: await this.authorsFor(chain.versions, text),
+      authors: await this.authorsFor(chain.versions, text, baseAuthorship),
     };
   }
 
@@ -320,11 +355,23 @@ export class ReviewService {
   /** Kind of every non-self author seen in this session (authors kept from earlier keep their kind). */
   private kinds = new Map<string, AuthorKind>();
 
-  private async authorsFor(versions: Version[], text: string): Promise<AuthorInfo[]> {
+  private async authorsFor(versions: Version[], text: string, base: AuthorRange[] = []): Promise<AuthorInfo[]> {
     const human = this.doc.git.human.name;
     const humanHandle = handleOf(human);
     const seen: string[] = [];
     let outside = false;
+    // The baseline's pre-existing / template text: a neutral grey of its own, outside the palette.
+    const neutral: AuthorInfo[] = [];
+    for (const a of base) {
+      if (isSelf(a) || neutral.some((n) => n.name === a.author)) continue;
+      const color = a.author === PRE_HISTORY_AUTHOR ? 'prehistory' : isTemplateAuthor(a.author) ? 'template' : null;
+      if (color) neutral.push({ name: a.author, kind: a.authorKind, self: false, handle: handleOf(a.author), color });
+      else if (!seen.includes(a.author)) {
+        // Credited to someone else (an answer to an older QWrite's question): an author like any other.
+        seen.push(a.author);
+        this.kinds.set(a.author, a.authorKind);
+      }
+    }
     for (const v of versions.slice(1)) {
       if (isSelf(v)) continue;
       if (v.author === OUTSIDE_EDIT_AUTHOR) outside = true;
@@ -345,8 +392,9 @@ export class ReviewService {
     const { colors } = await this.settings.ensureColors(seen);
     const out: AuthorInfo[] = [{ name: human, kind: 'human', self: true, handle: humanHandle, color: 'human', email: this.doc.git.human.email }];
     if (outside) out.push({ name: OUTSIDE_EDIT_AUTHOR, kind: 'ai', self: false, handle: handleOf(OUTSIDE_EDIT_AUTHOR), color: 'outside' });
+    out.push(...neutral);
     for (const [name, slot] of Object.entries(colors).sort((a, b) => a[1] - b[1]))
-      if (name !== human && name !== OUTSIDE_EDIT_AUTHOR)
+      if (name !== human && name !== OUTSIDE_EDIT_AUTHOR && !neutral.some((n) => n.name === name))
         out.push({ name, kind: this.kinds.get(name) ?? 'ai', self: false, handle: handleOf(name), color: `c${slot}` });
     return out;
   }
@@ -634,11 +682,13 @@ export class ReviewService {
   // ------------------------------------------------------------------ attribution
 
   /**
-   * Credit the text the document started with (QWrite's start version) to `author`, who is neither the user
-   * nor an AI: a template's starting text ("Template: Report"). Nothing is asked of the user then.
+   * Credit the text a new document started with (QWrite's start version), instead of "Pre-existing":
+   * 'template', the starter text of New from template (TEMPLATE_AUTHOR, neither the user nor an AI);
+   * 'me', a blank new document's front matter (the title the user gave it).
    */
-  creditStart(sha: string, author: string): Promise<void> {
-    return this.attribution.set([sha], { author: cleanAuthorName(author) ?? 'Template', authorKind: 'human', self: false });
+  creditStart(sha: string, who: 'template' | 'me'): Promise<void> {
+    if (who === 'me') return this.attribution.set([sha], { author: this.doc.git.human.name, authorKind: 'human', self: true });
+    return this.attribution.set([sha], { author: TEMPLATE_AUTHOR, authorKind: 'human', self: false });
   }
 
   /**

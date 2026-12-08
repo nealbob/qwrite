@@ -159,6 +159,22 @@ describe('computeChanges over a chain', () => {
     expect(s.changes.map((c) => c.author)).toContain('Claude');
   });
 
+  it('baseAuthorship credits the surviving baseline text to whoever wrote it; changes are unaffected', () => {
+    const base = 'Old words here. Mine too.';
+    const pre = { start: 0, end: 15, author: 'Pre-existing', authorKind: 'human' as const, self: false };
+    const v = [H(base), A('Old words here and there. Mine too.'), H('Old text here and there. Mine too.')];
+    const plain = computeChanges(v);
+    const s = computeChanges(v, { baseAuthorship: [pre] });
+    checkSet(s);
+    expect(s.changes).toEqual(plain.changes);
+    const who = (w: string) => s.authorship.find((r) => r.start <= s.curText.indexOf(w) && s.curText.indexOf(w) < r.end)!.author;
+    expect(who('Old')).toBe('Pre-existing');
+    expect(who('here')).toBe('Pre-existing');
+    expect(who('text')).toBe('Neal');
+    expect(who('there')).toBe('Claude');
+    expect(who('Mine')).toBe('Neal'); // outside the ranges: versions[0]
+  });
+
   it('merges messages of several commits by the same author into one change', () => {
     const v = [H('a b c'), A('a B c', 'first'), A('a BB c', 'second')];
     const s = computeChanges(v);

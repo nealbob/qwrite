@@ -7,6 +7,7 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { splitExtensionFormat } from '@qwrite/core';
+import type { RecentDoc } from '@qwrite/core/types';
 import { referencedImages } from './assets.js';
 import { yamlParts } from './doc.js';
 import { isDocPath } from './fs.js';
@@ -39,6 +40,54 @@ export function hasOwnFolder(docPath: string): boolean {
   if (isDocumentFolder(dir) && named) return true;
   const others = fsSync.readdirSync(dir).filter((f) => isDocPath(f) && !f.startsWith('.') && !/^readme\./i.test(f) && !isBackup(f) && !same(f, path.basename(docPath)));
   return !others.length && (isDocumentFolder(dir) || named);
+}
+
+/**
+ * The document a folder holds, for File > Open (which chooses the document's folder): the file named after the
+ * folder, else its only .qmd (else its only .md). A folder with none, or with several and none named after it,
+ * is an error that says so (`several` is in the message of the second, for the desktop app's fallback).
+ */
+export function documentIn(dir: string): string {
+  const abs = path.resolve(dir);
+  const name = path.basename(abs);
+  let files: string[];
+  try {
+    files = fsSync.readdirSync(abs, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name);
+  } catch {
+    throw new HttpError(404, `Folder not found: ${abs}`);
+  }
+  const docs = files.filter((f) => isDocPath(f) && !f.startsWith('.') && !/^readme\./i.test(f) && !isBackup(f));
+  const named = docs.find((f) => same(f.replace(/\.[^.]+$/, ''), name) && /\.qmd$/i.test(f)) ?? docs.find((f) => same(f.replace(/\.[^.]+$/, ''), name));
+  if (named) return path.join(abs, named);
+  const qmd = docs.filter((f) => /\.qmd$/i.test(f));
+  if (qmd.length === 1) return path.join(abs, qmd[0]);
+  if (!qmd.length && docs.length === 1) return path.join(abs, docs[0]);
+  if (!docs.length) throw new HttpError(404, `"${name}" is not a document folder: there is no .qmd file in it`);
+  const list = (qmd.length ? qmd : docs).sort((a, b) => a.localeCompare(b));
+  throw new HttpError(409, `"${name}" has several documents in it (${list.slice(0, 5).join(', ')}${list.length > 5 ? ', …' : ''}): open one of them`);
+}
+
+/** A path given to File > Open: a document's folder gives the document in it; anything else is returned as it is. */
+export function openTarget(p: unknown): unknown {
+  if (typeof p !== 'string' || !p || p.includes('\0') || !path.isAbsolute(p)) return p;
+  try {
+    if (fsSync.statSync(p).isDirectory()) return documentIn(p);
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
+  }
+  return p;
+}
+
+/** A recent document as the File menu lists it: its own folder's name (else its file's), and the folder that is in. */
+export function recentLabel(r: RecentDoc): RecentDoc {
+  let own = false;
+  try {
+    own = hasOwnFolder(r.path);
+  } catch {
+    /* unreadable: list the file */
+  }
+  const shown = own ? path.dirname(r.path) : r.path;
+  return { ...r, label: path.basename(shown), where: path.dirname(shown) };
 }
 
 export interface NewPlace {

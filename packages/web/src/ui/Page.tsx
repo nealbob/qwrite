@@ -3,7 +3,8 @@ import { EditorContent } from '@tiptap/react';
 import { Selection } from '@tiptap/pm/state';
 import type { Editor } from '@tiptap/core';
 import { useAppState, useController } from './context';
-import { cleanTitle, requestTitle, titlePatch, titleUi } from '../page/title';
+import { authorNamePatch, cleanTitle, editableAuthorName, metaFieldPatch, requestTitle, titlePatch, titleUi, type FmPatch } from '../page/title';
+import { analyzeFrontMatter, yamlInner } from '../page/frontmatter';
 import { useStore } from '../state/store';
 import { derivePageStyle, deriveSlideStyle, isDeck, pageTarget } from '../page/style';
 import { sheetGeometry, styleToVars } from '../page/css';
@@ -21,6 +22,8 @@ import { isMac } from './modeKey';
 import { setPanes } from './panes';
 import { installSingleSlide } from '../page/singleSlide';
 import { installSlideBackgrounds } from '../page/slideBackgrounds';
+import { metaFieldChanged, registerMetaField } from '../find/metaFind';
+import { exitTrailingColumns } from '../editor/columns';
 import '../page/page.css';
 
 const mod = isMac ? '⌘' : 'Ctrl';
@@ -42,15 +45,15 @@ export function metaAuthors(v: unknown): string[] {
   return arr.map((a) => metaString(a)).filter(Boolean);
 }
 
-/** Authors with their first affiliation, for the exported title block. */
-function authorsDetailed(v: unknown): Array<{ name: string; affiliation: string }> {
+/** Authors with their first affiliation (and place in the `author:` list), for the exported title block. */
+function authorsDetailed(v: unknown): Array<{ name: string; affiliation: string; index: number }> {
   if (v == null) return [];
   const arr = Array.isArray(v) ? v : [v];
   return arr
-    .map((a) => {
+    .map((a, index) => {
       const o = a && typeof a === 'object' ? (a as Record<string, unknown>) : null;
       const aff = o ? o.affiliations ?? o.affiliation : undefined;
-      return { name: metaString(a), affiliation: metaString(Array.isArray(aff) ? aff[0] : aff) };
+      return { name: metaString(a), affiliation: metaString(Array.isArray(aff) ? aff[0] : aff), index };
     })
     .filter((a) => a.name);
 }
@@ -112,24 +115,57 @@ function caretOnLastLine(el: HTMLElement | null): boolean {
   return !r.height || r.bottom >= box.bottom - r.height * 0.75;
 }
 
+type Controller = ReturnType<typeof useController>;
+
+/** Leave a title-block field for the start of the body text, as Enter in the title does. */
+function focusBody(c: Controller) {
+  const ed = c.editor;
+  if (!ed) return;
+  // At once, not on the next frame (TipTap's focus()): keys typed in between would go back into the field.
+  ed.view.dispatch(ed.state.tr.setSelection(Selection.atStart(ed.state.doc)));
+  ed.view.focus();
+  ed.commands.scrollIntoView();
+}
+
+const saveErr = (c: Controller) => (e: unknown) => c.toast(e instanceof Error ? e.message : String(e));
+
 /**
- * The document title (YAML `title:`), edited in place as plain text. Enter or leaving the field
- * commits, Escape cancels; emptying it removes the `title` key. Not part of the ProseMirror document.
+ * A front-matter text field (title, subtitle, date, abstract, an author's name), edited in place as
+ * plain text. Leaving the field commits (`patch` says what to save, null = nothing), Escape cancels.
+ * One-line fields: Enter, Tab or Down at the end go on to the body text. Multi-line (`multiline`):
+ * Enter is a new line; Ctrl+Enter or Tab commits and goes on. Not part of the ProseMirror document.
  */
-function TitleField({ title }: { title: string | null }) {
+function MetaTextField(props: {
+  field: string;
+  value: string | null;
+  className: string;
+  placeholder: string;
+  label: string;
+  multiline?: boolean;
+  patch: (text: string) => FmPatch | null;
+  /** Shows a × that removes the field. */
+  onRemove?: () => void;
+  wrapClass?: string;
+  focusPending?: boolean;
+  onFocusTaken?: () => void;
+  onFocusChange?: (focused: boolean, related: HTMLElement | null) => void;
+  /** After a commit or cancel (e.g. to stop showing an added, still empty field). */
+  onDone?: () => void;
+}) {
+  const { field, value, multiline, patch, onRemove, focusPending, onFocusTaken, onFocusChange, onDone } = props;
   const c = useController();
   const ref = useRef<HTMLDivElement>(null);
-  const focusPending = useStore(titleUi, (s) => s.focusPending);
   const cancelled = useRef(false);
+  const clean = (t: string) => (multiline ? t.replace(/\r\n?/g, '\n') : cleanTitle(t));
   // Keep the DOM text in step with the front matter while the field is not being edited.
   useEffect(() => {
     const el = ref.current;
-    if (el && document.activeElement !== el && el.textContent !== (title ?? '')) el.textContent = title ?? '';
-  }, [title]);
+    if (el && document.activeElement !== el && el.textContent !== (value ?? '')) el.textContent = value ?? '';
+  }, [value]);
   useEffect(() => {
     const el = ref.current;
     if (!focusPending || !el) return;
-    titleUi.set({ focusPending: false });
+    onFocusTaken?.();
     el.focus();
     const r = document.createRange();
     r.selectNodeContents(el);
@@ -137,64 +173,77 @@ function TitleField({ title }: { title: string | null }) {
     const sel = window.getSelection();
     sel?.removeAllRanges();
     sel?.addRange(r);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusPending]);
   const commit = () => {
     const el = ref.current;
     if (!el) return;
-    const patch = titlePatch(title, el.textContent ?? '');
-    titleUi.set({ adding: false });
-    if (!patch) {
-      el.textContent = title ?? '';
+    const p = patch(el.textContent ?? '');
+    onDone?.();
+    if (!p) {
+      el.textContent = value ?? '';
       return;
     }
-    if (patch.set.title !== undefined) el.textContent = String(patch.set.title);
-    void c.saveFrontMatter(patch.set, patch.unset).catch((e) => c.toast(e instanceof Error ? e.message : String(e)));
+    if (typeof p.set[field] === 'string') el.textContent = p.set[field] as string;
+    void c.saveFrontMatter(p.set, p.unset).catch(saveErr(c));
   };
-  const remove = () => {
-    titleUi.set({ adding: false });
-    if (title !== null) void c.saveFrontMatter({}, ['title']).catch((e) => c.toast(e instanceof Error ? e.message : String(e)));
-  };
+  // Find / replace and Select all take in the field (find/metaFind.ts).
+  const commitRef = useRef(commit);
+  commitRef.current = commit;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    return registerMetaField({
+      el,
+      setText: (t) => {
+        el.textContent = t;
+        commitRef.current();
+      },
+    });
+  }, []);
+  useEffect(() => {
+    metaFieldChanged();
+  }, [value]);
   return (
-    <div className="qw-title-wrap">
+    <div className={props.wrapClass ?? 'qw-meta-wrap'} data-key={field}>
       <div
         ref={ref}
-        className="qw-tb-title qw-title-field"
+        className={`${props.className} qw-title-field${multiline ? ' is-multiline' : ''}`}
         contentEditable="plaintext-only"
         suppressContentEditableWarning
         spellCheck
         role="textbox"
-        aria-label="Document title (front matter title:)"
-        data-placeholder="Title"
+        aria-multiline={multiline || undefined}
+        aria-label={props.label}
+        title={props.label}
+        data-placeholder={props.placeholder}
         onFocus={() => {
           cancelled.current = false;
-          titleUi.set({ focused: true });
+          onFocusChange?.(true, null);
         }}
         onBlur={(e) => {
-          // The style dropdown keeps showing "Title" while it is open from here.
-          if (!(e.relatedTarget as HTMLElement | null)?.classList?.contains('qw-style-select')) titleUi.set({ focused: false });
+          onFocusChange?.(false, e.relatedTarget as HTMLElement | null);
           if (cancelled.current) {
             cancelled.current = false;
-            titleUi.set({ adding: false });
-            if (ref.current) ref.current.textContent = title ?? '';
+            onDone?.();
+            if (ref.current) ref.current.textContent = value ?? '';
             return;
           }
           commit();
         }}
         onKeyDown={(e) => {
-          // Enter (or Down / Tab) saves the title and goes on to the text below it, as in Word.
-          const toBody = e.key === 'Enter' || e.key === 'Tab' || (e.key === 'ArrowDown' && caretOnLastLine(ref.current));
+          const ctrl = e.ctrlKey || e.metaKey;
+          const toBody = multiline
+            ? (e.key === 'Enter' && ctrl) || e.key === 'Tab'
+            : e.key === 'Enter' || e.key === 'Tab' || (e.key === 'ArrowDown' && caretOnLastLine(ref.current));
           if (toBody && !e.shiftKey) {
+            // Saves the field and goes on to the text below it, as in Word.
             e.preventDefault();
-            const ed = c.editor;
             ref.current?.blur();
-            if (ed) {
-              // At once, not on the next frame (TipTap's focus()): keys typed in between would go back into the title.
-              ed.view.dispatch(ed.state.tr.setSelection(Selection.atStart(ed.state.doc)));
-              ed.view.focus();
-              ed.commands.scrollIntoView();
-            }
+            focusBody(c);
           } else if (e.key === 'Enter') {
             e.preventDefault();
+            if (multiline && !ctrl) document.execCommand('insertText', false, '\n');
           } else if (e.key === 'Escape') {
             e.preventDefault();
             cancelled.current = true;
@@ -203,21 +252,55 @@ function TitleField({ title }: { title: string | null }) {
         }}
         onPaste={(e) => {
           e.preventDefault();
-          document.execCommand('insertText', false, cleanTitle(e.clipboardData.getData('text/plain')));
+          document.execCommand('insertText', false, clean(e.clipboardData.getData('text/plain')));
         }}
       />
-      <button
-        type="button"
-        className="qw-title-remove"
-        title="Remove title"
-        aria-label="Remove title"
-        contentEditable={false}
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={remove}
-      >
-        ×
-      </button>
+      {onRemove && (
+        <button
+          type="button"
+          className="qw-title-remove"
+          title={`Remove ${field}`}
+          aria-label={`Remove ${field}`}
+          contentEditable={false}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={onRemove}
+        >
+          ×
+        </button>
+      )}
     </div>
+  );
+}
+
+/**
+ * The document title (YAML `title:`), edited in place. Enter or leaving the field commits, Escape
+ * cancels; × removes the `title` key (emptying it does not).
+ */
+function TitleField({ title }: { title: string | null }) {
+  const c = useController();
+  const focusPending = useStore(titleUi, (s) => s.focusPending);
+  return (
+    <MetaTextField
+      field="title"
+      value={title}
+      className="qw-tb-title"
+      wrapClass="qw-title-wrap"
+      placeholder="Title"
+      label="Document title (front matter title:)"
+      patch={(t) => titlePatch(title, t)}
+      focusPending={focusPending}
+      onFocusTaken={() => titleUi.set({ focusPending: false })}
+      onFocusChange={(focused, related) => {
+        // The style dropdown keeps showing "Title" while it is open from here.
+        if (focused) titleUi.set({ focused: true });
+        else if (!related?.classList?.contains('qw-style-select')) titleUi.set({ focused: false });
+      }}
+      onDone={() => titleUi.set({ adding: false })}
+      onRemove={() => {
+        titleUi.set({ adding: false });
+        if (title !== null) void c.saveFrontMatter({}, ['title']).catch(saveErr(c));
+      }}
+    />
   );
 }
 
@@ -233,10 +316,18 @@ function AddTitle() {
 /**
  * The title block as the selected format would print it. The title itself is always shown (and
  * editable) when the front matter has one; the rest (subtitle, authors, date, abstract) only with
- * View > "Show authors and date (as printed)".
+ * View > "Show authors and date (as printed)". Plain-text values are edited in place; the others
+ * (structured or tagged YAML) open the Details tab on a click.
  */
 function TitleBlock({ meta, showRest }: { meta: Record<string, unknown>; showRest: boolean }) {
   const adding = useStore(titleUi, (s) => s.adding);
+  const yamlSrc = useAppState((s) => {
+    const b = s.payload?.blocks[0];
+    return b?.kind === 'yaml' ? b.source : '';
+  });
+  // Keys whose YAML uses tags or anchors are not edited here (a rewrite would lose them).
+  const special = useMemo(() => new Set(analyzeFrontMatter(yamlInner(yamlSrc) ?? '').filter((f) => f.kind === 'special').map((f) => f.key)), [yamlSrc]);
+  const [addingKey, setAddingKey] = useState<string | null>(null);
   const hasTitle = meta.title !== undefined && meta.title !== null;
   const title = hasTitle ? metaString(meta.title) : null;
   const subtitle = showRest ? metaString(meta.subtitle) : '';
@@ -256,34 +347,85 @@ function TitleBlock({ meta, showRest }: { meta: Record<string, unknown>; showRes
       setPanes({ left: true });
     },
   });
+  /** A plain string value (or none) that is edited in place. */
+  const plain = (key: string) => !special.has(key) && (meta[key] == null || typeof meta[key] === 'string');
+  const text = (key: string, opts: { className: string; placeholder: string; multiline?: boolean }) => (
+    <MetaTextField
+      field={key}
+      value={typeof meta[key] === 'string' ? (meta[key] as string) : ''}
+      className={opts.className}
+      placeholder={opts.placeholder}
+      label={`${opts.placeholder} (front matter ${key}:)`}
+      multiline={opts.multiline}
+      patch={(t) => metaFieldPatch(key, typeof meta[key] === 'string' ? (meta[key] as string) : null, t, opts.multiline)}
+      onRemove={() => {
+        setAddingKey(null);
+        if (key in meta) void c.saveFrontMatter({}, [key]).catch(saveErr(c));
+      }}
+      focusPending={addingKey === key}
+      onDone={() => setAddingKey((k) => (k === key ? null : k))}
+    />
+  );
+  const authorList = meta.author == null ? [] : Array.isArray(meta.author) ? meta.author : [meta.author];
+  const authorsEditable = !special.has('author');
   return (
     <header className="qw-titleblock" contentEditable={false} aria-label="Title block (as exported)">
       {!field && <AddTitle />}
       {field && <TitleField title={title} />}
-      {subtitle && (
-        <div {...fm('subtitle')} className="qw-tb-subtitle qw-fm-field">
-          {subtitle}
-        </div>
-      )}
+      {(subtitle || addingKey === 'subtitle') &&
+        (plain('subtitle') ? (
+          text('subtitle', { className: 'qw-tb-subtitle', placeholder: 'Subtitle' })
+        ) : (
+          <div {...fm('subtitle')} className="qw-tb-subtitle qw-fm-field">
+            {subtitle}
+          </div>
+        ))}
       {authors.length > 0 && (
-        <div {...fm('author')} className="qw-tb-authors qw-fm-field">
-          {authors.map((a, i) => (
-            <div key={i} className="qw-tb-author">
-              <div>{a.name}</div>
-              {a.affiliation && <div className="qw-tb-aff">{a.affiliation}</div>}
-            </div>
-          ))}
+        <div className="qw-tb-authors">
+          {authors.map((a) => {
+            const name = authorsEditable ? editableAuthorName(authorList[a.index]) : null;
+            return (
+              <div key={a.index} className="qw-tb-author">
+                {name !== null ? (
+                  <MetaTextField
+                    field="author"
+                    value={name}
+                    className="qw-tb-author-name"
+                    placeholder="Author"
+                    label="Author name (front matter author:)"
+                    patch={(t) => authorNamePatch(meta.author, a.index, t)}
+                  />
+                ) : (
+                  <div {...fm('author')}>{a.name}</div>
+                )}
+                {a.affiliation && (
+                  <div {...fm('author')} className="qw-tb-aff qw-fm-field">
+                    {a.affiliation}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
-      {date && (
-        <div {...fm('date')} className="qw-tb-date qw-fm-field">
-          {date}
-        </div>
-      )}
+      {date &&
+        (plain('date') ? (
+          text('date', { className: 'qw-tb-date', placeholder: 'Date' })
+        ) : (
+          <div {...fm('date')} className="qw-tb-date qw-fm-field">
+            {date}
+          </div>
+        ))}
       {abstract && (
-        <div {...fm('abstract')} className="qw-tb-abstract qw-fm-field">
+        <div className="qw-tb-abstract">
           <div className="qw-tb-abstract-title">{metaString(meta['abstract-title']) || 'Abstract'}</div>
-          <div className="qw-tb-abstract-text">{abstract}</div>
+          {plain('abstract') ? (
+            text('abstract', { className: 'qw-tb-abstract-text', placeholder: 'Abstract', multiline: true })
+          ) : (
+            <div {...fm('abstract')} className="qw-tb-abstract-text qw-fm-field">
+              {abstract}
+            </div>
+          )}
         </div>
       )}
     </header>
@@ -491,7 +633,7 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
           const bottom = editor.view.dom.getBoundingClientRect().bottom;
           if (e.clientY < bottom) return;
           e.preventDefault();
-          editor.chain().focus('end').run();
+          if (!exitTrailingColumns(editor.view)) editor.chain().focus('end').run();
         }}
       >
         {meta && <TitleBlock meta={meta} showRest={prefs.titleBlock} />}

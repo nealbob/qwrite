@@ -32,6 +32,9 @@ import { buildFocusPlugin } from './buildFocus';
 import { TableCaptionView } from '../table/TableUI';
 import { TableBehaviour } from '../table/plugin';
 import { codeBlockView, codeHighlightPlugin } from './codeBlock';
+import { findPlugin } from '../find/pmFind';
+import { selectAllTitlePlugin } from '../find/metaFind';
+import { columnsPlugin } from './columns';
 
 type ViewComponent = Parameters<typeof ReactNodeViewRenderer>[0];
 
@@ -217,6 +220,9 @@ export function editorExtensions(c: DocController): AnyExtension[] {
         pagePlugin(c),
         rightNavPlugin(),
         buildFocusPlugin(),
+        findPlugin(),
+        selectAllTitlePlugin(),
+        columnsPlugin(),
       ];
     },
   });

@@ -17,7 +17,8 @@ import type { ReviewService } from './review.js';
 import { HttpError, Mutex, run } from './util.js';
 import { appendFilter, readZip, shrinkDocxTableNoteStyle, TABLE_NOTE_FILTER, usesTableNote, writeZip } from './tableNote.js';
 import { isTypstFormat, TYPST_LABEL_FILTER, usesMathNegSpace, usesTables, usesUnnumberedIds } from './typstLabels.js';
-import { unwrapDocxFloatTables } from './docxFloats.js';
+import { addDefaultTableRules, unwrapDocxFloatTables } from './docxFloats.js';
+import { referenceDocPath } from './refdoc.js';
 import { TABLE_HEADER_FILTER, wantsTableHeaderFilter } from './tableHeader.js';
 import { formatKeys, hideTitleBlockStyles, OUTPUTS, refreshUsedTemplates, templateProvidesFilters, templateSpecFor } from './template.js';
 import { applyDocxCover, coverDivAttrs, coverFirstPage, quietIndexedMetaWarnings, usesCover, usesTitleBlock } from './cover.js';
@@ -364,6 +365,15 @@ ${source}`;
         if (next) await fs.writeFile(outPath, next);
       } catch (e) {
         notes.push(`QWrite: could not set the size of the "Table Note" style in the Word file (${(e as Error).message}); table notes use the style as Word defines it.`);
+      }
+    }
+    if (ok && ext === 'docx' && formatKey === 'docx' && !referenceDocPath(meta)) {
+      // Pandoc's own reference document (no qwrite template, no user reference-doc): add booktabs rules.
+      try {
+        const next = addDefaultTableRules(await fs.readFile(outPath));
+        if (next) await fs.writeFile(outPath, next);
+      } catch (e) {
+        notes.push(`QWrite: could not add table rules to the Word file (${(e as Error).message}).`);
       }
     }
     if (ok && ext === 'docx') {

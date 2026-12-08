@@ -35,7 +35,7 @@ import {
   SPEC_FILE,
   templateStatus,
 } from './template.js';
-import { copyDocumentFolder, ensureRepository, gatherDocument, isDocumentFolder, placeInFolder, placeNewDocument } from './docfolder.js';
+import { copyDocumentFolder, ensureRepository, gatherDocument, isDocumentFolder, openTarget, placeInFolder, placeNewDocument, recentLabel } from './docfolder.js';
 import { applyTemplate } from './applyTemplate.js';
 import { moveToOwnFolder } from './moveDocument.js';
 import { PictureService } from './pictures.js';
@@ -596,7 +596,8 @@ export async function createQwriteApp(
 
   // ------------------------------------------------------------------ file dialog / switching documents
   app.get('/api/fs/list', wrap((req) => listDir(req.query.dir, cur?.doc.dir, req.query.filter)));
-  app.get('/api/fs/recent', wrap(async () => ({ current: cur?.doc.docPath ?? null, recent: await recent.list() })));
+  // Each listed as its folder when it has one of its own (label), with the folder that is in (where).
+  app.get('/api/fs/recent', wrap(async () => ({ current: cur?.doc.docPath ?? null, recent: (await recent.list()).map(recentLabel) })));
   // The start screen's gallery: recent documents as cards (gallery.ts), and each card's picture.
   app.get('/api/fs/recent-cards', wrap(async (req) => ({ cards: await recentCards(await recent.list(), thumbs, req.query.draw === '1') })));
   app.get('/api/fs/recent-thumb', async (req, res) => {
@@ -608,7 +609,7 @@ export async function createQwriteApp(
   app.post(
     '/api/fs/open',
     wrap(async (req) => {
-      const abs = await checkOpenable(req.body?.path);
+      const abs = await checkOpenable(openTarget(req.body?.path));
       await switchTo(abs);
       return { path: abs };
     }),
@@ -620,16 +621,11 @@ export async function createQwriteApp(
       const template = req.body?.template;
       if (typeof template === 'string' && template) {
         // File > New from template: the template's starter document, its assets beside it, the template installed.
-        let title = template;
-        const abs = await makeDocument(given, async (file) => {
-          const made = await prepareFromTemplate(path.dirname(file), template);
-          title = made.title;
-          return made.text;
-        }, req.body?.folder === true);
-        // The starter's text came with the template: credit it so, instead of asking who wrote it.
+        const abs = await makeDocument(given, async (file) => (await prepareFromTemplate(path.dirname(file), template)).text, req.body?.folder === true);
+        // The starter's text came with the template: credit it to "Template" rather than "Pre-existing".
         await switchTo(abs, async (s) => {
           const o = await s.stats.origin();
-          if (o.sha && !o.author) await s.review.creditStart(o.sha, `Template: ${title}`);
+          if (o.sha && !o.author) await s.review.creditStart(o.sha, 'template');
         });
         return { path: abs };
       }
@@ -640,7 +636,11 @@ export async function createQwriteApp(
         if (folder) await installStyles(dir, sourceTemplateDir(DEFAULT_TEMPLATE)!).catch((e) => console.error('[qwrite] styles:', (e as Error).message));
         return findExtensionDir(dir, STYLES_NAME)?.hasSpec ? withStyleFormats(text) : text;
       }, req.body?.folder === true);
-      await switchTo(abs);
+      // Its front matter holds the title the user gave it: theirs, not "Pre-existing".
+      await switchTo(abs, async (s) => {
+        const o = await s.stats.origin();
+        if (o.sha && !o.author) await s.review.creditStart(o.sha, 'me');
+      });
       return { path: abs };
     }),
   );

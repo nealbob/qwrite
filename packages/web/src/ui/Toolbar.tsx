@@ -53,7 +53,7 @@ import { openTemplateEditor } from './TemplateEditor';
 import { desktop } from '../desktop';
 import { deckSlideLevel, isDeck } from '../page/style';
 import { PageBreakIcon } from './icons';
-import { AlignCenter, AlignLeft, AlignRight, Bold, BookOpenCheck, ChevronDown, ChevronRight, Code, Equal, GalleryVerticalEnd, ImagePlus, Italic, Link, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Redo2, Settings, SquareCode, Strikethrough, Subscript, Superscript, Table, TextQuote, Underline, Undo2 } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, Bold, BookOpenCheck, ChevronDown, ChevronRight, Code, Columns2, Equal, GalleryVerticalEnd, ImagePlus, Italic, Link, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Redo2, Settings, SquareCode, Strikethrough, Subscript, Superscript, Table, TextQuote, Underline, Undo2 } from 'lucide-react';
 
 function Menu({ label, title, children, disabled }: { label: React.ReactNode; title?: string; disabled?: boolean; children: (close: () => void) => React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -231,9 +231,10 @@ function FileMenu() {
   return (
     <Menu label={busy ? 'Exporting…' : 'File'} title="File">
       {(close) => {
-        const item = (label: React.ReactNode, fn: () => void, opts: { disabled?: boolean; hint?: string } = {}) => (
+        const item = (label: React.ReactNode, fn: () => void, opts: { disabled?: boolean; hint?: string; title?: string; key?: string } = {}) => (
           <button
-            key={String(label)}
+            key={opts.key ?? String(label)}
+            title={opts.title}
             disabled={opts.disabled}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
@@ -247,20 +248,23 @@ function FileMenu() {
         );
         return (
           <>
-            {item('New document…', () => openFileDialog('new'))}
-            {item('New presentation…', () => openTemplateGallery({ kind: 'slides' }))}
-            {item('New from template…', () => openTemplateGallery())}
-            {item('Save as template…', () => openSaveAsTemplate())}
+            <Sub label="New">
+              {item('New document…', () => openFileDialog('new'))}
+              {item('New presentation…', () => openTemplateGallery({ kind: 'slides' }))}
+              {item('New from template…', () => openTemplateGallery())}
+            </Sub>
             {item('Open…', () => openFileDialog('open'))}
             <Sub label="Open recent" onOpen={() => api.fsRecent().then((r) => setRecent(r.recent)).catch(() => setRecent([]))}>
               {recent === null && <span className="qw-menu-note">Loading…</span>}
               {recent?.length === 0 && <span className="qw-menu-note">No recent documents</span>}
-              {recent?.slice(0, 12).map((r) => item(r.name, () => void openPath(c, r.path).catch((e) => c.toast(e instanceof Error ? e.message : String(e))), { hint: r.path }))}
+              {/* A document is a folder: listed by its folder's name, with the folder that is in. */}
+              {recent?.slice(0, 12).map((r) => item(r.label ?? r.name, () => void openPath(c, r.path).catch((e) => c.toast(e instanceof Error ? e.message : String(e))), { hint: r.where ?? r.path, title: r.path, key: r.path }))}
             </Sub>
             <div className="qw-menu-sep" />
             {item('Save', () => void c.flush().catch(() => {}), { disabled: !hasDoc, hint: 'Ctrl+S' })}
             <span className="qw-menu-note">{hasDoc ? saveLabel : ''}</span>
             {item('Save a copy as…', () => openFileDialog('saveas'), { disabled: !hasDoc })}
+            {item('Save as template…', () => openSaveAsTemplate())}
             {item('Move to its own folder', () => void moveToOwnFolder(c).catch((e) => c.toast(e instanceof Error ? e.message : String(e))), { disabled: !hasDoc })}
             {item('Apply template…', () => openApplyTemplate(), { disabled: !hasDoc })}
             {item('Styles…', () => openTemplateEditor(c), { disabled: !hasDoc })}
@@ -486,6 +490,7 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
                     <div className="qw-menu-sep" />
                     {item('Code block', () => c.insertCodeBlock())}
                     {item('Horizontal rule', () => c.insertRule())}
+                    {item('Two columns', () => c.insertColumns(), { title: ':::: columns with two columns, 50% each' })}
                     {deck
                       ? item('New slide', () => c.insertSlide(deckSlideLevel(meta as Record<string, unknown> | undefined)))
                       : item('Page break', () => c.insertPageBreak(), { hint: source ? undefined : pageBreakKey })}
@@ -670,6 +675,9 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
           </Btn>
           <Btn title="Code block" disabled={!on} onClick={() => c.insertCodeBlock()}>
             <SquareCode aria-hidden />
+          </Btn>
+          <Btn title="Two columns (drag the line between them to resize)" disabled={!on} onClick={() => c.insertColumns()}>
+            <Columns2 aria-hidden />
           </Btn>
           {deck ? (
             <Btn title="New slide" disabled={!on} onClick={() => c.insertSlide(deckSlideLevel(meta as Record<string, unknown> | undefined))}>

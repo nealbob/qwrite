@@ -23,7 +23,7 @@ function DocRow({ d, onOpen }: { d: RecentCard; onOpen: () => void }) {
   return (
     <li>
       <button className="qw-dl-row" title={d.path} onClick={onOpen}>
-        <div className={`qw-tg-page${d.thumb ? ' is-thumb' : ''}`}>
+        <div className={`qw-tg-page${d.thumb ? ' is-thumb' : ''}${d.kind === 'slides' ? ' is-slide' : ''}`}>
           {d.thumb ? (
             <img src={`/api/fs/recent-thumb?path=${encodeURIComponent(d.path)}&template=${encodeURIComponent(d.template ?? '')}&v=${encodeURIComponent(d.thumb)}`} alt="" draggable={false} />
           ) : (
@@ -81,21 +81,36 @@ export function StartScreen() {
         </a>{' '}
         markdown
       </p>
-      <div className="qw-row" style={{ justifyContent: 'center' }}>
-        <button className="qw-btn qw-btn-primary" onClick={() => openFileDialog('new')}>
-          New document…
+      <div className="qw-start-tiles">
+        <button className="qw-start-tile" onClick={() => openFileDialog('new')}>
+          <svg viewBox="0 0 70 99" width="70" height="99" aria-hidden="true">
+            <rect x="0.5" y="0.5" width="69" height="98" rx="2" fill="#fff" stroke="#c9ced6" />
+            <rect x="9" y="12" width="30" height="5" rx="1" fill="#132f63" />
+            {[27, 35, 43, 51, 59, 67].map((y) => (
+              <rect key={y} x="9" y={y} width="52" height="3" rx="1.5" fill="#224c95" />
+            ))}
+            <rect x="9" y="75" width="52" height="3" rx="1.5" fill="#224c95" />
+            <rect x="9" y="83" width="32" height="3" rx="1.5" fill="#224c95" />
+          </svg>
+          <span>New document</span>
         </button>
         <button
-          className="qw-btn"
+          className="qw-start-tile"
           onClick={() => {
             setKind('slides');
             setTab('new');
           }}
         >
-          New presentation…
-        </button>
-        <button className="qw-btn" onClick={() => openFileDialog('open')}>
-          Open…
+          <svg viewBox="0 0 176 99" width="123" height="69" aria-hidden="true">
+            <rect x="0.5" y="0.5" width="175" height="98" rx="2" fill="#fff" stroke="#c9ced6" />
+            <rect x="14" y="14" width="68" height="40" rx="2" fill="#ee7a4a" />
+            <rect x="94" y="14" width="68" height="18" rx="2" fill="#d35230" />
+            <rect x="94" y="36" width="68" height="18" rx="2" fill="#ee7a4a" />
+            <rect x="14" y="62" width="40" height="22" rx="2" fill="#d35230" />
+            <rect x="62" y="62" width="40" height="22" rx="2" fill="#ee7a4a" />
+            <rect x="110" y="62" width="52" height="22" rx="2" fill="#d35230" />
+          </svg>
+          <span>New presentation</span>
         </button>
       </div>
       {error && <p className="qw-missing-note">{error}</p>}

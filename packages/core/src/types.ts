@@ -255,10 +255,18 @@ export interface ChangesResponse {
 }
 
 /**
- * Statistics only: who the text already in a file when QWrite started its history is credited to,
- * until the human says who wrote it (GET /api/origin, POST /api/attribute with the start version's sha).
+ * Who the text already in a file when QWrite started its history is credited to (statistics and the
+ * authorship view): a file carries no author, so it is simply "Pre-existing". Not the user, not an AI.
  */
-export const PRE_HISTORY_AUTHOR = 'Before QWrite';
+export const PRE_HISTORY_AUTHOR = 'Pre-existing';
+
+/** Who a document's starting text is credited to when it was created from a template. */
+export const TEMPLATE_AUTHOR = 'Template';
+
+/** The template pseudo-author (also "Template: <title>", as documents created by earlier versions were credited). */
+export function isTemplateAuthor(name: string | undefined): boolean {
+  return !!name && (name === TEMPLATE_AUTHOR || name.startsWith(`${TEMPLATE_AUTHOR}: `));
+}
 
 /** GET /api/origin: the text that was in the file when QWrite started this document's history. */
 export interface OriginResponse {
@@ -266,7 +274,7 @@ export interface OriginResponse {
   sha: string | null;
   /** Prose words in it. */
   words: number;
-  /** Who it is credited to, when the human has said; null while unknown. */
+  /** Who it is credited to (TEMPLATE_AUTHOR, the user for a blank new document, …); null: PRE_HISTORY_AUTHOR. */
   author: string | null;
   authorKind: AuthorKind | null;
 }
@@ -281,7 +289,8 @@ export interface AuthorInfo {
   /** Handle used in comment markup for this name (`@claude-code`). */
   handle: string;
   /**
-   * Colour slot: 'human' (blue), 'outside' (neutral, for OUTSIDE_EDIT_AUTHOR),
+   * Colour slot: 'human' (blue), 'outside' (neutral, for OUTSIDE_EDIT_AUTHOR), 'prehistory' and
+   * 'template' (neutral greys, for PRE_HISTORY_AUTHOR and TEMPLATE_AUTHOR),
    * or 'c0', 'c1', ... (the n-th author other than the user; the web palette wraps).
    */
   color: string;
@@ -918,6 +927,10 @@ export interface RecentDoc {
   path: string;
   name: string;
   openedAt: string;
+  /** `GET /api/fs/recent`: the name to list it by: its own folder's when it has one (a document is a folder), else its file's. */
+  label?: string;
+  /** `GET /api/fs/recent`: the folder that holds it (the parent of its own folder, else of its file). */
+  where?: string;
 }
 
 /** A recent document as a gallery card (`GET /api/fs/recent-cards`): read from its front matter. */

@@ -263,7 +263,8 @@ describe('MCP', () => {
     expect(ch.changes.every((c: any) => c.authorKind === 'ai')).toBe(true);
     expect(ch.authors[0]).toEqual({ name: 'Tester', kind: 'human', self: true, handle: 'tester', color: 'human', email: 'tester@example.com' });
     const colors = Object.fromEntries(ch.authors.slice(1).map((a: any) => [a.name, a.color]));
-    expect(colors).toEqual({ 'Claude Code': 'c0', Cursor: 'c1', 'My Cool Agent': 'c2', Gemini: 'c3', 'Zoë Bot': 'c4', Copilot: 'c5', AI: 'c6' });
+    // The text that was in the file when QWrite started: "Pre-existing", outside the palette.
+    expect(colors).toEqual({ 'Pre-existing': 'prehistory', 'Claude Code': 'c0', Cursor: 'c1', 'My Cool Agent': 'c2', Gemini: 'c3', 'Zoë Bot': 'c4', Copilot: 'c5', AI: 'c6' });
     expect((await call('GET', '/api/doc')).json.text).toContain('{>>@cursor (');
   });
 

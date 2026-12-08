@@ -608,7 +608,7 @@ All JSON. Types in `@qwrite/core`.
 | `GET /api/changes` | | `ChangesResponse` |
 | `GET /api/stats` | | `StatsResponse` (document statistics; see "Document statistics") |
 | `POST /api/stats/save` | `{ path, html, overwrite? }` | `{ path }`; writes a statistics report (`.html` only; 409 if it exists) |
-| `GET /api/origin` | | `OriginResponse`: the side history's start version (`Qwrite-Start`), its prose words and who it is credited to (null until the human says) |
+| `GET /api/origin` | | `OriginResponse`: the side history's start version (`Qwrite-Start`), its prose words and who it is credited to (null: "Pre-existing") |
 | `POST /api/changes/:id/accept` | `ChangeActionRequest` (optional) | `ChangesResponse` |
 | `POST /api/changes/:id/reject` | `ChangeActionRequest` (optional) | `{ doc: DocPayload, changes: ChangesResponse }` |
 | `POST /api/changes/:id/attribute` | `AttributeRequest` (`author`, `authorKind`, `change`/`baseline` hint) | `ChangesResponse` |
@@ -895,11 +895,13 @@ review log) combines two pure functions in `core/src/stats.ts`:
   author are merged.
 
 **Text that predates the history.** A file carries no author, so the start version of a side
-history (the text already in the file when QWrite first opened it) is credited in statistics to
-the pseudo-author `PRE_HISTORY_AUTHOR` ("Before QWrite", grey, `unknown: true`) until the human says who wrote it. The web app asks once
-per document (`OriginPrompt`, when the start version has at least 15 prose words; "Not now" is kept
-in localStorage per sha), and the statistics dialog asks again; the answer is an attribution
-override on the start version's sha (`POST /api/attribute`), which never makes anything pending.
+history (the text already in the file when QWrite first opened it) is credited to the pseudo-author
+`PRE_HISTORY_AUTHOR` ("Pre-existing", neutral grey colour slot `prehistory`, `unknown: true` in
+statistics). Nobody is asked. The authorship view shows it too: `ReviewService.baseAuthorship` diffs
+the start version against the baseline and passes the result to `computeChanges` as `baseAuthorship`,
+so baseline text that is still the start version's keeps its credit (the rest of the baseline is the
+user's, as before; changes are not affected). An attribution override on the start version's sha
+(`creditStart`, or `POST /api/attribute` from an older QWrite's question) replaces the credit.
 Agents avoid the problem with the MCP tool `create_document {path, text, rationale}`: it creates an
 empty file, opens it (the history starts empty) and records `text` as a version by the AI author,
 a tracked change for the human to review (the skill tells agents never to write new documents with
@@ -1237,9 +1239,10 @@ document's folder, or its file when it shares a folder. A search box filters pas
 recent shows 12).
 
 **Text from a template**: File > New from template credits the starter's text (QWrite's start
-version) to "Template: <title>", a human author who is not the user (an attribution override with
-`self: false`, `ReviewService.creditStart`), inside `switchTo`'s `onOpen` hook so the client never asks
-who wrote it.
+version) to `TEMPLATE_AUTHOR` ("Template", colour slot `template`), a human author who is not the user (an
+attribution override with `self: false`, `ReviewService.creditStart(sha, 'template')`), inside `switchTo`'s
+`onOpen` hook; documents credited "Template: <title>" by earlier versions count too (`isTemplateAuthor`).
+A blank File > New credits its front matter (the title the user gave) to the user (`creditStart(sha, 'me')`).
 
 **My templates and Save as template** (phase 1c). Templates are found in the
 document's project `_extensions/`, then **My templates**

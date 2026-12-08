@@ -218,13 +218,15 @@ describe('author colours', () => {
     await outside((t) => t.replace('Gamma three.', 'Gamma three, someone.'));
     let res = await review.changes();
     const col = (r: typeof res) => Object.fromEntries(r.authors!.map((a) => [a.name, a.color]));
-    expect(col(res)).toEqual({ Tester: 'human', 'Outside edit': 'outside', Cursor: 'c0', 'Claude Code': 'c1' });
+    // Side history: the text that was in the file when QWrite started is "Pre-existing", a neutral grey outside the palette.
+    const pre = mode === 'side' ? { 'Pre-existing': 'prehistory' } : {};
+    expect(col(res)).toEqual({ Tester: 'human', 'Outside edit': 'outside', ...pre, Cursor: 'c0', 'Claude Code': 'c1' });
     // Everything accepted: the authors are gone from the changes but keep their colours; a new one gets the next slot.
     await review.acceptAll();
     await svc.addComment({ anchorText: 'Gamma', body: 'hi', actor: svc.aiActor('Gemini') });
     await ai('Claude Code', (t) => t.replace('someone.', 'someone else.'));
     res = await review.changes();
-    expect(col(res)).toEqual({ Tester: 'human', Cursor: 'c0', 'Claude Code': 'c1', Gemini: 'c2' });
+    expect(col(res)).toEqual({ Tester: 'human', ...pre, Cursor: 'c0', 'Claude Code': 'c1', Gemini: 'c2' });
     // colour slots are kept on this machine (inside the git dir), not in the committed settings file
     const local = JSON.parse(await fs.readFile(path.join(dir, '.git', 'qwrite', 'paper.qmd.local.json'), 'utf8'));
     expect(local.authorColors).toEqual({ Cursor: 0, 'Claude Code': 1, Gemini: 2 });

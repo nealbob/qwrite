@@ -7,7 +7,8 @@
  * images past the right margin (they get clipped). This puts the cell's content back in the body.
  *
  * Only single-row, single-cell, single-column tables whose cell starts with a `fig-` or `tbl-` bookmark
- * are unwrapped: multi-panel layouts (several cells) and callouts are left alone. Paragraphs holding an
+ * are unwrapped: multi-panel layouts (several cells) and callouts are left in place (layouts get explicit
+ * no-border `tblBorders`, see `protectLayoutTablesXml`, so the `Table` style's bottom rule skips them). Paragraphs holding an
  * image get "keep with next" so a figure stays on the page of its caption, as the wrapper did.
  */
 import { readZip, writeZip } from './tableNote.js';
@@ -79,7 +80,50 @@ export function unwrapFloatTablesXml(xml: string): string | null {
     out = out.slice(0, s) + (isFigure ? keepImagesWithCaption(content) : dropQuartoCellCentring(content)) + out.slice(e);
     changed = true;
   }
+  const guarded = protectLayoutTablesXml(out);
+  if (guarded !== null) {
+    out = guarded;
+    changed = true;
+  }
   return changed ? out : null;
+}
+
+/** [start, end) of every `<w:tbl>` element, nested ones included, outermost first. */
+function allTables(xml: string): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  const stack: number[] = [];
+  for (const m of xml.matchAll(/<w:tbl>|<\/w:tbl>/g)) {
+    if (m[0] === '<w:tbl>') stack.push(m.index);
+    else if (stack.length) out.push([stack.pop()!, m.index + m[0].length]);
+  }
+  return out.sort((a, b) => a[0] - b[0]);
+}
+
+const NIL_BORDERS =
+  '<w:tblBorders><w:top w:val="nil" /><w:left w:val="nil" /><w:bottom w:val="nil" /><w:right w:val="nil" /><w:insideH w:val="nil" /><w:insideV w:val="nil" /></w:tblBorders>';
+
+/**
+ * The `Table` style draws a rule under the last row (booktabs). Quarto's layout wrappers that stay in the
+ * document (multi-panel figures and tables) share that style but have no header row and hold images,
+ * float bookmarks or nested tables: give them explicit no-border `tblBorders` so they gain no line.
+ * Callouts already carry their own `tblBorders`. Null when nothing changed.
+ */
+export function protectLayoutTablesXml(xml: string): string | null {
+  const edits: number[] = [];
+  for (const [s, e] of allTables(xml)) {
+    const tbl = xml.slice(s, e);
+    const pr = /^<w:tbl>\s*<w:tblPr>([\s\S]*?)<\/w:tblPr>/.exec(tbl);
+    if (!pr || !/<w:tblStyle\s+w:val="Table"/.test(pr[1]) || /<w:tblBorders\b/.test(pr[1])) continue;
+    if (!/<w:tblLook\b[^>]*w:firstRow="0"/.test(pr[1])) continue;
+    if (!/<w:drawing>|<w:tbl>|<w:bookmarkStart\b[^>]*\bw:name="(?:fig|tbl)-/.test(tbl.slice(pr[0].length))) continue;
+    // schema order: tblBorders comes before tblLayout, tblCellMar and tblLook
+    const before = /<w:(?:tblLayout|tblCellMar|tblLook)\b/.exec(pr[1]);
+    edits.push(s + (pr[0].length - '</w:tblPr>'.length - pr[1].length) + (before ? before.index : pr[1].length));
+  }
+  if (!edits.length) return null;
+  let out = xml;
+  for (const pos of edits.sort((a, b) => b - a)) out = out.slice(0, pos) + NIL_BORDERS + out.slice(pos);
+  return out;
 }
 
 const BREAK_PARA = /<w:p>\s*<w:r>\s*<w:br w:type="page"\s*\/>\s*<\/w:r>\s*<\/w:p>\s*(?=<w:p\b(?!Pr))/g;
@@ -130,5 +174,37 @@ export function unwrapDocxFloatTables(docx: Buffer): Buffer | null {
   const next = aligned ?? broken ?? unwrapped;
   if (next === null) return null;
   doc.replace(Buffer.from(next, 'utf8'));
+  return writeZip(entries);
+}
+
+/**
+ * Pandoc's default `Table` style has a rule under the header only. Add one above and one below the table
+ * (outer top and bottom borders, sz 8) when the style has no `tblBorders`, as the preview draws. Only for
+ * the default reference document: never call this on a user's own. Null when unchanged.
+ */
+export function addDefaultTableRulesXml(styles: string): string | null {
+  const re = /(<w:style\b[^>]*w:styleId="Table"[^>]*>)([\s\S]*?)(<\/w:style>)/;
+  const m = re.exec(styles);
+  if (!m || /<w:tblBorders\b/.test(m[2])) return null;
+  const rule = (side: string) => `<w:${side} w:val="single" w:sz="8" w:space="0" w:color="000000" />`;
+  const borders = `<w:tblBorders>${rule('top')}${rule('bottom')}</w:tblBorders>`;
+  // the style's own tblPr (not a tblStylePr's): before tblCellMar, else at its end
+  const head = m[2].replace(/<w:tblStylePr\b[\s\S]*$/, '');
+  const tail = m[2].slice(head.length);
+  let body: string;
+  if (/<w:tblCellMar\b/.test(head)) body = head.replace(/<w:tblCellMar\b/, (t) => borders + t);
+  else if (/<\/w:tblPr>/.test(head)) body = head.replace(/<\/w:tblPr>/, borders + '</w:tblPr>');
+  else return null;
+  return styles.slice(0, m.index) + m[1] + body + tail + m[3] + styles.slice(m.index + m[0].length);
+}
+
+/** Rewrite word/styles.xml in a .docx with `addDefaultTableRulesXml`; null when unchanged. */
+export function addDefaultTableRules(docx: Buffer): Buffer | null {
+  const entries = readZip(docx);
+  const st = entries.find((e) => e.name === 'word/styles.xml');
+  if (!st) return null;
+  const next = addDefaultTableRulesXml(st.data().toString('utf8'));
+  if (next === null) return null;
+  st.replace(Buffer.from(next, 'utf8'));
   return writeZip(entries);
 }

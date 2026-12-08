@@ -1035,7 +1035,7 @@ export function StylesTab() {
       <div className="qw-te">
         <p className="qw-small qw-muted">This document has no styles of its own yet: it uses Quarto&apos;s. Choose a template to start from.</p>
         <button className="qw-btn" onClick={() => openApplyTemplate()}>
-          Apply template…
+          Change template…
         </button>
       </div>
     );
@@ -1048,7 +1048,7 @@ export function StylesTab() {
           <div>
             {used.basedOn ? (
               <>
-                Based on: <strong>{used.basedOn.title}</strong>
+                Template: <strong>{used.basedOn.title}</strong>
                 {modified && <span className="qw-muted"> (modified)</span>}
               </>
             ) : (
@@ -1065,7 +1065,7 @@ export function StylesTab() {
               </button>
             )}
             <button className="qw-btn qw-btn-sm" onClick={() => openApplyTemplate()}>
-              Apply template…
+              Change template…
             </button>
           </div>
           {errors > 0 && <div className="qw-error-text">Not saved: fix the {errors === 1 ? 'error' : `${errors} errors`} below first.</div>}

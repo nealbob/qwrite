@@ -108,6 +108,11 @@
   font: 14px/1.4em var(--qw-sans); color: var(--qw-muted, #888); background: transparent; cursor: pointer; opacity: 0;
 }
 .qw-title-wrap:hover .qw-title-remove, .qw-title-field:focus + .qw-title-remove { opacity: 1; }
+/* Subtitle, date, abstract and author names: edited in place like the title. */
+.qw-meta-wrap { position: relative; }
+.qw-meta-wrap:hover > .qw-title-remove { opacity: 1; }
+.qw-title-field.is-multiline { white-space: pre-wrap; }
+.qw-tb-author .qw-meta-wrap { display: inline-block; min-width: 3em; }
 .qw-title-remove:hover { color: #b42318; background: rgba(180, 35, 24, 0.08); }
 /* No title: a faint "Add title" in the top margin, on hover only (zero height in the flow). */
 .qw-title-add {
@@ -335,7 +340,14 @@
 }
 
 /* `:::: columns` with `::: {.column width=...}` inside: side by side (BlockViews DivView). */
-.qw-columns { margin: 0 0 var(--pv-pgap, 1em); }
+.qw-columns { position: relative; margin: 0 0 var(--pv-pgap, 1em); }
+/* The lines between columns: drag to resize (nodeviews/ColumnsResizer.tsx). */
+.qw-col-resizers { position: absolute; inset: 0; pointer-events: none; user-select: none; }
+.qw-col-resizer { position: absolute; top: 0; bottom: 0; width: 9px; margin-left: -4.5px; cursor: col-resize; pointer-events: auto; }
+.qw-col-resizer::after { content: ''; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: var(--qw-accent, #2f6fdb); opacity: 0; transition: opacity 0.15s; }
+.qw-columns:hover > .qw-col-resizers .qw-col-resizer::after { opacity: 0.35; }
+.qw-col-resizer:hover::after, .qw-col-resizers.is-dragging .qw-col-resizer::after { opacity: 0.9; }
+.qw-col-resizers.is-dragging { cursor: col-resize; }
 .qw-columns-body > [data-node-view-content-react] { display: flex; gap: 1.2em; align-items: flex-start; }
 .qw-columns-body > [data-node-view-content-react] > .react-renderer { display: contents; }
 .qw-columns-body > [data-node-view-content-react] > * { flex: 1 1 0; min-width: 0; }

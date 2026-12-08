@@ -82,21 +82,92 @@ export function yamlParts(src: string): { open: string; inner: string; close: st
 
 
 /**
- * Edit top-level keys of a YAML mapping at the text level, so untouched keys (and comments, quoting,
- * spacing) stay byte-for-byte. Replaced values are re-serialised with the `yaml` package.
+ * A front-matter `set` value `{ [RAW_YAML]: text }` stands for YAML text to splice in as written (so
+ * clients that only pass `set` can send raw YAML); the web Details pane uses it.
  */
-export function patchYamlText(inner: string, set: Record<string, unknown>, unset: string[]): string {
+export const RAW_YAML = '$qwrite-yaml';
+
+/** Separate `set` values that are raw YAML text (see RAW_YAML) from plain ones; `raw` adds to them. */
+export function splitRawYaml(
+  set: Record<string, unknown>,
+  raw?: Record<string, unknown>,
+): { set: Record<string, unknown>; raw: Record<string, string> } {
+  const plain: Record<string, unknown> = {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(set)) {
+    const r = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>)[RAW_YAML] : undefined;
+    if (typeof r === 'string' && Object.keys(v as object).length === 1) out[k] = r;
+    else plain[k] = v;
+  }
+  for (const [k, v] of Object.entries(raw ?? {})) if (typeof v === 'string') out[k] = v;
+  return { set: plain, raw: out };
+}
+
+/** Parse a YAML value snippet typed by the user (the text of one key's value); throws a 400 if it is not valid. */
+function parseSnippet(key: string, snippet: string): YAML.Document {
+  if (/^(?:---|\.\.\.)[ \t]*$/m.test(snippet)) throw new HttpError(400, `${key}: a line of only "---" or "..." is not allowed here`);
+  const d = YAML.parseDocument(snippet);
+  if (d.errors.length) throw new HttpError(400, `${key}: not valid YAML: ${d.errors[0].message}`);
+  return d;
+}
+
+/**
+ * `key: <snippet>` as top-level YAML text, the snippet kept verbatim (comments and all), only indented.
+ * A block mapping or list goes on the lines below the key; anything else starts on the key's line.
+ */
+export function yamlKeyText(key: string, snippet: string): string {
+  const d = parseSnippet(key, snippet);
+  const k = YAML.stringify(key).replace(/\n$/, '');
+  const body = snippet.replace(/\r\n?/g, '\n').replace(/\s+$/, '');
+  if (body === '') return `${k}:\n`;
+  const lines = body.split('\n');
+  const ind = (l: string) => (l.trim() === '' ? '' : '  ' + l);
+  const c = d.contents;
+  if (YAML.isCollection(c) && !c.flow) return `${k}:\n${lines.map(ind).join('\n')}\n`;
+  return `${k}: ${lines[0]}\n${lines.slice(1).map((l) => ind(l) + '\n').join('')}`;
+}
+
+/**
+ * Edit top-level keys of a YAML mapping at the text level, so untouched keys (and comments, quoting,
+ * spacing) stay byte-for-byte. Replaced values are re-serialised with the `yaml` package; `raw` values
+ * are YAML text typed by the user, spliced in verbatim (so their comments survive), after checking
+ * that they parse and read back as the same value.
+ */
+export function patchYamlText(inner: string, set: Record<string, unknown>, unset: string[], raw: Record<string, string> = {}): string {
   const doc = YAML.parseDocument(inner);
   if (doc.errors.length) throw new HttpError(400, `front matter is not valid YAML: ${doc.errors[0].message}`);
-  const dump = (k: string, v: unknown) => YAML.stringify({ [k]: v }, { lineWidth: 0 });
+  const dump = (k: string, v: unknown) => (k in raw ? yamlKeyText(k, raw[k]) : YAML.stringify({ [k]: v }, { lineWidth: 0 }));
+  set = { ...set };
+  for (const k of Object.keys(raw)) set[k] = undefined;
   const map = doc.contents;
   if (map && !YAML.isMap(map)) throw new HttpError(400, 'front matter is not a mapping');
   if (map && map.flow) {
     // Flow mapping: fall back to re-serialising the document.
-    for (const [k, v] of Object.entries(set)) doc.set(k, v);
+    for (const [k, v] of Object.entries(set)) doc.set(k, k in raw ? parseSnippet(k, raw[k]).contents : v);
     for (const k of unset) doc.delete(k);
     return doc.toString({ lineWidth: 0 });
   }
+  const out = patchBlockMap(inner, map as YAML.YAMLMap | null | undefined, set, unset, dump, new Set(Object.keys(raw)));
+  if (Object.keys(raw).length) {
+    const check = YAML.parseDocument(out);
+    if (check.errors.length) throw new HttpError(400, `the change would make the front matter invalid: ${check.errors[0].message}`);
+    const got = check.toJS() as Record<string, unknown> | null;
+    for (const k of Object.keys(raw)) {
+      const want = JSON.stringify(parseSnippet(k, raw[k]).toJS() ?? null);
+      if (JSON.stringify(got?.[k] ?? null) !== want) throw new HttpError(400, `${k}: the YAML could not be inserted as written (check its indentation)`);
+    }
+  }
+  return out;
+}
+
+function patchBlockMap(
+  inner: string,
+  map: YAML.YAMLMap | null | undefined,
+  set: Record<string, unknown>,
+  unset: string[],
+  dump: (k: string, v: unknown) => string,
+  rawKeys: Set<string>,
+): string {
   const edits: Array<{ start: number; end: number; text: string }> = [];
   const added: string[] = [];
   const existing = new Map<string, YAML.Pair>();
@@ -120,7 +191,9 @@ export function patchYamlText(inner: string, set: Record<string, unknown>, unset
       continue;
     }
     const keyStart = (p.key as YAML.Node).range![0];
-    const end = valueEnd(p);
+    let end = valueEnd(p);
+    // A raw value replaces a comment at the end of its line too (the snippet carries its own).
+    if (rawKeys.has(k) && inner[end - 1] !== '\n') end += /^[ \t]*(?:#[^\n]*)?/.exec(inner.slice(end))![0].length;
     // A block value's range (a `- item` list) ends after its last newline: keep that newline.
     edits.push({ start: keyStart, end, text: dump(k, v).replace(/\n$/, '') + (inner[end - 1] === '\n' ? '\n' : '') });
   }
@@ -987,9 +1060,20 @@ export class DocService {
 
   // ------------------------------------------------------------------ front matter
 
-  async patchFrontMatter(req: { baseVersion?: string; set?: Record<string, unknown>; unset?: string[] }): Promise<SaveResponse> {
+  /**
+   * `set` values are serialised; `raw` values are YAML text for a key's value, kept as written (comments
+   * included); `unset` keys are removed. Keys not named keep their bytes.
+   */
+  async patchFrontMatter(req: {
+    baseVersion?: string;
+    set?: Record<string, unknown>;
+    unset?: string[];
+    raw?: Record<string, string>;
+  }): Promise<SaveResponse> {
     return this.locked(async () => {
-      const set = req.set ?? {};
+      const { set: plain, raw } = splitRawYaml(req.set ?? {}, req.raw);
+      const set: Record<string, unknown> = { ...plain };
+      for (const k of Object.keys(raw)) set[k] = undefined;
       const unset = req.unset ?? [];
       const merged = req.baseVersion !== undefined && req.baseVersion !== hashText(this.known);
       const text = this.known;
@@ -1002,12 +1086,10 @@ export class DocService {
         if (Object.keys(set).length === 0) {
           next = text;
         } else {
-          const doc = new YAML.Document({});
-          for (const [k, v] of Object.entries(set)) doc.set(k, v);
-          next = `---\n${doc.toString({ lineWidth: 0 })}---\n\n${text}`;
+          next = `---\n${patchYamlText('', plain, [], raw)}---\n\n${text}`;
         }
       } else {
-        const inner = patchYamlText(y.inner, set, unset);
+        const inner = patchYamlText(y.inner, plain, unset, raw);
         next = y.open + inner + y.close + y.rest + text.slice(blocks[0].source.length);
       }
       if (next !== this.known) {

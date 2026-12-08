@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { readReferenceDoc, referenceDocFor, referenceDocPath } from '../src/refdoc.js';
 import { crc32, writeZip } from '../src/tableNote.js';
 import { isTypstFormat, usesUnnumberedIds } from '../src/typstLabels.js';
-import { unwrapFloatTablesXml } from '../src/docxFloats.js';
+import { addDefaultTableRulesXml, unwrapFloatTablesXml } from '../src/docxFloats.js';
 
 const JQAS = path.resolve(import.meta.dirname, './fixtures/templates/jqas/reference.docx');
 
@@ -119,6 +119,25 @@ describe('unwrapFloatTablesXml', () => {
     expect(out).not.toContain('<w:tbl>');
     expect(out).toContain('<w:pStyle w:val="Compact" /><w:keepNext />');
     expect(out.match(/keepNext/g)).toHaveLength(1);
+  });
+
+  it('writes no-border tblBorders into layout wrappers it leaves, not into data tables or callouts', () => {
+    const look = '<w:tblLook w:firstRow="0" w:val="0000" />';
+    const layout = `<w:tbl><w:tblPr><w:tblStyle w:val="Table" /><w:tblLayout w:type="fixed" />${look}</w:tblPr><w:tblGrid><w:gridCol w:w="1" /><w:gridCol w:w="1" /></w:tblGrid><w:tr><w:tc><w:bookmarkStart w:id="3" w:name="fig-b" /><w:p /></w:tc><w:tc><w:p><w:r><w:drawing>x</w:drawing></w:r></w:p></w:tc></w:tr></w:tbl>`;
+    const header = `<w:tbl><w:tblPr><w:tblStyle w:val="Table" /><w:tblLook w:firstRow="1" w:val="0020" /></w:tblPr><w:tblGrid><w:gridCol w:w="1" /></w:tblGrid><w:tr><w:tc><w:p /></w:tc></w:tr></w:tbl>`;
+    const callout = `<w:tbl><w:tblPr><w:tblStyle w:val="Table" />${look}<w:tblBorders><w:left w:val="single" /></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="1" /></w:tblGrid><w:tr><w:tc><w:p><w:r><w:drawing>x</w:drawing></w:r></w:p></w:tc></w:tr></w:tbl>`;
+    const out = unwrapFloatTablesXml(`${layout}${header}${callout}`)!;
+    expect(out.match(/<w:bottom w:val="nil" \/>/g)).toHaveLength(1);
+    expect(out.indexOf('<w:tblBorders>')).toBeLessThan(out.indexOf('<w:tblLayout'));
+    expect(out.endsWith(`${header}${callout}`)).toBe(true);
+  });
+
+  it("adds top and bottom rules to Pandoc's default Table style once, leaving styles with borders alone", () => {
+    const styles = '<w:styles><w:style w:default="1" w:styleId="Table" w:type="table"><w:tblPr><w:tblInd w:w="0" /><w:tblCellMar><w:top w:w="0" /></w:tblCellMar></w:tblPr><w:tblStylePr w:type="firstRow"><w:tblPr /></w:tblStylePr></w:style></w:styles>';
+    const out = addDefaultTableRulesXml(styles)!;
+    expect(out).toContain('<w:tblInd w:w="0" /><w:tblBorders><w:top w:val="single" w:sz="8"');
+    expect(out).toMatch(/<w:bottom w:val="single" w:sz="8"[^>]*\/><\/w:tblBorders><w:tblCellMar>/);
+    expect(addDefaultTableRulesXml(out)).toBeNull();
   });
 
   it('leaves data tables, multi-cell layouts and callouts alone', () => {

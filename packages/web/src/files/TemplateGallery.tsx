@@ -20,10 +20,10 @@ export const useKindFilter = (): [KindFilter, (k: KindFilter) => void] => [useSt
 /** Does something of this kind pass the filter? */
 export const matchesKind = (filter: KindFilter, kind: 'document' | 'slides' | undefined): boolean => filter === 'all' || (kind ?? 'document') === filter;
 
-/** The "All · Documents · Slide decks" toggle. */
+/** The "All · Documents · Presentations" toggle. */
 export function KindToggle() {
   const [kind, setKind] = useKindFilter();
-  const opts: Array<[KindFilter, string]> = [['all', 'All'], ['document', 'Documents'], ['slides', 'Slide decks']];
+  const opts: Array<[KindFilter, string]> = [['all', 'All'], ['document', 'Documents'], ['slides', 'Presentations']];
   return (
     <div className="qw-seg qw-kind-filter" role="group" aria-label="Show">
       {opts.map(([k, label]) => (

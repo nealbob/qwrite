@@ -77,7 +77,10 @@ describe('file dialog API', () => {
     expect((await call('POST', '/api/fs/open', { path: path.join(dir, 'x.txt') })).status).toBe(400);
     expect((await call('POST', '/api/fs/open', { path: path.join(dir, 'missing.qmd') })).status).toBe(404);
     expect((await call('POST', '/api/fs/open', { path: 'other.qmd' })).status).toBe(400);
-    expect((await call('POST', '/api/fs/open', { path: dir })).status).toBe(400);
+    // A folder with several documents and none named after it: choose one.
+    const several = await call('POST', '/api/fs/open', { path: dir });
+    expect(several.status).toBe(409);
+    expect(several.json.error).toMatch(/several documents/);
     expect((await call('POST', '/api/fs/open', { path: other })).status).toBe(200);
     expect((await call('GET', '/api/doc')).json.name).toBe('other.qmd');
 
@@ -113,6 +116,34 @@ describe('file dialog API', () => {
     const copy = path.join(dir, 'Chosen copy');
     expect((await call('POST', '/api/fs/save-as', { path: copy, folder: true })).json.path).toBe(path.join(copy, 'Chosen copy.qmd'));
     expect((await call('POST', '/api/fs/new', { path: dir, folder: true })).status).toBe(409);
+  });
+
+  it('opens a document by its folder', async () => {
+    const { call, dir } = await start();
+    const report = path.join(dir, 'Report');
+    expect((await call('POST', '/api/fs/new', { path: report })).status).toBe(200);
+    await fs.writeFile(path.join(report, 'notes.qmd'), 'Notes\n');
+    await call('POST', '/api/fs/close');
+    // The file named after the folder, though another is there.
+    let r = await call('POST', '/api/fs/open', { path: report });
+    expect(r.status).toBe(200);
+    expect(r.json.path).toBe(path.join(report, 'Report.qmd'));
+    // The only .qmd in a folder (a README beside it does not count).
+    const lone = path.join(dir, 'Lone');
+    await fs.mkdir(lone);
+    await fs.writeFile(path.join(lone, 'draft.qmd'), 'Draft\n');
+    await fs.writeFile(path.join(lone, 'README.md'), 'Read me\n');
+    expect((await call('POST', '/api/fs/open', { path: lone })).json.path).toBe(path.join(lone, 'draft.qmd'));
+    // None: a clear error.
+    const empty = path.join(dir, 'Empty');
+    await fs.mkdir(empty);
+    r = await call('POST', '/api/fs/open', { path: empty });
+    expect(r.status).toBe(404);
+    expect(r.json.error).toMatch(/no \.qmd file/);
+    // Recent documents are listed by their own folder, with the folder that is in; one without, by its file.
+    const recent = (await call('GET', '/api/fs/recent')).json.recent;
+    expect(recent[0]).toMatchObject({ path: path.join(lone, 'draft.qmd'), label: 'draft.qmd', where: lone });
+    expect(recent.find((x: any) => x.path === path.join(report, 'Report.qmd'))).toMatchObject({ label: 'Report', where: dir });
   });
 
   it('save-as copies the document with its files into a folder of its own, switches, and never overwrites', async () => {
@@ -224,19 +255,33 @@ describe('new documents and text that predates the history', () => {
     expect(again.result.content[0].text).toMatch(/already exists/);
   });
 
-  it('New from template credits the starter text to the template, so nobody is asked who wrote it', async () => {
+  it('New from template credits the starter text to "Template", so nobody is asked who wrote it', async () => {
     const { call, dir } = await start(false);
     const file = path.join(dir, 'annual.qmd');
     const r = await call('POST', '/api/fs/new', { path: file, template: 'report' });
     expect(r.status).toBe(200);
     const origin = (await call('GET', '/api/origin')).json;
-    expect(origin).toMatchObject({ author: 'Template: Report', authorKind: 'human' });
+    expect(origin).toMatchObject({ author: 'Template', authorKind: 'human' });
     const stats = (await call('GET', '/api/stats')).json;
-    // Neither the user nor an AI.
-    expect(stats.authors).toEqual([expect.objectContaining({ name: 'Template: Report', kind: 'human', self: false })]);
+    // Neither the user nor an AI, in a neutral colour of its own.
+    expect(stats.authors).toEqual([expect.objectContaining({ name: 'Template', kind: 'human', self: false, color: 'template' })]);
+    // The authorship view says so too.
+    const ch = (await call('GET', '/api/changes')).json;
+    expect(ch.changes).toEqual([]);
+    expect(ch.authorship.some((a: any) => a.author === 'Template' && a.self === false)).toBe(true);
+    expect(ch.authors).toContainEqual(expect.objectContaining({ name: 'Template', self: false, color: 'template' }));
     // The start screen's gallery knows it: title, template, its picture.
     const cards = (await call('GET', '/api/fs/recent-cards')).json.cards;
     expect(cards.find((x: any) => x.path === r.json.path)).toMatchObject({ title: 'The State of the Fields', author: 'Example Institute', template: 'report', templateTitle: 'Report', thumb: 'template', thumbPending: false, place: expect.stringMatching(/annual$/) });
+  });
+
+  it('a blank new document: the title it was given is the user’s, nothing is "Pre-existing"', async () => {
+    const { call, dir } = await start(false);
+    const r = await call('POST', '/api/fs/new', { path: path.join(dir, 'notes.qmd'), title: 'Field notes' });
+    expect(r.status).toBe(200);
+    const ch = (await call('GET', '/api/changes')).json;
+    expect(ch.authorship.every((a: any) => a.self !== false)).toBe(true);
+    expect(ch.authors.map((a: any) => a.name)).not.toContain('Pre-existing');
   });
 
   it('create_document can start from a template: the starter, the template installed, its pictures copied', async () => {
@@ -255,7 +300,7 @@ describe('new documents and text that predates the history', () => {
     expect(none.result.isError).toBe(true);
   });
 
-  it('a file written to disk first: its text is "Before QWrite" until someone says who wrote it', async () => {
+  it('a file written to disk first: its text is "Pre-existing" in the statistics and the authorship view', async () => {
     const { call, dir } = await start(false);
     const file = path.join(dir, 'cv.qmd');
     await fs.writeFile(file, CV, 'utf8');
@@ -264,14 +309,24 @@ describe('new documents and text that predates the history', () => {
     expect(origin.sha).toMatch(/^[0-9a-f]{40}$/);
     expect(origin.words).toBeGreaterThan(15);
     expect(origin.author).toBeNull();
-    let stats = (await call('GET', '/api/stats')).json;
-    expect(stats.authors.map((a: any) => [a.name, !!a.unknown])).toEqual([['Before QWrite', true]]);
+    const stats = (await call('GET', '/api/stats')).json;
+    expect(stats.authors.map((a: any) => [a.name, !!a.unknown, a.color])).toEqual([['Pre-existing', true, 'prehistory']]);
+    let ch = (await call('GET', '/api/changes')).json;
+    expect(ch.authors).toContainEqual(expect.objectContaining({ name: 'Pre-existing', self: false, color: 'prehistory' }));
+    const pre = (a: any) => a.author === 'Pre-existing' && a.self === false;
+    expect(ch.authorship.filter(pre).map((a: any) => CV.slice(a.start, a.end)).join('')).toContain('Led the data science team');
+    // The user edits it: the new words are theirs, the rest stays Pre-existing.
+    const doc = (await call('GET', '/api/doc')).json;
+    const text = doc.text.replace('five years', 'six years');
+    expect((await call('PUT', '/api/doc/text', { baseVersion: doc.version, text })).status).toBe(200);
+    ch = (await call('GET', '/api/changes')).json;
+    const at = (w: string) => ch.authorship.find((a: any) => a.start <= text.indexOf(w) && text.indexOf(w) < a.end);
+    expect(at('six')).toMatchObject({ self: true });
+    expect(at('forecasting')).toMatchObject({ author: 'Pre-existing', self: false });
+    // An older answer to "who wrote it?" still counts.
     const r = await call('POST', '/api/attribute', { shas: [origin.sha], author: 'Claude', authorKind: 'ai' });
     expect(r.status).toBe(200);
-    expect(r.json.changes).toEqual([]); // nothing becomes pending
-    expect((await call('GET', '/api/origin')).json.author).toBe('Claude');
-    stats = (await call('GET', '/api/stats')).json;
-    expect(stats.authors.map((a: any) => [a.name, a.kind])).toEqual([['Claude', 'ai']]);
+    expect((await call('GET', '/api/stats')).json.authors.map((a: any) => a.name)).toContain('Claude');
   });
 });
 

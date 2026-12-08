@@ -62,4 +62,35 @@ describe('report', () => {
     expect(roleOf(s.authors.find((a) => a.name === 'Claude')!)).toBe('drafting and editing');
     expect(renderReport(s)).not.toContain('AI-use statement');
   });
+  it('labels text that was already in the file "Pre-existing", and a template starter "Template", in neutral greys', () => {
+    const h = historyStats([
+      { text: 'The river runs dry in summer. Farmers sell water to towns.\n', author: 'Pre-existing', authorKind: 'human', self: false, date: '2026-01-01T10:00:00Z' },
+      { text: 'The river runs dry in summer. Farmers sell water to towns. Prices rise.\n', author: 'Neal', authorKind: 'human', self: true, date: '2026-01-02T10:00:00Z' },
+    ]);
+    const { authors: _a, wordPos: _p, wordAuthor: _w, ...history } = h;
+    const s: StatsResponse = {
+      ...sample(),
+      history,
+      authors: h.authors.map((a) => ({ ...a, color: a.self ? 'human' : 'prehistory', ...(a.self ? {} : { unknown: true }), accepted: 0, rejected: 0, comments: 0 })),
+      map: [],
+      origin: { sha: 'abc', words: 11, author: null },
+    };
+    const html = renderReport(s);
+    expect(html).toContain('Pre-existing<em>already in the file</em>');
+    expect(html).toContain('#8f959e');
+    expect(html).toContain('shown as Pre-existing');
+    expect(html).not.toContain('author not recorded');
+    expect(roleOf(s.authors[0])).toBe('already in the file');
+    // Created from a template: credited to "Template".
+    const t: StatsResponse = {
+      ...s,
+      authors: s.authors.map((a) => (a.self ? a : { ...a, name: 'Template', color: 'template', unknown: undefined })),
+      origin: { sha: 'abc', words: 11, author: 'Template' },
+    };
+    const th = renderReport(t);
+    expect(th).toContain('Template<em>starter text</em>');
+    expect(th).toContain('#6f8499');
+    expect(th).toContain('came from the template');
+    expect(roleOf(t.authors[0])).toBe('from the template');
+  });
 });

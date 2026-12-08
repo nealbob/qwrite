@@ -77,6 +77,12 @@ export interface ComputeOptions {
    * affected. Regions with no AI edit keep their human author.
    */
   absorbHuman?: boolean;
+  /**
+   * Who wrote the baseline text (ranges over `versions[0].text`), for the authorship ranges: baseline
+   * text still in the current text keeps these authors instead of `versions[0]`'s. Changes are not
+   * affected. Gaps fall back to `versions[0]`.
+   */
+  baseAuthorship?: Array<Pick<AuthorRange, 'start' | 'end' | 'author' | 'authorKind' | 'self'>>;
 }
 
 export function computeChanges(versions: Version[], opts: ComputeOptions = {}): ChangeSet & { authorship: AuthorRange[] } {
@@ -143,20 +149,38 @@ export function computeChanges(versions: Version[], opts: ComputeOptions = {}): 
   }
   const baseDelBy: number[] = [];
   const curInsBy: number[] = [];
-  for (let k = 0; k < itemTok.length; k++) {
+  /** For each current token from the baseline: its index among the baseline tokens (else -1). */
+  const curBaseIdx: number[] = [];
+  for (let k = 0, b = 0; k < itemTok.length; k++) {
     if (itemIns[k] === 0) baseDelBy.push(itemDel[k]);
-    if (itemDel[k] < 0) curInsBy.push(itemIns[k]);
+    if (itemDel[k] < 0) {
+      curInsBy.push(itemIns[k]);
+      curBaseIdx.push(itemIns[k] === 0 ? b : -1);
+    }
+    if (itemIns[k] === 0) b++;
   }
 
   // ---- authorship ----
   const authorship: AuthorRange[] = [];
   {
+    const baseAuth = opts.baseAuthorship?.length ? opts.baseAuthorship : null;
+    const baseTokOff = baseAuth ? offsets(baseToks) : [];
+    let r = 0;
+    /** Who wrote baseline token `i` (baseAuthorship), else versions[0]. */
+    const baseWho = (i: number) => {
+      if (!baseAuth || i < 0) return versions[0];
+      const at = baseTokOff[i];
+      while (r > 0 && baseAuth[r].start > at) r--;
+      while (r < baseAuth.length - 1 && baseAuth[r].end <= at) r++;
+      const a = baseAuth[r];
+      return a.start <= at && at < a.end ? a : versions[0];
+    };
     let pos = 0;
     for (let j = 0; j < curToks.length; j++) {
       const v = curInsBy[j] ?? 0;
       const len = curToks[j].text.length;
       const last = authorship[authorship.length - 1];
-      const ver = versions[v];
+      const ver = v === 0 ? baseWho(curBaseIdx[j] ?? -1) : versions[v];
       if (last && last.author === ver.author && last.authorKind === ver.authorKind && isSelf(last) === isSelf(ver)) last.end += len;
       else authorship.push({ start: pos, end: pos + len, author: ver.author, authorKind: ver.authorKind, ...(ver.self !== undefined ? { self: ver.self } : {}) });
       pos += len;

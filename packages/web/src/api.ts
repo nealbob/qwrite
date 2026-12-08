@@ -46,7 +46,6 @@ import type {
   MemoryResponse,
   MemoryScope,
   StatsResponse,
-  OriginResponse,
 } from '@qwrite/core/types';
 
 export class ApiError extends Error {
@@ -125,7 +124,6 @@ export const api = {
   setProfile: (p: { displayName: string | null }) => call<ProfileInfo>('PATCH', '/api/profile', p),
   getDoc: () => call<DocPayload>('GET', '/api/doc'),
   stats: () => call<StatsResponse>('GET', '/api/stats'),
-  origin: () => call<OriginResponse>('GET', '/api/origin'),
   saveStats: (path: string, html: string, overwrite = false) => call<{ path: string }>('POST', '/api/stats/save', { path, html, overwrite }),
   saveBlocks: (req: SaveBlocksRequest) => call<SaveResponse>('PUT', '/api/doc/blocks', req),
   saveText: (req: SaveTextRequest) => call<SaveResponse>('PUT', '/api/doc/text', req),

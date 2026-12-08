@@ -11,7 +11,7 @@ ipcRenderer.on('qwrite:flush', async () => {
 });
 
 contextBridge.exposeInMainWorld('qwriteDesktop', {
-  version: 3,
+  version: 4,
   platform: process.platform,
   pick: (opts) => ipcRenderer.invoke('qwrite:pick', opts),
   openPath: (p) => ipcRenderer.invoke('qwrite:openPath', p),

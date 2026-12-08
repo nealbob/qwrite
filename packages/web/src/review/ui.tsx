@@ -21,7 +21,7 @@ import { byFilter, countsByAuthor, type AuthorBook } from './authors';
 import { PageStatus } from '../ui/Page';
 import { ContextMenu } from '../ui/ContextMenu';
 import './review.css';
-import { openStats, useStatsOpen } from '../stats/store';
+import { openStats } from '../stats/store';
 
 export function useReview<S>(select: (s: ReviewState) => S): S {
   return useStore(useController().review.store, select);
@@ -552,25 +552,24 @@ function CommentComposer() {
   const c = useController();
   const comp = useReview((s) => s.composer);
   const [body, setBody] = useState('');
-  const [toAi, setToAi] = useState(false);
   useEffect(() => {
     if (comp) setBody('');
   }, [comp]);
   if (!comp) return null;
   const post = async () => {
-    if (await c.review.addComment(body, toAi)) setBody('');
+    if (await c.review.addComment(body, false)) setBody('');
   };
   const left = Math.max(8, Math.min(comp.rect.left - 20, window.innerWidth - 340));
   const top = Math.min(comp.rect.bottom + 8, window.innerHeight - 200);
   return (
     <div className="qw-popover qw-composer" style={{ left, top }}>
-      <div className="qw-pop-title">{comp.point ? 'Comment here' : 'Comment on selection'}</div>
+      <div className="qw-pop-title">{comp.point ? 'Comment' : 'Comment on selection'}</div>
       <textarea
         className="qw-input"
         rows={3}
         autoFocus
         value={body}
-        placeholder={toAi ? 'Ask the AI…' : 'Write a comment…'}
+        aria-label="Comment"
         onChange={(e) => setBody(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void post();
@@ -578,12 +577,6 @@ function CommentComposer() {
         }}
       />
       <div className="qw-row">
-        <label
-          className="qw-check"
-          title="Address this comment to the AI. The AI's 'comments left for me' workflow (list_comments with to: ai) only picks up comments addressed to it; others are still visible to it but treated as notes for you or your co-authors."
-        >
-          <input type="checkbox" checked={toAi} onChange={(e) => setToAi(e.target.checked)} /> Ask AI
-        </label>
         <div className="qw-tb-spacer" />
         <button className="qw-btn qw-btn-sm" onClick={() => c.review.closeComposer()}>
           Cancel
@@ -672,8 +665,8 @@ function SelectionCommentButton({ editor }: { editor: Editor | null }) {
   );
 }
 
-/** Me / the document's AI authors / Other…: who wrote some text. Used by the outside-edit and origin prompts. */
-export function AuthorPicker({ onPick }: { onPick: (name: string, human: boolean) => void }) {
+/** Me / the document's AI authors / Other…: who wrote some text. Used by the outside-edit prompt. */
+function AuthorPicker({ onPick }: { onPick: (name: string, human: boolean) => void }) {
   const book = useBook();
   const user = useAppState((s) => s.payload?.user ?? '');
   const [other, setOther] = useState<string | null>(null);
@@ -741,34 +734,6 @@ function OutsideEditPrompt() {
   );
 }
 
-/**
- * Asked once per document: the file already held text when QWrite started its history, and a file
- * carries no author. Answering credits that start version (document statistics); closing
- * leaves it as "Before QWrite" (author not recorded).
- */
-function OriginPrompt() {
-  const c = useController();
-  const prompt = useReview((s) => s.originPrompt);
-  const outside = useReview((s) => s.outsidePrompt);
-  const statsOpen = useStatsOpen(); // the statistics dialog asks the same question
-  if (!prompt || outside || statsOpen) return null;
-  return (
-    <div className="qw-outside-prompt qw-origin-prompt" role="dialog" aria-label="Who wrote the existing text?">
-      <div className="qw-row">
-        <strong>
-          This document already had {prompt.words.toLocaleString()} words when QWrite started tracking it. Who wrote them?
-        </strong>
-        <div className="qw-tb-spacer" />
-        <button className="qw-icon-btn qw-icon-sm" aria-label="Not now" title="Not now (left as “author not recorded”; ask again from Document statistics)" onClick={() => c.review.dismissOrigin()}>
-          <X size={16} aria-hidden />
-        </button>
-      </div>
-      <div className="qw-muted qw-small">A file carries no author, so QWrite cannot tell. This is used for document statistics; your text and changes are not affected.</div>
-      <AuthorPicker onPick={(name, human) => void c.review.answerOrigin(name, human ? 'human' : 'ai')} />
-    </div>
-  );
-}
-
 /** Active change/thread highlighting and the flash animation, as dynamic CSS. */
 function ReviewStyles() {
   const active = useReview((s) => s.activeChange);
@@ -807,7 +772,6 @@ export function ReviewOverlays({ editor }: { editor: Editor | null }) {
     <>
       <ReviewStyles />
       <OutsideEditPrompt />
-      <OriginPrompt />
       <ChangePopover />
       <CommentComposer />
       <SelectionCommentButton editor={editor} />

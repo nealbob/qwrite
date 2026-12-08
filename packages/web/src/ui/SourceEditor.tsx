@@ -14,6 +14,12 @@ import { NO_SOURCE_FMT, sourceFmt, sourceTick } from '../source/state';
 import { citeExtensions, setCiteContext, type CiteContext } from '../source/cite';
 import type { AppState } from '../state/app';
 import type { DocController } from '../editor/controller';
+import { cmFind, cmFindTarget } from '../find/cmFind';
+import { registerFindTarget, unregisterFindTarget } from '../find/store';
+
+/** CodeMirror's search keys, less the ones the app's find bar takes (Ctrl+F, F3, Ctrl+G and their Shift forms). */
+const FIND_BAR_KEYS = new Set(['Mod-f', 'F3', 'Shift-F3', 'Mod-g', 'Shift-Mod-g']);
+const editorSearchKeys = searchKeymap.filter((b) => !b.key || !FIND_BAR_KEYS.has(b.key));
 
 /** What source-mode citation help needs from the app (state, and the Zotero search / import). */
 const citeContextOf = (c: DocController): CiteContext => {
@@ -81,6 +87,7 @@ export function SourceEditor({ active = true }: { active?: boolean }) {
           history(),
           search({ top: true }),
           highlightSelectionMatches(),
+          cmFind(),
           searchTheme,
           drawSelection(),
           highlightActiveLine(),
@@ -96,7 +103,7 @@ export function SourceEditor({ active = true }: { active?: boolean }) {
             { key: 'Mod-u', run: (v) => run(v, wrapInline('underline')) },
             { key: 'Mod-e', run: (v) => run(v, wrapInline('code')) },
             { key: 'Mod-k', run: (v) => run(v, insertLink('https://')) },
-            ...searchKeymap,
+            ...editorSearchKeys,
             ...defaultKeymap,
             ...historyKeymap,
             indentWithTab,
@@ -112,6 +119,7 @@ export function SourceEditor({ active = true }: { active?: boolean }) {
     const setFontSize = () => (el.style.fontSize = `${sourcePrefs.get().fontSize}px`);
     setFontSize();
     const view = new EditorView({ parent: el, state: makeState(c.sourceText, c.sourceCursor) });
+    const findTarget = cmFindTarget(view);
     const offPrefs = sourcePrefs.subscribe(() => {
       const p = prefsExt();
       setFontSize();
@@ -166,10 +174,12 @@ export function SourceEditor({ active = true }: { active?: boolean }) {
         view.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'start', yMargin: 80 }) });
         publish(view.state);
         c.sourceView = handle;
+        registerFindTarget('source', findTarget);
         view.focus();
       },
       deactivate: () => {
         c.sourceView = null;
+        unregisterFindTarget('source', findTarget);
         sourceFmt.set(NO_SOURCE_FMT);
       },
     };
@@ -178,6 +188,7 @@ export function SourceEditor({ active = true }: { active?: boolean }) {
       offStore();
       life.current = null;
       c.sourceView = null;
+      unregisterFindTarget('source', findTarget);
       sourceFmt.set(NO_SOURCE_FMT);
       view.destroy();
     };

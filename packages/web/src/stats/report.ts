@@ -3,7 +3,7 @@
  * no external resources): the same string is shown in the dialog, saved as a file and printed, so
  * what you share is exactly what you saw. Pure functions of the StatsResponse.
  */
-import type { StatsAuthor, StatsResponse } from '@qwrite/core/types';
+import { isTemplateAuthor, type StatsAuthor, type StatsResponse } from '@qwrite/core/types';
 
 export interface ReportExtras {
   /** Pages in the editor's page view, when known. */
@@ -50,7 +50,8 @@ const PALETTE = ['#9b2f8f', '#b35900', '#117733', '#7f7413', '#c0475f', '#0f7c8c
 export function authorColor(slot: string): string {
   if (slot === 'human') return '#1d5fb8';
   if (slot === 'outside') return '#6b6359';
-  if (slot === 'prehistory') return '#a3a9b2';
+  if (slot === 'prehistory') return '#8f959e';
+  if (slot === 'template') return '#6f8499';
   const n = Number(slot.replace(/^c/, ''));
   return PALETTE[(Number.isFinite(n) ? n : 0) % PALETTE.length];
 }
@@ -73,13 +74,17 @@ function minutes(m: number): string {
   return `${Math.floor(m / 60)} h ${Math.round(m % 60)} min`;
 }
 
+/** "Template" text: a new document's starter, credited to the template it came from. */
+const fromTemplate = (a: StatsAuthor) => !a.self && (a.color === 'template' || isTemplateAuthor(a.name));
+
 function kindLabel(a: StatsAuthor): string {
-  return a.unknown ? 'author not recorded' : a.self ? 'you' : a.kind === 'ai' ? 'AI' : 'co-author';
+  return a.unknown ? 'already in the file' : fromTemplate(a) ? 'starter text' : a.self ? 'you' : a.kind === 'ai' ? 'AI' : 'co-author';
 }
 
 /** Who did what, in words: drafting vs editing, from the words they have in the final text. */
 export function roleOf(a: StatsAuthor): string {
   if (a.unknown) return 'already in the file';
+  if (fromTemplate(a)) return 'from the template';
   const fin = a.draftingWords + a.editingWords;
   if (!fin) return a.insertedWords ? 'edits did not survive' : a.comments ? 'commented' : '—';
   const d = a.draftingWords / fin;
@@ -327,15 +332,15 @@ function contribution(s: StatsResponse): string {
     </tr>`,
   ).join('');
   const pre = s.history.preHistoryWords;
-  const unknown = s.authors.find((a) => a.unknown);
   const began = s.history.firstDate ? ` (${fmtDate(s.history.firstDate)})` : '';
+  const credit = s.origin.author;
   const preNote =
     pre > 0
-      ? unknown
-        ? `<div class="warn">${fmt(pre)} words predate QWrite’s history${began}; author not recorded.</div>`
-        : s.origin.author
-          ? `<div class="note">${fmt(pre)} words predate QWrite’s history${began}; credited to ${esc(s.origin.author)}.</div>`
-          : ''
+      ? !credit
+        ? `<div class="note">${fmt(pre)} words were already in the file when QWrite started tracking it${began}; they are shown as Pre-existing.</div>`
+        : isTemplateAuthor(credit)
+          ? `<div class="note">${fmt(pre)} words came from the template the document was created from${began}.</div>`
+          : `<div class="note">${fmt(pre)} words predate QWrite’s history${began}; credited to ${esc(credit)}.</div>`
       : '';
   // who edited whom
   const del = s.history.deletions;

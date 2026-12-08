@@ -23,6 +23,19 @@ describe('author colours', () => {
     expect(book.cls('Unknown', 'ai')).toBe('qw-by-ai qw-col-c0');
   });
 
+  it('gives Pre-existing and Template text neutral colours of their own, never "me"', () => {
+    const b = new AuthorBook(
+      [...authors, { name: 'Pre-existing', kind: 'human', self: false, handle: 'pre-existing', color: 'prehistory' }, { name: 'Template', kind: 'human', self: false, handle: 'template', color: 'template' }],
+      'Neal',
+    );
+    expect(b.cls('Pre-existing', 'human')).toBe('qw-by-ai qw-col-prehistory');
+    expect(b.cls('Template', 'human')).toBe('qw-by-ai qw-col-template');
+    // By name alone (an older server's list) and the "Template: <title>" credit of earlier documents.
+    expect(book.cls('Pre-existing', 'ai')).toBe('qw-by-ai qw-col-prehistory');
+    expect(book.cls('Template: Report', 'ai')).toBe('qw-by-ai qw-col-template');
+    expect(b.aiAuthors().map((a) => a.name)).not.toContain('Template');
+  });
+
   it('resolves comment handles to authors', () => {
     expect(book.handle('neal')).toEqual({ name: 'Neal', human: true, cls: 'qw-by-human' });
     expect(book.handle('cursor')).toEqual({ name: 'Cursor', human: false, cls: 'qw-by-ai qw-col-c1' });

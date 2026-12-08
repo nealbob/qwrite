@@ -368,12 +368,16 @@ function startGui() {
   // ---------------------------------------------------------------- bridge (preload.cjs)
   ipcMain.handle('qwrite:pick', async (e, opts) => {
     const parent = BrowserWindow.fromWebContents(e.sender) ?? undefined;
-    const o = { title: opts?.title, defaultPath: opts?.defaultPath, filters: opts?.filters };
+    const o = { title: opts?.title, defaultPath: opts?.defaultPath, filters: opts?.filters, buttonLabel: opts?.buttonLabel || undefined };
+    // 'save': a file name to write; also a new document (or a copy), whose name becomes its folder's: the
+    // save dialog asks for a place and a name in one step, without making the folder first.
     if (opts?.kind === 'save') {
-      const r = await dialog.showSaveDialog(parent, o);
+      const r = await dialog.showSaveDialog(parent, { ...o, nameFieldLabel: opts?.nameFieldLabel || undefined, properties: ['showOverwriteConfirmation', 'createDirectory'] });
       return r.canceled ? null : (r.filePath ?? null);
     }
-    const r = await dialog.showOpenDialog(parent, { ...o, properties: opts?.kind === 'folder' ? ['openDirectory', 'createDirectory', 'promptToCreate'] : ['openFile'] });
+    // 'openFolder': an existing folder (File > Open chooses a document's folder); 'folder': one that may be made here.
+    const properties = opts?.kind === 'openFolder' ? ['openDirectory'] : opts?.kind === 'folder' ? ['openDirectory', 'createDirectory', 'promptToCreate'] : ['openFile'];
+    const r = await dialog.showOpenDialog(parent, { ...o, properties });
     return r.canceled ? null : (r.filePaths[0] ?? null);
   });
   ipcMain.handle('qwrite:openPath', async (_e, p) => {

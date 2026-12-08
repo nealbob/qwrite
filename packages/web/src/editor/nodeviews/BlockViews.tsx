@@ -1,3 +1,4 @@
+import { ColumnsResizer } from './ColumnsResizer';
 import { useMemo } from 'react';
 import { NodeViewContent, NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
 import type { PandocAttr, PandocBlock, PandocInline } from '@qwrite/core/types';
@@ -91,6 +92,7 @@ export function DivView(props: NodeViewProps) {
     return (
       <NodeViewWrapper className={cols ? 'qw-columns' : 'qw-column'} style={!cols && width ? { flexBasis: width, flexGrow: 0 } : undefined} title={cols ? 'Columns (:::: columns)' : `Column (::: {.column${width ? ` width="${width}"` : ''}})`}>
         <NodeViewContent className={cols ? 'qw-columns-body' : undefined} />
+        {cols && <ColumnsResizer props={props} />}
       </NodeViewWrapper>
     );
   }

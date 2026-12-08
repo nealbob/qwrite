@@ -186,6 +186,8 @@ describe('reference.docx generator', () => {
     const f = files(out);
     const st = f['word/styles.xml'];
     expect(style(st, 'TableNote')).toContain('<w:sz w:val="20" />');
+    // booktabs: outer bottom rule under the last row, header rules from the firstRow conditional
+    expect(style(st, 'Table')).toMatch(/<w:tblBorders><w:top w:val="nil" \/><w:left w:val="nil" \/><w:bottom w:val="single" w:sz="8"/);
     expect(style(st, 'FootnoteText')).toContain('<w:sz w:val="20" />');
     expect(style(st, 'VerbatimChar')).toContain('w:ascii="Consolas"');
     expect(style(st, 'Hyperlink')).toContain('<w:color w:val="000000" />');

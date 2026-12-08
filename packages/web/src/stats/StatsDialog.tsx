@@ -12,7 +12,6 @@ import { getPagePrefs } from '../page/prefs';
 import { deckSlideLevel, isDeck, pageTarget } from '../page/style';
 import { deckSlides } from '../page/deck';
 import { closeStats, useStatsOpen } from './store';
-import { AuthorPicker } from '../review/ui';
 import { renderReport, type ReportExtras } from './report';
 import { fileUi, openFileDialog } from '../files/store';
 
@@ -101,18 +100,6 @@ function StatsReport() {
           Refresh
         </button>
       </div>
-      {stats?.origin.sha && !stats.origin.author && stats.authors.some((a) => a.unknown && a.finalWords) && (
-        <div className="qw-stats-origin">
-          <span>
-            <strong>{stats.origin.words.toLocaleString()} words</strong> were already in the file when QWrite started tracking it, so their author is not recorded. Who wrote them?
-          </span>
-          <AuthorPicker
-            onPick={(name, human) =>
-              void c.review.answerOrigin(name, human ? 'human' : 'ai', stats.origin).then(() => load())
-            }
-          />
-        </div>
-      )}
       {error && <div className="qw-banner qw-banner-error">Could not compute the statistics: {error}</div>}
       {!stats && !error && <div className="qw-stats-loading">Reading the history…</div>}
       {stats && <iframe className="qw-stats-frame" title="Document statistics report" sandbox="allow-same-origin" srcDoc={html} />}

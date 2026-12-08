@@ -3,10 +3,19 @@
  * QWrite desktop window. Everything here falls back to browser behaviour when it is absent.
  */
 export interface PickOptions {
-  kind: 'open' | 'save' | 'folder';
+  /**
+   * 'open': a file; 'save': a file name to write (also a new document's place and name, in one step); 'folder': a
+   * folder, which may be made in the dialog; 'openFolder' (version 4; older apps show a file dialog): an existing
+   * folder, as File > Open chooses a document's folder.
+   */
+  kind: 'open' | 'save' | 'folder' | 'openFolder';
   title?: string;
   defaultPath?: string;
   filters?: Array<{ name: string; extensions: string[] }>;
+  /** Version 4: the dialog's OK button ("Create"). */
+  buttonLabel?: string;
+  /** Version 4, macOS: the label of a save dialog's name field. */
+  nameFieldLabel?: string;
 }
 
 export interface DesktopBridge {
