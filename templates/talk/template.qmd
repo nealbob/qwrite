@@ -8,6 +8,16 @@ format:
   talk-revealjs: default
 ---
 
+::: {.cover}
+[{{< meta title >}}]{.cover-title}
+
+[{{< meta subtitle >}}]{.cover-subtitle}
+
+A briefing for the regional land board
+
+[{{< meta author >}}]{.cover-note}
+:::
+
 # Where we are
 
 ## The question

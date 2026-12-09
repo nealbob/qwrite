@@ -710,6 +710,17 @@ describe('slides (kind: slides)', () => {
     expect(typ).toContain('Ann · June 2026');
   });
 
+  it("draws a deck's cover block, when it has one, for its card", () => {
+    const { spec } = parseTemplateYaml('kind: slides\n');
+    const body = '\n::: {.cover}\n[{{< meta title >}}]{.cover-title}\n\nFor the **board**\n\n[{{< meta author >}}]{.cover-note}\n:::\n\n# Next\n';
+    const typ = titleSlideTyp(spec, { title: 'Talk', subtitle: 'Not on the cover', author: [{ name: 'Ann' }], date: 'June 2026' }, body);
+    expect(typ).toContain('[Talk]');
+    expect(typ).toContain('[For the board]');
+    expect(typ).toContain('[Ann]');
+    expect(typ).not.toContain('Not on the cover');
+    expect(typ).not.toContain('June 2026');
+  });
+
   it("a new document from the talk template is a deck on the document's own styles", async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'qwrite-deck-'));
     try {

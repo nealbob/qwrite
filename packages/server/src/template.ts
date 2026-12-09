@@ -1321,7 +1321,7 @@ export async function makeTemplateThumbnail(name: string, into: string, o: { bun
  * Typst source for a deck's title slide, as Reveal.js draws it (the title block, centred, in the title slide's
  * colours), for a picture: the gallery card of a deck template or document. A background picture is left out.
  */
-export function titleSlideTyp(spec: TemplateSpec, meta: Meta): string {
+export function titleSlideTyp(spec: TemplateSpec, meta: Meta, body = ''): string {
   const sl = spec.slides;
   const w = sl?.widthPx ?? 1050;
   const h = sl?.heightPx ?? 700;
@@ -1331,17 +1331,56 @@ export function titleSlideTyp(spec: TemplateSpec, meta: Meta): string {
   const text = (v: unknown): string => (typeof v === 'string' || typeof v === 'number' ? String(v) : Array.isArray(v) ? v.map(text).join(', ') : isObj(v) ? text(v.name) : '');
   const line = (s: string, size: number, color: string, font: string, bold = false) =>
     s ? `#text(size: ${num(size)}pt, fill: rgb("${color}"), font: ${typstStr(font)}${bold ? ', weight: "bold"' : ''})[${s.replace(/[\\#$*_`@<\[\]]/g, (c) => '\\' + c)}]` : '';
-  const parts = [
-    line(text(meta.title), spec.sizes.title, head, spec.fonts.heading, true),
-    line(text(meta.subtitle), spec.sizes.subtitle, fg, spec.fonts.heading),
-    line([text(meta.author), text(meta.date)].filter(Boolean).join(' · '), spec.sizes.body * 0.8, fg, spec.fonts.body),
-  ].filter(Boolean);
+  // A cover block (::: {.cover}) first in the text is the title slide; else the front matter's title block.
+  const cover = coverLines(body, (k) => text(meta[k]));
+  const parts = (
+    cover
+      ? cover.map((c) =>
+          c.kind === 'title'
+            ? line(c.text, spec.sizes.title, head, spec.fonts.heading, true)
+            : c.kind === 'subtitle'
+              ? line(c.text, spec.sizes.subtitle, fg, spec.fonts.heading)
+              : line(c.text, spec.sizes.body * (c.kind === 'note' ? 0.8 : 0.9), fg, spec.fonts.body),
+        )
+      : [
+          line(text(meta.title), spec.sizes.title, head, spec.fonts.heading, true),
+          line(text(meta.subtitle), spec.sizes.subtitle, fg, spec.fonts.heading),
+          line([text(meta.author), text(meta.date)].filter(Boolean).join(' · '), spec.sizes.body * 0.8, fg, spec.fonts.body),
+        ]
+  ).filter(Boolean);
   return [
     `#set page(width: ${w}pt, height: ${h}pt, margin: 40pt, fill: rgb("${bg}"))`,
     '#set par(leading: 0.5em)',
     `#align(center + horizon)[${parts.join('\n\n#v(8pt)\n\n')}]`,
     '',
   ].join('\n');
+}
+
+/**
+ * The lines of a deck's cover block (a `::: {.cover}` div first in the text, after the front matter), with
+ * `{{< meta k >}}` fields filled in and simple markup dropped; null when the deck has none.
+ */
+export function coverLines(body: string, field: (k: string) => string): { kind: 'title' | 'subtitle' | 'note' | 'text'; text: string }[] | null {
+  const m = /^\s*(:{3,})[ \t]*\{[^}\n]*\.cover\b[^}\n]*\}[ \t]*\r?\n([\s\S]*?)\r?\n\1[ \t]*(\r?\n|$)/.exec(body);
+  if (!m) return null;
+  return m[2]
+    .split(/\r?\n[ \t]*\r?\n/)
+    .map((para) => {
+      let kind: 'title' | 'subtitle' | 'note' | 'text' = 'text';
+      let t = para.replace(/\s+/g, ' ').trim();
+      const span = /^\[([\s\S]*)\]\{[^}]*\.cover-(title|subtitle|note)\b[^}]*\}$/.exec(t);
+      if (span) {
+        t = span[1];
+        kind = span[2] as 'title' | 'subtitle' | 'note';
+      }
+      t = t
+        .replace(/\{\{<\s*meta\s+([^\s>]+)\s*>\}\}/g, (_, k: string) => field(k))
+        .replace(/\[([^\]]*)\]\{[^}]*\}/g, '$1')
+        .replace(/(\*\*|__|\*|_|`)(.+?)\1/g, '$2')
+        .trim();
+      return { kind, text: t };
+    })
+    .filter((l) => l.text);
 }
 
 /** Render `<work>/<stem>.qmd` with the styles in `work` and save its first page as `<into>/thumbnail.png`. */
@@ -1361,7 +1400,7 @@ export async function drawFirstPage(work: string, stem: string, into: string, pp
     const name = splitExtensionFormat(first)?.template;
     const dir = name ? path.join(work, '_extensions', name) : null;
     const spec = dir && fsSync.existsSync(path.join(dir, SPEC_FILE)) ? (await readSpec(dir)).parsed.spec : defaultSlidesSpec();
-    await fs.writeFile(path.join(work, `${stem}.typ`), titleSlideTyp(spec, meta), 'utf8');
+    await fs.writeFile(path.join(work, `${stem}.typ`), titleSlideTyp(spec, meta, head ? head.rest : src), 'utf8');
   } else {
     const r = await run('quarto', ['render', `${stem}.qmd`, '--to', `${STYLES_NAME}-typst`, '-M', 'keep-typ:true', '--no-execute'], { cwd: work, timeoutMs: 180_000 });
     if (!fsSync.existsSync(path.join(work, `${stem}.typ`))) throw new Error(`${stem}.qmd did not render: ${tail(r)}`);
