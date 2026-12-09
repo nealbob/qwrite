@@ -540,6 +540,8 @@ export function pagePlugin(c: DocController): Plugin<PState> {
           }
         });
         const title = !!article.querySelector(':scope > .qw-titleblock');
+        // A cover block first in the text is the title slide: no number on it either.
+        const coverFirst = !!nodes[0] && nodes[0].type.name === 'div' && classesOf(nodes[0]).includes('cover');
         const slides = layoutSlides(blocks, cfg.contentHpx, title);
         const decos: Decoration[] = [];
         const sigParts: string[] = [];
@@ -549,7 +551,7 @@ export function pagePlugin(c: DocController): Plugin<PState> {
           const key = `sl${part}${num}:${Math.round(fill)}:${Math.round(over)}:${cfg.slideNumbers ? 1 : 0}:${cfg.slideFooter}:${cfg.slideLogo ?? ''}`;
           sigParts.push(`${pos}:${key}`);
           const marks = { footer: cfg.slideFooter, logo: cfg.slideLogo };
-          decos.push(Decoration.widget(pos, () => slideBreakDom(part, num, fill, over, cfg.slideNumbers && !(title && num === 1), marks), { side, key, ignoreSelection: true, stopEvent: () => true }));
+          decos.push(Decoration.widget(pos, () => slideBreakDom(part, num, fill, over, cfg.slideNumbers && !((title || coverFirst) && num === 1), marks), { side, key, ignoreSelection: true, stopEvent: () => true }));
         };
         slides.forEach((sl, k) => {
           const next = slides[k + 1];

@@ -3,42 +3,67 @@ format:
   cv-modern-docx: default
   cv-modern-typst: default
   cv-modern-html: default
+address: someplace, sometown
+phone: 0400 000 000
+email: ada.example@email.com
+url: www.adaexample.com
 ---
 
-# Ada Example
+::::: columns
+::: {.column width="32%"}
+![](assets/AI_headshot.png)
 
-**Data scientist** · Sometown · 0400 000 000 · ada@example.com · github.com/ada-example
-
-## Summary
+## Profile
 
 Data scientist who turns messy operational data into models people use. Five years in logistics and retail; comfortable owning a project from the first query to the dashboard.
+
+## Contact
+
+{{< meta address >}}
+
+{{< meta phone >}}
+
+{{< meta email >}}
+
+{{< meta url >}}
+:::
+
+::: {.column width="65%"}
+# Ada Example
 
 ## Experience
 
 ### Lead Data Scientist, Example Logistics [2022 – present]{.right}
 
-- Built the demand forecast behind weekly staffing for 40 depots (error down 18%).
-- Set up the team's model review and deployment process.
+-   Built the demand forecast behind weekly staffing for 40 depots (error down 18%).
+-   Set up the team's model review and deployment process.
 
 ### Data Scientist, Sample Retail [2019 – 2022]{.right}
 
-- Designed the pricing experiments for the online store.
-- Automated the monthly sales report (two days of work down to ten minutes).
+-   Designed the pricing experiments for the online store.
+-   Automated the monthly sales report (two days of work down to ten minutes).
 
 ## Education
 
-### Master of Data Science, Example University [2019]{.right}
-
-### Bachelor of Science (Mathematics), Sample University [2017]{.right}
+-   Master of Data Science, Example University [2019]{.right}
+-   Bachelor of Science (Mathematics), Sample University [2017]{.right}
 
 ## Skills
 
-| Area        | Tools                                |
-|:------------|:-------------------------------------|
-| Languages   | Python, R, SQL                       |
-| Modelling   | forecasting, experiments, causal ML  |
-| Delivery    | Git, Docker, dashboards              |
+| Area      | Tools                               |
+|-----------|-------------------------------------|
+| Languages | Python, R, SQL                      |
+| Modelling | forecasting, experiments, causal ML |
+| Delivery  | Git, Docker, dashboards             |
 
 ## Projects
 
 **Open bus timetable** (2024): a small open-source library for reading timetable data, used by two councils.
+:::
+:::::
+
+#
+
+##
+
+##

@@ -112,8 +112,8 @@ export interface ProofResult {
 export interface ProfileInfo {
   /** The name the user chose, or null (git's is used). */
   displayName: string | null;
-  /** git's user.name, when a document is open. */
-  gitName: string | null;
+  /** The name used when none is chosen: the computer account's full name, else git's. */
+  defaultName: string | null;
   /** The name in use now. */
   user: string | null;
   userAliases: string[];

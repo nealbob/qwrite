@@ -22,6 +22,7 @@ import { isMac } from './modeKey';
 import { setPanes } from './panes';
 import { installSingleSlide } from '../page/singleSlide';
 import { installSlideBackgrounds } from '../page/slideBackgrounds';
+import { deckHasCover } from '../page/deck';
 import { metaFieldChanged, registerMetaField } from '../find/metaFind';
 import { exitTrailingColumns } from '../editor/columns';
 import '../page/page.css';
@@ -524,6 +525,24 @@ function useReferenceDoc(path: string, key: string, enabled: boolean): Reference
 }
 
 /** The sheet: physical page size, margins and typography from the document's front matter. */
+/** Does the deck open with a cover block (its title slide)? Follows the text as it is edited. */
+function useDeckCover(editor: Editor | null, on: boolean): boolean {
+  const [v, setV] = useState(false);
+  useEffect(() => {
+    if (!editor || !on) {
+      setV(false);
+      return;
+    }
+    const f = () => setV(deckHasCover(editor.state.doc));
+    f();
+    editor.on('update', f);
+    return () => {
+      editor.off('update', f);
+    };
+  }, [editor, on]);
+  return v;
+}
+
 export function PageSheet({ editor, visible }: { editor: Editor | null; visible: boolean }) {
   const path = useAppState((s) => s.payload?.path ?? '');
   const meta = useAppState((s) => s.payload?.meta) as Record<string, unknown> | undefined;
@@ -577,7 +596,9 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
 
   const zoom = prefs.zoom === 'fit' ? fit : prefs.zoom;
   // One slide at a time: the desk shows the current slide only (page/singleSlide.ts).
-  const hasTitle = meta?.title !== undefined && meta?.title !== null;
+  // A deck that opens with a cover block has no title slide of its own: the cover is slide 1.
+  const deckCover = useDeckCover(editor, !!style.slides);
+  const hasTitle = meta?.title !== undefined && meta?.title !== null && !deckCover;
   useEffect(() => {
     const desk = wrapRef.current?.parentElement;
     const article = articleRef.current;
@@ -603,7 +624,18 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
     if (sl.color) v['--sl-color'] = sl.color;
     v['--sl-title-bg'] = sl.titleSlide.background ?? sl.background ?? 'var(--qw-page)';
     if (sl.titleSlide.color) v['--sl-title-color'] = sl.titleSlide.color;
-    if (sl.titleSlide.image) v['--sl-title-image'] = `url("${fileUrl(sl.titleSlide.image)}")`;
+    // Absolute: a url() in a custom property resolves against the stylesheet that uses it (page.css), not the page.
+    // A cover block (the deck's title slide) takes the title slide's colours; its own attributes override them.
+    v['--cv-bg'] = 'transparent';
+    v['--cv-color'] = sl.titleSlide.color ?? sl.color ?? 'inherit';
+    v['--cv-title-color'] = sl.titleSlide.color ?? 'var(--pv-hcolor)';
+    v['--cv-align'] = 'center';
+    if (style.titleBlockPt) {
+      v['--cv-title'] = `${style.titleBlockPt.title}pt`;
+      v['--cv-subtitle'] = `${style.titleBlockPt.subtitle}pt`;
+      v['--cv-note'] = `${style.titleBlockPt.note}pt`;
+    }
+    if (sl.titleSlide.image) v['--sl-title-image'] = `url("${new URL(fileUrl(sl.titleSlide.image), document.baseURI).href}")`;
   }
   const cls = [
     'qw-page',
@@ -615,7 +647,7 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
     prefs.htmlComments ? 'qw-show-comments' : '',
     prefs.hyphenate ? 'qw-hyphenate' : '',
     // A template's `::: {.cover}` is drawn as its cover page (page.css); without a template it stays a plain div.
-    style.cover ? 'qw-cover-on' : '',
+    style.cover && !style.slides ? 'qw-cover-on' : '',
     style.cover?.image === 'full-bleed' ? 'qw-cover-bleed' : '',
     style.cover?.image === 'page-width' ? 'qw-cover-wide' : '',
   ].join(' ');
@@ -636,7 +668,7 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
           if (!exitTrailingColumns(editor.view)) editor.chain().focus('end').run();
         }}
       >
-        {meta && <TitleBlock meta={meta} showRest={prefs.titleBlock} />}
+        {meta && !deckCover && <TitleBlock meta={meta} showRest={prefs.titleBlock} />}
         {style.toc.enabled && <Toc editor={editor} depth={style.toc.depth} title={style.toc.title} numbered={style.sectionNumbers.enabled} withPages={paging} />}
         <EditorContent editor={editor} />
         <ReferencesSection />

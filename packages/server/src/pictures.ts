@@ -15,7 +15,9 @@ import { copyInto } from './docfolder.js';
 import { quartoProjectDir } from './template.js';
 import { HttpError, Mutex } from './util.js';
 
-const PICTURE = /\.(png|jpe?g|gif|svg|webp|pdf)$/i;
+const PICTURE = /\.(png|jpe?g|jfif|gif|svg|webp|pdf)$/i;
+/** `.jfif` (what Windows often calls a saved JPEG) is copied as `.jpg`: Typst and Word go by the extension. */
+const asJpg = (name: string) => name.replace(/\.jfif$/i, '.jpg');
 
 interface Link {
   /** The original: relative to the document when shared, absolute in the local file. */
@@ -68,15 +70,15 @@ export class PictureService {
     if (o.data) {
       const name = path.basename((o.name ?? '').replace(/\\/g, '/')).replace(/[^\p{L}\p{N} ._-]+/gu, '-');
       if (!PICTURE.test(name)) throw new HttpError(400, 'Only pictures (png, jpg, gif, svg, webp) and PDFs can be inserted');
-      return { src: (await copyInto(this.doc.dir, o.data, `assets/${name}`)).rel };
+      return { src: (await copyInto(this.doc.dir, o.data, `assets/${asJpg(name)}`)).rel };
     }
     const given = (o.path ?? '').trim();
     if (!given) throw new HttpError(400, '`path` is required');
     const abs = path.resolve(this.doc.dir, given);
-    if (within(quartoProjectDir(this.doc.dir) ?? this.doc.dir, abs)) return { src: slashes(path.relative(this.doc.dir, abs)) };
+    if (!/\.jfif$/i.test(abs) && within(quartoProjectDir(this.doc.dir) ?? this.doc.dir, abs)) return { src: slashes(path.relative(this.doc.dir, abs)) };
     if (!PICTURE.test(abs)) throw new HttpError(400, 'Only pictures (png, jpg, gif, svg, webp) and PDFs can be inserted');
     if (!fsSync.existsSync(abs)) throw new HttpError(404, `File not found: ${abs}`);
-    const { rel } = await copyInto(this.doc.dir, abs, `assets/${path.basename(abs)}`);
+    const { rel } = await copyInto(this.doc.dir, abs, `assets/${asJpg(path.basename(abs))}`);
     if (o.keep) await this.link({ [rel]: abs });
     return { src: rel };
   }

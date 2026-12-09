@@ -29,6 +29,13 @@ function headingTitle(raw: string): string {
     .trim();
 }
 
+/** Does the text (after the front matter) open with a `::: {.cover}` block (the deck's title slide)? */
+export function sourceHasCover(text: string): boolean {
+  const body = text.replace(/^---\r?\n[\s\S]*?\r?\n(---|\.\.\.)[ \t]*(\r?\n|$)/, '');
+  const first = body.split(/\r?\n/).find((l) => l.trim() !== '') ?? '';
+  return /^[ \t]*:{3,}[ \t]*(\{[^}\n]*\.cover(?![\w-])[^}\n]*\}|cover)[ \t]*$/.test(first);
+}
+
 export function sourceSlides(text: string, level: number): SourceSlide[] {
   const out: SourceSlide[] = [];
   const lines = text.split('\n');

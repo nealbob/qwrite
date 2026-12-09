@@ -37,12 +37,12 @@
   font-family: var(--pv-head); font-weight: var(--pv-hweight); color: var(--pv-hcolor);
   line-height: 1.2; margin: var(--pv-hmt) 0 var(--pv-hmb); font-style: normal; text-align: left; hyphens: none;
 }
-.qw-pv .qw-doc h1 { font-size: var(--pv-h1); }
-.qw-pv .qw-doc h2 { font-size: var(--pv-h2); }
-.qw-pv .qw-doc h3 { font-size: var(--pv-h3); }
-.qw-pv .qw-doc h4 { font-size: var(--pv-h4); }
-.qw-pv .qw-doc h5 { font-size: var(--pv-h5); }
-.qw-pv .qw-doc h6 { font-size: var(--pv-h6); }
+.qw-pv .qw-doc h1 { font-size: var(--pv-h1); margin: var(--pv-h1-mt, var(--pv-hmt)) 0 var(--pv-h1-mb, var(--pv-hmb)); }
+.qw-pv .qw-doc h2 { font-size: var(--pv-h2); margin: var(--pv-h2-mt, var(--pv-hmt)) 0 var(--pv-h2-mb, var(--pv-hmb)); }
+.qw-pv .qw-doc h3 { font-size: var(--pv-h3); margin: var(--pv-h3-mt, var(--pv-hmt)) 0 var(--pv-h3-mb, var(--pv-hmb)); }
+.qw-pv .qw-doc h4 { font-size: var(--pv-h4); margin: var(--pv-h4-mt, var(--pv-hmt)) 0 var(--pv-h4-mb, var(--pv-hmb)); }
+.qw-pv .qw-doc h5 { font-size: var(--pv-h5); margin: var(--pv-h5-mt, var(--pv-hmt)) 0 var(--pv-h5-mb, var(--pv-hmb)); }
+.qw-pv .qw-doc h6 { font-size: var(--pv-h6); margin: var(--pv-h6-mt, var(--pv-hmt)) 0 var(--pv-h6-mb, var(--pv-hmb)); }
 .qw-pv-docx .qw-doc h4, .qw-pv-docx .qw-doc h5, .qw-pv-docx .qw-doc h6 { font-style: italic; }
 .qw-pv .qw-doc [data-secnum]::before { content: attr(data-secnum); margin-right: 0.6em; }
 .qw-pv-html .qw-doc h1, .qw-pv-html .qw-doc h2 { padding-bottom: 0.2em; }
@@ -278,7 +278,8 @@
 .qw-page.qw-pv.qw-slides { padding-bottom: 0; text-align: left; }
 .qw-slides .qw-doc { color: var(--sl-color, inherit); }
 .qw-slides .qw-doc h1, .qw-slides .qw-doc h2 { padding-bottom: 0; }
-.qw-slides .qw-doc h1, .qw-slides .qw-doc h2, .qw-slides .qw-doc h3 { margin-top: 0; }
+/* A slide's title sits at the top of its slide (as in Reveal.js); headings inside a slide keep their space before. */
+.qw-slides .qw-doc > :is(h1, h2, h3, h4, h5, h6):first-child, .qw-slides .qw-doc > .qw-sl-brk + :is(h1, h2, h3, h4, h5, h6) { margin-top: 0; }
 /* A rule (`---`) starts a slide; it is not drawn. */
 .qw-slides .qw-doc > hr { height: 0; margin: 0; border: 0; overflow: visible; }
 .qw-slides .qw-doc > hr::after { content: '---  new slide'; display: block; font: 10px var(--qw-sans); color: var(--qw-muted); opacity: 0.6; transform: translateY(-2px); }
@@ -289,7 +290,8 @@
   box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; align-items: center;
   margin: calc(var(--pv-mt) * -1) calc(var(--pv-mr) * -1) 0 calc(var(--pv-ml) * -1);
   padding: var(--pv-mt) var(--pv-mr) 0 var(--pv-ml);
-  height: calc(var(--pv-h) - var(--pv-mb));
+  /* The whole sheet, the bottom margin too (the break under it is see-through), so a picture covers it all. */
+  height: var(--pv-h); margin-bottom: calc(var(--pv-mb) * -1);
   background: var(--sl-title-image, none) center / cover no-repeat, var(--sl-title-bg);
   color: var(--sl-title-color, var(--sl-color, inherit)); text-align: center;
 }
@@ -297,7 +299,31 @@
 .qw-slides > .qw-titleblock .qw-tb-subtitle { font-size: var(--pv-tb-subtitle); color: inherit; margin-top: 0.4em; }
 .qw-slides > .qw-titleblock .qw-tb-authors, .qw-slides > .qw-titleblock .qw-tb-date { font-size: calc(var(--pv-tb-note) * 0.8); color: inherit; margin-top: 1em; justify-content: center; }
 .qw-slides > .qw-titleblock .qw-tb-aff { color: inherit; opacity: 0.8; }
-.qw-slides .qw-doc > .qw-sl-brk:first-child .qw-pgb-end { background: var(--sl-title-bg); }
+.qw-slides .qw-doc > .qw-sl-brk:first-child .qw-pgb-end { background: transparent; }
+/* A deck's cover block (`::: {.cover}` first in the text): the title slide, filling slide 1 in the title slide's
+   colours and picture (server/src/cover.ts deck_cover draws it the same way in Reveal.js). */
+.qw-slides .qw-cover {
+  position: relative; box-sizing: border-box; margin: 0; border: 0; border-radius: 0; background: none; padding: 0;
+  min-height: calc(var(--pv-h) - var(--pv-mt) - var(--pv-mb));
+  display: flex; flex-direction: column; justify-content: center;
+  color: var(--cv-color); text-align: var(--cv-align);
+}
+.qw-slides .qw-cover::before {
+  content: ''; position: absolute; z-index: 0; pointer-events: none;
+  top: calc(var(--pv-mt) * -1); left: calc(var(--pv-ml) * -1); right: calc(var(--pv-mr) * -1); bottom: calc(var(--pv-mb) * -1);
+  background: var(--sl-title-image, none) center / cover no-repeat, var(--sl-title-bg);
+}
+.qw-slides .qw-cover[style*="--cv-bg"]::before { background: var(--cv-bg); }
+.qw-slides .qw-cover > .qw-div-label { position: absolute; top: calc(var(--pv-mt) * -1 + 4px); left: 0; z-index: 2; opacity: 0; }
+.qw-slides .qw-cover:hover > .qw-div-label { opacity: 0.7; }
+.qw-slides .qw-cover-body { position: relative; z-index: 1; }
+.qw-slides .qw-cover-body p { margin: 0 0 0.5em; text-indent: 0 !important; text-align: inherit; }
+.qw-slides .qw-cover .cover-title { font-family: var(--pv-head); font-size: var(--cv-title); font-weight: 700; color: var(--cv-title-color); line-height: 1.15; }
+.qw-slides .qw-cover .cover-subtitle { font-size: var(--cv-subtitle); }
+.qw-slides .qw-cover .cover-note { font-size: var(--cv-note); }
+.qw-slides .qw-cover .qw-shortcode.qw-field { background: none; border: 0; padding: 0; color: inherit; font: inherit; }
+.qw-slides .qw-cover-btn { display: none; }
+.qw-slides .qw-doc > .react-renderer:first-child:has(> .qw-cover) + .qw-sl-brk .qw-pgb-end { background: transparent; }
 /* Too long: the slide's bottom edge is a red line; what runs past it (off the slide) is shaded on the desk colour,
    so it is plain where the slide stops. The box spans from the edge to the end of the overflowing content. */
 .qw-sl-over {

@@ -34,7 +34,7 @@ export function FileDialog() {
 }
 
 const DOCS = [{ name: 'Quarto and Markdown', extensions: ['qmd', 'md'] }];
-const IMAGES = [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'pdf'] }];
+const IMAGES = [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'jfif', 'gif', 'svg', 'webp', 'pdf'] }];
 
 /** A name for a new document (or copy) in `dir` that no folder or document there has yet: "Untitled", "Untitled 2", … */
 async function freeName(dir: string, base: string): Promise<string> {

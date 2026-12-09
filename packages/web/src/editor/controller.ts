@@ -957,6 +957,45 @@ export class DocController {
   }
 
   /**
+   * A deck's cover (its title slide, server/src/cover.ts deck_cover): a `::: {.cover}` block first in the text,
+   * with the title, subtitle and authors as fields (those the front matter has) and a line of free text, selected.
+   * When there is one already, the cursor goes to it.
+   */
+  insertCoverSlide(): void {
+    const meta = (this.store.get().payload?.meta ?? {}) as Record<string, unknown>;
+    const fields = ['title', 'subtitle', 'author'].filter((k) => meta[k] != null);
+    if (this.inSource(inserts.cover(fields))) return;
+    const editor = this.editor;
+    if (!editor) return;
+    const { state } = editor;
+    const first = state.doc.firstChild;
+    const isCover = first?.type.name === 'div' && ((first.attrs.pattr as [string, string[]] | undefined)?.[1] ?? []).includes('cover');
+    if (isCover) {
+      editor.view.dispatch(state.tr.setSelection(TextSelection.near(state.doc.resolve(2))).scrollIntoView());
+      editor.view.focus();
+      return;
+    }
+    const { schema } = state;
+    const cls = (f: string) => (f === 'title' ? 'cover-title' : f === 'subtitle' ? 'cover-subtitle' : 'cover-note');
+    const fieldPara = (f: string) =>
+      schema.nodes.paragraph.create(null, schema.nodes.shortcode.create({ text: `{{< meta ${f} >}}`, orig: null }, null, [schema.marks.span.create({ pattr: ['', [cls(f)], []] })]));
+    const paras = fields.filter((f) => f !== 'author').map(fieldPara);
+    const free = schema.nodes.paragraph.create(null, schema.text('Your text'));
+    paras.push(free);
+    if (fields.includes('author')) paras.push(fieldPara('author'));
+    const div = schema.nodes.div.create({ pattr: ['', ['cover'], []] }, paras);
+    const tr = state.tr.insert(0, div);
+    // Select "Your text" to type over it.
+    let freeAt = -1;
+    tr.doc.firstChild!.forEach((n, off) => {
+      if (n.textContent === 'Your text' && freeAt < 0) freeAt = 1 + off + 1;
+    });
+    if (freeAt > 0) tr.setSelection(TextSelection.create(tr.doc, freeAt, freeAt + 'Your text'.length));
+    editor.view.dispatch(tr.scrollIntoView());
+    editor.view.focus();
+  }
+
+  /**
    * Builds: wrap the block holding the cursor (a whole list, when it is in one) in `::: {.fragment}` (appears on a
    * click) or `::: {.incremental}` (its list's items appear one at a time); inside such a div already, unwrap it.
    */

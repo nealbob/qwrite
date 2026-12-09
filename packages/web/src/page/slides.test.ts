@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { layoutSlides, startsSlide, type SlideBlock } from './slides';
 import { normalizeTemplateSpec } from '@qwrite/core';
 import { deriveSlideStyle, isDeck } from './style';
+import { sourceHasCover } from '../source/slideOutline';
 
 const b = (h: number, o: Partial<SlideBlock> = {}): SlideBlock => ({ h, gapBefore: 10, starts: false, notes: false, ...o });
 
@@ -77,5 +78,15 @@ describe('deriveSlideStyle', () => {
     const d = deriveSlideStyle({ format: 'revealjs' }, null);
     expect(Math.round(d.paper.widthMm / PT_MM)).toBe(1050);
     expect(d.fontSizePt).toBe(40);
+  });
+});
+
+describe('a deck that opens with a cover block', () => {
+  it('finds ::: {.cover} or ::: cover first after the front matter', () => {
+    expect(sourceHasCover('---\ntitle: T\n---\n\n::: {.cover}\n[x]{.cover-title}\n:::\n\n## A\n')).toBe(true);
+    expect(sourceHasCover('---\ntitle: T\n---\n::: cover\n:::\n')).toBe(true);
+    expect(sourceHasCover('::: {.cover background="#000"}\n:::\n')).toBe(true);
+    expect(sourceHasCover('---\ntitle: T\n---\n\n## A\n\n::: {.cover}\n:::\n')).toBe(false);
+    expect(sourceHasCover('---\ntitle: T\n---\n\n::: {.cover-note}\n:::\n')).toBe(false);
   });
 });

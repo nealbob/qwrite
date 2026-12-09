@@ -33,6 +33,7 @@ import {
   saveSpec,
   updateSpecText,
   revealScss,
+  revealFormat,
   titleSlideTyp,
   newDocumentFromTemplate,
 } from '../src/template.js';
@@ -721,5 +722,18 @@ describe('slides (kind: slides)', () => {
     } finally {
       await rmDir(dir);
     }
+  });
+});
+
+describe('a deck cover block', () => {
+  it('runs the cover filter after Quarto for Reveal.js and PowerPoint, and styles .qw-cover', () => {
+    const { spec } = parseTemplateYaml('kind: slides\n', 'deck');
+    expect(revealFormat(spec).filters).toContainEqual({ path: 'qwrite-cover.lua', at: 'post-quarto' });
+    const formats = (YAML.parse(extensionYml(spec, 'h')) as { contributes: { formats: Record<string, { filters?: unknown[] }> } }).contributes.formats;
+    expect(spec.kind).toBe('slides');
+    expect(formats.pptx.filters).toContainEqual({ path: 'qwrite-cover.lua', at: 'post-quarto' });
+    const css = revealScss(spec);
+    expect(css).toContain('.reveal .qw-cover-slide > :is(h1, h2, h3):empty { display: none; }');
+    expect(css).toContain('.reveal .qw-cover .cover-title');
   });
 });

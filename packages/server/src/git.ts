@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { OUTSIDE_EDIT_AUTHOR, PRE_HISTORY_AUTHOR, stripCommentsWithMap, type AuthorKind, type HistoryMode, type Version } from '@qwrite/core';
 import { HttpError, Mutex, normalizeEol, run, slugify, type RunResult } from './util.js';
-import { readProfile } from './profile.js';
+import { osFullName, readProfile } from './profile.js';
 
 export interface Identity {
   name: string;
@@ -154,6 +154,8 @@ export class GitService {
   human: Identity = { name: 'Qwrite User', email: 'user@localhost' };
   /** git's `user.name`: still the user when it differs from the name they chose (Profile.displayName). */
   gitName = '';
+  /** The computer account's full name: the user's name unless they chose one (profile.ts). */
+  osName = '';
   /** Folder holding profile.json (default ~/.qwrite). */
   profileDir?: string;
   mode: HistoryMode = 'direct';
@@ -179,17 +181,22 @@ export class GitService {
     if (e && e === this.human.email.toLowerCase()) return true;
     if (kindOfEmail(email) === 'ai') return false;
     const n = name.trim();
-    return n === this.human.name || (!!this.gitName && n === this.gitName);
+    return !!n && this.names().includes(n);
   }
 
-  /** The user's names: the one in use first, then git's when the user chose another. */
+  /** The user's names: the one in use first, then their others (the computer's, git's). */
   names(): string[] {
-    return this.gitName && this.gitName !== this.human.name ? [this.human.name, this.gitName] : [this.human.name];
+    return [...new Set([this.human.name, this.osName, this.gitName].filter(Boolean))];
   }
 
-  /** Change the name the user's edits carry (null: git's). */
+  /** The name used when the user chose none. */
+  get defaultName(): string {
+    return this.osName || this.gitName;
+  }
+
+  /** Change the name the user's edits carry (null: the default). */
   setDisplayName(n: string | null): void {
-    this.human = { ...this.human, name: n || this.gitName || 'Qwrite User' };
+    this.human = { ...this.human, name: n || this.defaultName || 'Qwrite User' };
   }
 
   /**
@@ -306,7 +313,8 @@ export class GitService {
     const email = (await this.gitRaw(['config', 'user.email'])).stdout.toString().trim();
     this.gitName = name;
     const chosen = (await readProfile(this.profileDir)).displayName;
-    this.human = { name: chosen || name || this.human.name, email: email || this.human.email };
+    this.osName = await osFullName();
+    this.human = { name: chosen || this.defaultName || this.human.name, email: email || this.human.email };
   }
 
   /**

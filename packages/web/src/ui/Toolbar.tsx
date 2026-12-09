@@ -53,7 +53,8 @@ import { openTemplateEditor } from './TemplateEditor';
 import { desktop } from '../desktop';
 import { deckSlideLevel, isDeck } from '../page/style';
 import { PageBreakIcon } from './icons';
-import { AlignCenter, AlignLeft, AlignRight, Bold, BookOpenCheck, ChevronDown, ChevronRight, Code, Columns2, Equal, GalleryVerticalEnd, ImagePlus, Italic, Link, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Redo2, Settings, SquareCode, Strikethrough, Subscript, Superscript, Table, TextQuote, Underline, Undo2 } from 'lucide-react';
+import { ToolbarStrip } from './ToolbarStrip';
+import { AlignCenter, AlignLeft, AlignRight, Bold, BookOpenCheck, ChevronDown, ChevronRight, Code, Columns2, Equal, GalleryVerticalEnd, ImagePlus, Italic, Link, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Redo2, Settings, SquareCode, Subscript, Superscript, Table, TextQuote, Underline, Undo2 } from 'lucide-react';
 
 function Menu({ label, title, children, disabled }: { label: React.ReactNode; title?: string; disabled?: boolean; children: (close: () => void) => React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -140,7 +141,6 @@ function useFormatState(editor: Editor | null) {
         bold: e.isActive('bold'),
         italic: e.isActive('italic'),
         underline: e.isActive('underline'),
-        strike: e.isActive('strike'),
         code: e.isActive('code'),
         sup: e.isActive('superscript'),
         sub: e.isActive('subscript'),
@@ -182,6 +182,9 @@ function SlideMenu({ disabled }: { disabled: boolean }) {
           <>
             {item('New slide', () => c.insertSlide(level), { title: `A heading ${'#'.repeat(level)} starts a slide` })}
             {level > 1 && item('New section', () => c.insertSlide(level - 1), { title: `A heading ${'#'.repeat(level - 1)}: a section title slide` })}
+            {item('Cover slide', () => c.insertCoverSlide(), {
+              title: 'A ::: {.cover} block first in the text: the title slide, with your own text alongside the title, subtitle and authors (as fields)',
+            })}
             <div className="qw-menu-sep" />
             {item('Appears on a click', () => c.toggleBuild('fragment'), { title: 'Wrap the paragraph or list in ::: {.fragment} (again to remove). Reveal.js only: PowerPoint and PDF show it at once.' })}
             {item('List one item at a time', () => c.toggleBuild('incremental'), { title: 'Wrap the list in ::: {.incremental} (again to remove). Reveal.js only.' })}
@@ -497,6 +500,22 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
                     <div className="qw-menu-sep" />
                     {item('Line block (verse, addresses)', () => c.insertLineBlock())}
                     {item('Definition list', () => c.insertDefinitionList())}
+                    <div className="qw-menu-sep" />
+                    <Sub label="Metadata field" disabled={!fields.length}>
+                      {fields.map((k) => (
+                        <button
+                          key={k}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            close();
+                            c.insertMetaField(k);
+                          }}
+                        >
+                          {k}
+                          <span className="qw-menu-hint">{(lookupMeta(meta, k) ?? '').slice(0, 28)}</span>
+                        </button>
+                      ))}
+                    </Sub>
                   </>
                 );
               }}
@@ -528,21 +547,6 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
                         title: meta?.toc === undefined ? 'The table of contents is set under format: in the front matter: remove it there' : 'Remove toc: from the front matter',
                       })}
                     <div className="qw-menu-sep" />
-                    <Sub label="Document field…" disabled={!fields.length}>
-                      {fields.map((k) => (
-                        <button
-                          key={k}
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => {
-                            close();
-                            c.insertMetaField(k);
-                          }}
-                        >
-                          {k}
-                          <span className="qw-menu-hint">{(lookupMeta(meta, k) ?? '').slice(0, 28)}</span>
-                        </button>
-                      ))}
-                    </Sub>
                     {item('Link / URL…', linkAction, { hint: isMac ? '⌘K' : 'Ctrl+K' })}
                   </>
                 );
@@ -573,7 +577,7 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
         </div>
       </div>
       <div className="qw-formatbar">
-        <div className="qw-tb-main">
+        <ToolbarStrip>
         <div className="qw-tb-group">
           <Btn title="Undo (Ctrl+Z)" disabled={!on || !(source ? sf.canUndo : f?.canUndo)} onClick={() => (source ? c.sourceView?.undo() : chain().undo().run())}>
             <Undo2 aria-hidden />
@@ -624,9 +628,6 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
           </Btn>
           <Btn title="Underline (Ctrl+U)" disabled={!on} active={v('underline')} onClick={inline('underline', () => chain().toggleUnderline().run())}>
             <Underline aria-hidden />
-          </Btn>
-          <Btn title="Strikethrough (Ctrl+Shift+S)" disabled={!on} active={v('strike')} onClick={inline('strike', () => chain().toggleStrike().run())}>
-            <Strikethrough aria-hidden />
           </Btn>
           <Btn title="Code (Ctrl+E)" disabled={!on} active={v('code')} onClick={inline('code', () => chain().toggleCode().run())}>
             <Code aria-hidden />
@@ -698,7 +699,7 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
             <BookOpenCheck aria-hidden />
           </Btn>
         </div>
-        </div>
+        </ToolbarStrip>
         {/* Review controls sit over the right pane, which shows the changes and comments they act on. */}
         <div className={`qw-tb-review${rightOpen ? ' is-over-pane' : ''}`}>
           <ReviewToolbar />

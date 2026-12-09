@@ -8,6 +8,7 @@ import { ExportService } from '../src/export.js';
 import { ReviewService } from '../src/review.js';
 import { makeRepo, rmDir } from './helpers.js';
 import YAML from 'yaml';
+import { usesColumns } from '../src/columns.js';
 import { alignParagraphsXml, usesAlignDivs, usesRightSpans } from '../src/rightAlign.js';
 import { appendFilter, crc32, readZip, shrinkDocxTableNoteStyle, shrinkTableNoteStyleXml, usesTableNote, writeZip } from '../src/tableNote.js';
 
@@ -71,6 +72,22 @@ describe('export', () => {
     expect(exp.adjustForExport(doc, {}, 'html', undefined, undefined, 'h.lua').tableHeader).toBe(false);
     expect(exp.adjustForExport('No tables.\n', {}, 'docx', undefined, undefined, 'h.lua').tableHeader).toBe(false);
     expect(YAML.parse(exp.adjustForExport(doc, {}, 'docx', undefined, undefined, 'h.lua').source.split('---\n')[1]).filters).toEqual(['h.lua']);
+  });
+
+  it('adds the columns filter for non-HTML exports of documents with .columns divs', async () => {
+    const { exp } = await setup('---\ntitle: x\n---\n\nText.\n');
+    const doc = ':::: {.columns}\n::: {.column width="40%"}\nA\n:::\n::: {.column width="60%"}\nB\n:::\n::::\n';
+    const adj = (d: string, f: string) => exp.adjustForExport(d, {}, f, undefined, undefined, undefined, undefined, 'c.lua');
+    for (const f of ['docx', 'typst']) expect(adj(doc, f).columns).toBe(true);
+    expect(adj(doc, 'html').columns).toBe(false);
+    expect(adj(doc, 'revealjs').columns).toBe(false);
+    expect(YAML.parse(adj(doc, 'docx').source.split('---\n')[1]).filters).toEqual(['c.lua']);
+    expect(adj('Plain.\n', 'docx').columns).toBe(false);
+    expect(usesColumns('::: {.columns}\n')).toBe(true);
+    expect(usesColumns(':::: {#x .columns}\n')).toBe(true);
+    expect(usesColumns('::: columns\n')).toBe(true);
+    expect(usesColumns('::: {.column width="40%"}\n')).toBe(false);
+    expect(usesColumns('the .columns class\n')).toBe(false);
   });
 
   it('adds the right-align filter only when the text has a .right span', async () => {

@@ -336,6 +336,21 @@ export const inserts = {
   slide: (level: number): SourceCommand => block('#'.repeat(Math.max(1, Math.min(6, level))) + ' ', '', {}),
   /** Two columns: `:::: columns` with two `::: {.column width="50%"}`. */
   columns: (): SourceCommand => block(':::: columns\n\n::: {.column width="50%"}\n', '\n:::\n\n::: {.column width="50%"}\n\n:::\n\n::::', {}),
+  /**
+   * A deck's cover (its title slide): a `::: {.cover}` block at the top of the text, after the front matter,
+   * with the title, subtitle and authors as `{{< meta >}}` fields. The cursor goes to its free-text line.
+   */
+  cover: (fields: string[]): SourceCommand => (state) => {
+    const text = state.doc.toString();
+    const fm = /^---\r?\n[\s\S]*?\r?\n(---|\.\.\.)[ \t]*(\r?\n|$)/.exec(text);
+    const at = fm ? fm[0].length : 0;
+    const cls = (f: string) => (f === 'title' ? 'cover-title' : f === 'subtitle' ? 'cover-subtitle' : 'cover-note');
+    const line = (f: string) => `[{{< meta ${f} >}}]{.${cls(f)}}\n\n`;
+    const head = '\n::: {.cover}\n' + fields.filter((f) => f !== 'author').map(line).join('');
+    const tail = (fields.includes('author') ? '\n\n' + line('author').trimEnd() : '') + '\n:::\n\n';
+    const cursor = at + head.length;
+    return { changes: { from: at, insert: head + 'Your text' + tail }, selection: { anchor: cursor, head: cursor + 'Your text'.length }, scrollIntoView: true };
+  },
   /** Speaker notes: `::: notes`. */
   notes: (): SourceCommand => block('::: notes\n', '\n:::', { contentFromSelection: true }),
   horizontalRule: (): SourceCommand => block('---', '', {}),

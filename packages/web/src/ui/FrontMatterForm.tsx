@@ -61,7 +61,17 @@ interface Added {
   value: string;
 }
 
-/** Edit the YAML front matter (saved via PATCH /api/doc/frontmatter): only the fields changed are sent. */
+/** What undoes one save: the earlier values of the keys it changed, and the keys it added. */
+interface UndoStep {
+  set: Record<string, unknown>;
+  unset: string[];
+}
+
+/**
+ * Edit the YAML front matter (saved via PATCH /api/doc/frontmatter): only the fields changed are sent. A field
+ * saves itself when you press Enter or leave it (a checkbox, list or remove button at once); Undo takes back the
+ * saves one at a time.
+ */
 export function FrontMatterForm() {
   const c = useController();
   const meta = useAppState((s) => s.payload?.meta);
@@ -82,6 +92,13 @@ export function FrontMatterForm() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
+  const [undo, setUndo] = useState<UndoStep[]>([]);
+  const [saved, setSaved] = useState(false);
+  // A save asked for by a change that has not been drawn yet (a checkbox, a remove): it runs after the render.
+  const [saveReq, setSaveReq] = useState(0);
+  const requestSave = () => setSaveReq((n) => n + 1);
+  const path = useAppState((s) => s.payload?.path ?? '');
+  useEffect(() => setUndo([]), [path]);
   const reset = () => {
     setF(initial);
     setG(initialG);
@@ -90,6 +107,14 @@ export function FrontMatterForm() {
     setFieldErr({});
   };
   useEffect(reset, [initial, initialG]);
+  useEffect(() => {
+    if (saveReq) void save();
+  }, [saveReq]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!saved) return;
+    const t = setTimeout(() => setSaved(false), 1500);
+    return () => clearTimeout(t);
+  }, [saved]);
   if (!meta) return null;
 
   const set = (k: keyof Fields) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
@@ -160,8 +185,31 @@ export function FrontMatterForm() {
     if (!Object.keys(setv).length && !unset.length) return;
     setBusy(true);
     setErr('');
+    // The way back: each key's earlier value, or its removal when it is new.
+    const back: UndoStep = { set: {}, unset: [] };
+    for (const k of [...Object.keys(setv), ...unset]) {
+      if (k in meta) back.set[k] = meta[k];
+      else back.unset.push(k);
+    }
     try {
       await c.saveFrontMatter(setv, unset);
+      setUndo((u) => [...u.slice(-49), back]);
+      setSaved(true);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const undoLast = async () => {
+    const step = undo[undo.length - 1];
+    if (!step || busy) return;
+    setBusy(true);
+    setErr('');
+    try {
+      await c.saveFrontMatter(step.set, step.unset);
+      setUndo((u) => u.slice(0, -1));
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -177,6 +225,12 @@ export function FrontMatterForm() {
       onSubmit={(e) => {
         e.preventDefault();
         void save();
+      }}
+      onBlur={(e) => {
+        // Leaving a field saves it; moving within the "Add field" row does not (it is added with its Add button).
+        const t = e.target as HTMLElement;
+        if (t.closest('.qw-fm-addrow') || t.tagName === 'BUTTON') return;
+        if (changed) void save();
       }}
     >
       {tailored('title') && (
@@ -213,7 +267,10 @@ export function FrontMatterForm() {
         <label>
           Output format
           <select className="qw-input" value={['html', 'pdf', 'docx', ''].includes(f.format) ? f.format : '__keep'}
-            onChange={(e) => setF({ ...f, format: e.target.value === '__keep' ? initial.format : e.target.value })}
+            onChange={(e) => {
+              setF({ ...f, format: e.target.value === '__keep' ? initial.format : e.target.value });
+              requestSave();
+            }}
           >
             {!['html', 'pdf', 'docx', ''].includes(f.format) && <option value="__keep">{f.format}</option>}
             <option value="">(default)</option>
@@ -236,9 +293,15 @@ export function FrontMatterForm() {
           key={x.key}
           field={x}
           value={g[x.key]}
-          onChange={(v) => setGen(x.key, v)}
+          onChange={(v) => {
+            setGen(x.key, v);
+            if (typeof v === 'boolean') requestSave();
+          }}
           removed={removed.includes(x.key)}
-          onRemove={(r) => setRemoved(r ? [...removed, x.key] : removed.filter((k) => k !== x.key))}
+          onRemove={(r) => {
+            setRemoved(r ? [...removed, x.key] : removed.filter((k) => k !== x.key));
+            requestSave();
+          }}
           error={fieldErr[x.key]}
         />
       ))}
@@ -257,15 +320,18 @@ export function FrontMatterForm() {
           {fieldErr[`+${a.key.trim()}`] && <p className="qw-error-text">{fieldErr[`+${a.key.trim()}`]}</p>}
         </div>
       ))}
-      <AddField taken={new Set([...all.map((x) => x.key), ...added.map((a) => a.key.trim())].filter((k) => !removed.includes(k)))} onAdd={(a) => setAdded([...added, a])} />
+      <AddField taken={new Set([...all.map((x) => x.key), ...added.map((a) => a.key.trim())].filter((k) => !removed.includes(k)))} onAdd={(a) => {
+          setAdded([...added, a]);
+          requestSave();
+        }} />
       {err && <p className="qw-error-text">{err}</p>}
-      <div className="qw-row">
-        <button className="qw-btn qw-btn-primary" type="submit" disabled={!changed || busy}>
-          {busy ? 'Saving…' : 'Save details'}
+      <div className="qw-row qw-fm-status">
+        <button className="qw-btn" type="button" disabled={!undo.length || busy} onClick={() => void undoLast()} title="Take back the last change to the details">
+          Undo
         </button>
-        <button className="qw-btn" type="button" disabled={!changed || busy} onClick={reset}>
-          Revert
-        </button>
+        <span className="qw-muted qw-small" aria-live="polite">
+          {busy ? 'Saving…' : saved ? 'Saved' : 'Changes save when you press Enter or leave a field.'}
+        </span>
       </div>
     </form>
   );
@@ -301,7 +367,7 @@ function GenericField(props: {
     return (
       <div className="qw-fm-generic is-removed">
         {head}
-        <span className="qw-muted qw-small">Removed when you save.</span>
+        <span className="qw-muted qw-small">Removing…</span>
       </div>
     );
   }
@@ -388,10 +454,17 @@ function AddField({ taken, onAdd }: { taken: Set<string>; onAdd: (a: Added) => v
   };
   return (
     <div className="qw-fm-addrow">
-      <input className="qw-input qw-mono" placeholder="name, e.g. lang" value={key} onChange={(e) => setKey(e.target.value)} aria-label="New field name" autoFocus />
-      <textarea className="qw-input" rows={2} placeholder="value, e.g. en-GB, true or [a, b]" value={value} onChange={(e) => setValue(e.target.value)} aria-label="New field value"
+      <input className="qw-input qw-mono" placeholder="name, e.g. lang" value={key} onChange={(e) => setKey(e.target.value)} aria-label="New field name" autoFocus
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          (e.currentTarget.nextElementSibling as HTMLElement | null)?.focus();
+        }}
+      />
+      <textarea className="qw-input" rows={2} placeholder="value, e.g. en-GB, true or [a, b] (Enter adds it)" value={value} onChange={(e) => setValue(e.target.value)} aria-label="New field value"
+        onKeyDown={(e) => {
+          // Enter adds the field (Shift+Enter: a new line, for a list or a map).
+          if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
             add();
           }

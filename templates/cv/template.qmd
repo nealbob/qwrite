@@ -3,11 +3,15 @@ format:
   cv-docx: default
   cv-typst: default
   cv-html: default
+phone: 0400 000 000
+url: linkedin.com/in/ada-example
+email: ada.example@email.com
+address: sometown, someplace
 ---
 
 # Dr Ada Example
 
-Sometown \| 0400 000 000 \| ada@example.com \| linkedin.com/in/ada-example
+{{< meta address >}} \| {{< meta phone >}} \| {{< meta email >}} \| {{< meta url >}} 
 
 ------------------------------------------------------------------------
 

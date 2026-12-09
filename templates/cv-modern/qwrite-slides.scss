@@ -14,12 +14,13 @@ $presentation-line-height: 1.38;
 /*-- scss:rules --*/
 .reveal { font-family: "Arial", sans-serif; }
 .reveal .slides { text-align: left; }
-.reveal h1 { font-size: 26px; font-weight: 700; font-style: normal; }
-.reveal h2 { font-size: 12px; font-weight: 700; font-style: normal; }
-.reveal h3 { font-size: 10.5px; font-weight: 700; font-style: normal; }
-.reveal h4 { font-size: 10px; font-weight: 400; font-style: italic; }
-.reveal h5 { font-size: 10px; font-weight: 400; font-style: italic; }
-.reveal h6 { font-size: 10px; font-weight: 400; font-style: italic; }
+.reveal h1 { font-size: 26px; font-weight: 700; font-style: normal; margin: 0px 0 2px; }
+.reveal h2 { font-size: 12px; font-weight: 700; font-style: normal; margin: 14px 0 4px; }
+.reveal h3 { font-size: 10.5px; font-weight: 700; font-style: normal; margin: 8px 0 1px; }
+.reveal h4 { font-size: 10px; font-weight: 400; font-style: italic; margin: 4px 0 1px; }
+.reveal h5 { font-size: 10px; font-weight: 400; font-style: italic; margin: 4px 0 1px; }
+.reveal h6 { font-size: 10px; font-weight: 400; font-style: italic; margin: 4px 0 1px; }
+.reveal .slides section > :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
 .reveal p, .reveal li { margin-bottom: 4px; }
 .reveal .slides section figcaption, .reveal .slides section .caption { font-size: 9px; }
 .reveal table { font-size: 9.5px; }
@@ -28,3 +29,9 @@ $presentation-line-height: 1.38;
 .reveal .slide-number { font-size: 9px; }
 #title-slide .title { font-size: 26px; }
 #title-slide .subtitle { font-size: 12px; }
+.reveal .qw-cover-slide > :is(h1, h2, h3):empty { display: none; }
+.reveal .qw-cover { text-align: center; color: #222222; }
+.reveal .qw-cover p { margin: 0 0 0.5em; }
+.reveal .qw-cover .cover-title { display: inline-block; font-family: "Arial", sans-serif; font-size: var(--qw-cover-title, 26px); font-weight: 700; line-height: 1.15; color: var(--qw-cover-title-color, #0F766E); }
+.reveal .qw-cover .cover-subtitle { font-size: var(--qw-cover-subtitle, 12px); }
+.reveal .qw-cover .cover-note { font-size: var(--qw-cover-note, 9px); }

@@ -29,6 +29,7 @@ import { openInsertTable } from '../table/TableUI';
 import { setPanes } from './panes';
 import { isMac } from './modeKey';
 import { inCover } from '../editor/cover';
+import { lookupMeta, metaKeys } from '../pandoc/shortcode';
 import { openCoverSettings } from '../editor/nodeviews/CoverView';
 import type { DocController } from '../editor/controller';
 import type { PopoverTarget } from '../state/app';
@@ -59,7 +60,9 @@ export interface EditorHit {
  */
 function clickPos(view: Editor['view'], e: MouseEvent): number | null {
   const r = document.caretRangeFromPoint?.(e.clientX, e.clientY);
-  if (r && view.dom.contains(r.startContainer)) {
+  // Not inside a widget (a slide's number, a page break): its text maps to the position next to it, not under the pointer.
+  const host = r?.startContainer.nodeType === 1 ? (r.startContainer as Element) : r?.startContainer.parentElement;
+  if (r && view.dom.contains(r.startContainer) && !host?.closest('[contenteditable="false"]')) {
     try {
       return view.posAtDOM(r.startContainer, r.startOffset);
     } catch {
@@ -269,9 +272,10 @@ export function editorItems(c: DocController, editor: Editor, hit: EditorHit, sp
   } else out.push({ label: 'Paste', hint: `${mod}V`, run: () => void pastePlain() });
   sep();
 
-  if (hasSel && !obj) {
+  // With nothing selected, the comment is placed where the pointer is.
+  if (!obj) {
     out.push({ label: 'Comment', hint: isMac ? '⌘⌥M' : 'Ctrl+Alt+M', run: () => c.review.openComposer() });
-    if (!link)
+    if (hasSel && !link)
       out.push({
         label: 'Link…',
         hint: `${mod}K`,
@@ -296,6 +300,13 @@ export function editorItems(c: DocController, editor: Editor, hit: EditorHit, sp
         { label: 'Code block', run: () => c.insertCodeBlock() },
         { label: 'Page break', run: () => c.insertPageBreak() },
       ],
+    });
+    const meta = c.store.get().payload?.meta as Record<string, unknown> | undefined;
+    const fields = metaKeys(meta);
+    out.push({
+      label: 'Insert metadata field',
+      disabled: !fields.length,
+      sub: fields.map((k) => ({ label: k, hint: (lookupMeta(meta, k) ?? '').slice(0, 24), run: () => c.insertMetaField(k) })),
     });
     out.push({
       label: 'Paragraph style',
@@ -341,7 +352,7 @@ function moveSelection(editor: Editor, hit: EditorHit) {
   view.dispatch(state.tr.setSelection(sel));
 }
 
-interface Open {
+export interface Open {
   x: number;
   y: number;
   items: MenuItem[];
@@ -423,7 +434,7 @@ export function ContextMenu({ editor }: { editor: Editor | null }) {
 }
 
 /** Keyboard: Up/Down move, Right opens a submenu, Left closes it, Enter runs, Escape closes. */
-function MenuView({ menu, onClose }: { menu: Open; onClose: () => void }) {
+export function MenuView({ menu, onClose }: { menu: Open; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number }>({ left: menu.x, top: menu.y });
   const [hl, setHl] = useState<number>(-1);

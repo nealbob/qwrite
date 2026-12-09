@@ -28,3 +28,10 @@
 .qw-ctxmenu kbd { font: 11px var(--qw-sans); color: var(--qw-muted); }
 .qw-ctxmenu hr { border: 0; border-top: 1px solid var(--qw-line-soft); margin: 3px 0; }
 .qw-ctx-foot { font-size: 11px; color: var(--qw-muted); padding: 5px 8px 3px; border-top: 1px solid var(--qw-line-soft); margin-top: 3px; }
+
+/* @mentions in comments */
+.qw-mention > textarea { width: 100%; }
+.qw-mention-list { list-style: none; margin: 2px 0 0; padding: 4px; max-height: 12em; overflow: auto; background: #fff; border: 1px solid var(--qw-line); border-radius: var(--qw-r); }
+.qw-mention-list li { padding: 3px 8px; border-radius: 4px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qw-mention-list li:hover, .qw-mention-list li[aria-selected="true"] { background: var(--qw-accent-soft); }
+.qw-mention-name { color: var(--qw-accent); font-weight: 600; }

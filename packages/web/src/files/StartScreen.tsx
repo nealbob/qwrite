@@ -75,7 +75,7 @@ export function StartScreen() {
     <div className="qw-start">
       <h1 className="qw-start-brand">QWrite</h1>
       <p className="qw-muted qw-start-tagline">
-        Fully-featured document and presentation editor built on{' '}
+        Document and presentation editor built on{' '}
         <a href="https://quarto.org" target="_blank" rel="noopener noreferrer">
           Quarto
         </a>{' '}

@@ -416,6 +416,22 @@ function startGui() {
         show.close();
       }
     });
+    // The page's "pdf" / "docx" links: export, and open the file in its own app (this window has no PDF viewer).
+    show.webContents.on('will-navigate', (ev, to) => {
+      if (!to.startsWith(`${ORIGIN}/api/proof/export?`)) return;
+      ev.preventDefault();
+      void (async () => {
+        try {
+          const r = await (await post('/api/export', { format: new URL(to).searchParams.get('format') })).json();
+          if (!r.ok || !r.outputPath) throw new Error(r.log || r.error || 'Export failed.');
+          const err = await shell.openPath(r.outputPath);
+          if (err) throw new Error(err);
+          if (!show.isDestroyed()) show.close();
+        } catch (e) {
+          dialog.showErrorBox('Export failed', String(e?.message ?? e).slice(-2000));
+        }
+      })();
+    });
     await show.loadURL(u);
   });
   // Right-click menu actions on the focused element (clipboard, spelling).

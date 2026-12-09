@@ -23,7 +23,7 @@ const TABS: Array<[SettingsTab, string]> = [
   ['memory', 'Writing memory'],
 ];
 
-/** Your name: on your edits, comments and commits. Machine-level; empty uses git's user.name. */
+/** Your name: on your edits, comments and commits. Machine-level; empty uses the computer account's name. */
 function NameSettings() {
   const c = useController();
   const [info, setInfo] = useState<ProfileInfo | null>(null);
@@ -60,13 +60,13 @@ function NameSettings() {
       setBusy(false);
     }
   };
-  const fallback = info?.gitName || 'your git user name';
+  const fallback = info?.defaultName || 'your computer account name';
   const changed = (draft.trim() || null) !== (info?.displayName ?? null);
   return (
     <div className="qw-settings-section">
       <h4>Your name</h4>
       <p className="qw-muted qw-small">
-        Shown on your edits and comments, and used as the author of your commits. Leave it empty to use git's name ({fallback}). Edits you made under your git name stay yours.
+        Shown on your edits and comments, and used as the author of your commits. Leave it empty to use this computer's account name ({fallback}). Edits you made under your other names stay yours.
       </p>
       <form
         className="qw-row"
@@ -75,13 +75,13 @@ function NameSettings() {
           void save(draft.trim() || null);
         }}
       >
-        <input className="qw-input" value={draft} placeholder={info?.gitName ?? ''} maxLength={60} onChange={(e) => setDraft(e.target.value)} aria-label="Your name" />
+        <input className="qw-input" value={draft} placeholder={info?.defaultName ?? ''} maxLength={60} onChange={(e) => setDraft(e.target.value)} aria-label="Your name" />
         <button type="submit" className="qw-btn" disabled={busy || !info || !changed}>
           Save
         </button>
         {info?.displayName && (
           <button type="button" className="qw-btn" disabled={busy} onClick={() => void save(null)}>
-            Use git's name
+            Use computer's name
           </button>
         )}
         {msg && <span className="qw-muted qw-small">{msg}</span>}

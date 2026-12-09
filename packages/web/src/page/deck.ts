@@ -62,6 +62,20 @@ export function deckSlides(doc: PMNode, level: number): DeckSlide[] {
 }
 
 /** The index of the slide holding `pos`, or -1. */
+/**
+ * Does the deck open with a cover block (`::: {.cover}` first in the text)? It is then the title slide, in place of
+ * the one made from the front matter (server/src/cover.ts deck_cover), so there is no separate title slide.
+ */
+export function deckHasCover(doc: PMNode): boolean {
+  const n = doc.firstChild;
+  return !!n && n.type.name === "div" && attrOf(n)[1].includes("cover");
+}
+
+/** The deck has a title slide made from the front matter: a title, and no cover block first. */
+export function deckTitleSlide(meta: Record<string, unknown> | undefined | null, doc: PMNode | null): boolean {
+  return meta?.title !== undefined && meta?.title !== null && !(doc && deckHasCover(doc));
+}
+
 export function slideAt(slides: DeckSlide[], pos: number): number {
   let k = slides.length ? 0 : -1;
   for (let i = 0; i < slides.length; i++) if (slides[i].from <= pos) k = i;

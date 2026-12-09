@@ -16,6 +16,8 @@ import { useAppState, useController } from '../ui/context';
 import type { SidePanelTab } from '../ui/SidePanel';
 import { setPanes } from '../ui/panes';
 import { cleanMarkdown } from './plan';
+import { MentionInput, Mentions } from './MentionInput';
+import { mentionsAi } from './mentions';
 import { rationale, relTime, showMine, threadForAi, threadIsAi, waitingForAi, type ReviewState, type ReviewView } from './review';
 import { byFilter, countsByAuthor, type AuthorBook } from './authors';
 import { PageStatus } from '../ui/Page';
@@ -334,13 +336,15 @@ function Entry({ e, first }: { e: CommentThread['entries'][number]; first: boole
   return (
     <div className={`qw-entry${first ? ' is-first' : ''}`}>
       <div className="qw-entry-head">
-        <AuthorChip name={who.human ? e.author : who.name} ai={!who.human} cls={who.cls} />
+        <AuthorChip name={who.human ? book.user || e.author : who.name} ai={!who.human} cls={who.cls} />
         {first && e.to && <span className="qw-muted qw-small">to @{e.to}</span>}
         <span className="qw-card-time" title={e.date}>
           {relTime(e.date)}
         </span>
       </div>
-      <div className="qw-entry-body">{e.body}</div>
+      <div className="qw-entry-body">
+        <Mentions body={e.body} />
+      </div>
     </div>
   );
 }
@@ -388,12 +392,11 @@ function ThreadCard({ t, pending }: { t: CommentThread; pending: boolean }) {
       ) : (
         active && (
           <div className="qw-reply" onClick={(e) => e.stopPropagation()}>
-            <textarea
-              className="qw-input"
+            <MentionInput
               rows={2}
-              placeholder="Reply…"
+              placeholder="Reply… (@ to mention)"
               value={reply}
-              onChange={(e) => setReply(e.target.value)}
+              onValue={setReply}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void send();
               }}
@@ -557,20 +560,21 @@ function CommentComposer() {
   }, [comp]);
   if (!comp) return null;
   const post = async () => {
-    if (await c.review.addComment(body, false)) setBody('');
+    // Mentioning an AI addresses the comment to it.
+    if (await c.review.addComment(body, mentionsAi(body))) setBody('');
   };
   const left = Math.max(8, Math.min(comp.rect.left - 20, window.innerWidth - 340));
   const top = Math.min(comp.rect.bottom + 8, window.innerHeight - 200);
   return (
     <div className="qw-popover qw-composer" style={{ left, top }}>
       <div className="qw-pop-title">{comp.point ? 'Comment' : 'Comment on selection'}</div>
-      <textarea
-        className="qw-input"
+      <MentionInput
         rows={3}
         autoFocus
         value={body}
         aria-label="Comment"
-        onChange={(e) => setBody(e.target.value)}
+        placeholder="@ to mention"
+        onValue={setBody}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void post();
           if (e.key === 'Escape') c.review.closeComposer();

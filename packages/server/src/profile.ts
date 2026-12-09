@@ -1,8 +1,9 @@
 /**
  * The user's profile, machine-level (`~/.qwrite/profile.json`): the name their edits, comments and
- * commits carry. Unset, qwrite uses git's `user.name`. The email always comes from git, so commits
+ * commits carry. Unset, qwrite uses the computer account's full name, else git's `user.name`. The email always comes from git, so commits
  * made under the old name are still recognised as the user's own.
  */
+import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,6 +13,27 @@ import { cleanAuthorName } from './settings.js';
 export interface Profile {
   /** The name the user chose, or null to use git's. */
   displayName: string | null;
+}
+
+let osName: Promise<string> | undefined;
+
+/** The full name on this computer's user account ('' when it has none). `QWRITE_OS_NAME` overrides it (tests). */
+export function osFullName(): Promise<string> {
+  const given = process.env.QWRITE_OS_NAME;
+  if (given !== undefined) return Promise.resolve(cleanAuthorName(given) ?? '');
+  const user = os.userInfo().username;
+  const [cmd, args]: [string, string[]] =
+    process.platform === 'win32'
+      ? ['powershell', ['-NoProfile', '-NonInteractive', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; ([adsi]"WinNT://$env:USERDOMAIN/$env:USERNAME,user").FullName.Value']]
+      : process.platform === 'darwin'
+        ? ['id', ['-F']]
+        : ['getent', ['passwd', user]];
+  return (osName ??= new Promise((resolve) => {
+    execFile(cmd, args, { timeout: 10_000, windowsHide: true }, (err, out) => {
+      const text = err ? '' : String(out).trim();
+      resolve(cleanAuthorName(process.platform === 'linux' ? (text.split(':')[4] ?? '').split(',')[0] : text) ?? '');
+    });
+  }));
 }
 
 export function qwriteHome(): string {

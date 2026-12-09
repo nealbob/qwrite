@@ -51,7 +51,7 @@ import { checkCreatable, checkOpenable, listDir, newDocText, RecentStore, reveal
 import { HttpError, lazy } from './util.js';
 import { buildStamp } from './launch.js';
 import { MemoryService } from './memory.js';
-import { readProfile, writeProfile } from './profile.js';
+import { osFullName, readProfile, writeProfile } from './profile.js';
 import { ZoteroService, importZoteroItems, refreshZoteroEntries, saveAddedToZotero } from './zotero.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -293,7 +293,8 @@ export async function createQwriteApp(
   const profileOut = async () => {
     const p = await readProfile(profileDir);
     const git = cur?.doc.git;
-    return { displayName: p.displayName, gitName: git ? git.gitName : null, user: git ? git.human.name : p.displayName, userAliases: git ? git.names().slice(1) : [] };
+    const fallback = git ? git.defaultName : await osFullName();
+    return { displayName: p.displayName, defaultName: fallback || null, user: git ? git.human.name : (p.displayName ?? fallback) || null, userAliases: git ? git.names().slice(1) : [] };
   };
   app.get('/api/profile', wrap(profileOut));
   app.patch(
@@ -450,6 +451,18 @@ export async function createQwriteApp(
       res.sendFile(f);
     } catch (e) {
       res.status(e instanceof HttpError ? e.status : 500).json({ error: (e as Error).message });
+    }
+  });
+  // The "pdf" / "docx" links of the HTML reading view (proof.ts). Same-origin only: an export may run code.
+  app.get('/api/proof/export', async (req, res) => {
+    const format = req.query.format;
+    if (req.headers['sec-fetch-site'] !== 'same-origin' || (format !== 'pdf' && format !== 'docx')) return void res.status(403).json({ error: 'forbidden' });
+    try {
+      const r = await exporter.export({ format });
+      if (r.ok && r.url) res.redirect(r.url);
+      else res.status(500).type('text/plain').send(r.log || 'Export failed.');
+    } catch (e) {
+      res.status(e instanceof HttpError ? e.status : 500).type('text/plain').send((e as Error).message);
     }
   });
   app.get('/api/proof/converter', wrap(async (req) => ({ converter: await findDocxConverter(req.query.fresh === '1') })));

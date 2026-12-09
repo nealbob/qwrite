@@ -8,8 +8,8 @@
 import { TextSelection } from '@tiptap/pm/state';
 import type { Editor } from '@tiptap/core';
 import { Store } from '../state/store';
-import { pageAt, pageLayout } from './plugin';
-import { deckSlides } from './deck';
+import { pageLayout } from './plugin';
+import { deckSlides, slideAt } from './deck';
 
 /** Requests to show a slide (0-based, the title slide counted), from the outline; `n` changes on every request. */
 export const slideNav = new Store<{ k: number; n: number }>({ k: -1, n: 0 });
@@ -52,8 +52,16 @@ export function installSingleSlide(desk: HTMLElement, article: HTMLElement, edit
   let cur = -1;
   let raf = 0;
   let range: [number, number] = [0, 0];
+  /** When a mouse button last went down on the desk (0 after a move to another slide by the outline, wheel or keys). */
+  let pointerAt = 0;
 
-  const fromSelection = () => Math.max(0, pageAt(pageLayout.get(), editor.state.selection.from) - 1);
+  // The slide holding the cursor, read from the document (not the page layout, which lags behind an edit while it
+  // re-measures: an edit such as a change of alignment would show the wrong slide for a moment).
+  const fromSlide = (pos: number) => Math.max(0, slideAt(deckSlides(editor.state.doc, level), pos)) + (title ? 1 : 0);
+  const fromSelection = () => fromSlide(editor.state.selection.from);
+  // The selection last seen: an update that leaves it where it was (a toolbar command that refocuses the editor)
+  // keeps the slide shown, the title slide included.
+  let seen = [editor.state.selection.from, editor.state.selection.to];
 
   const apply = () => {
     raf = 0;
@@ -90,10 +98,12 @@ export function installSingleSlide(desk: HTMLElement, article: HTMLElement, edit
 
   /** Show slide k: the cursor goes to its start (the title slide has no text: it is shown without moving it). */
   const go = (k: number) => {
+    pointerAt = 0;
     const n = pageLayout.get().pages;
     k = Math.max(0, Math.min(n - 1, k));
     if (title && k === 0) {
       forced = 0;
+      seen = [editor.state.selection.from, editor.state.selection.to];
       schedule();
       return;
     }
@@ -103,6 +113,7 @@ export function installSingleSlide(desk: HTMLElement, article: HTMLElement, edit
     forced = null;
     const sel = TextSelection.near(editor.state.doc.resolve(Math.min(s.from + 1, editor.state.doc.content.size)));
     editor.view.dispatch(editor.state.tr.setSelection(sel));
+    seen = [editor.state.selection.from, editor.state.selection.to];
     schedule();
   };
 
@@ -133,8 +144,54 @@ export function installSingleSlide(desk: HTMLElement, article: HTMLElement, edit
     go(cur + (e.key === 'PageDown' ? 1 : -1));
   };
   const onSelection = () => {
+    const { from, to } = editor.state.selection;
+    if (from === seen[0] && to === seen[1]) return;
+    // A click never takes the cursor to a slide that is not shown (the browser's own caret placement on a right
+    // click, the right-click menu, a slide number under the pointer): it goes back to the slide shown.
+    if (performance.now() - pointerAt < 600 && cur >= 0 && fromSelection() !== cur) {
+      pointerAt = 0;
+      const slides = deckSlides(editor.state.doc, level);
+      const s = slides[cur - (title ? 1 : 0)];
+      const back = s ? TextSelection.near(editor.state.doc.resolve(Math.max(s.from, s.to - 1)), -1) : null;
+      if (back && fromSlide(back.from) === cur) {
+        editor.view.dispatch(editor.state.tr.setSelection(back));
+        return;
+      }
+      if (!s) {
+        // The title slide: the cursor stays where it was.
+        const prev = TextSelection.between(editor.state.doc.resolve(Math.min(seen[0], editor.state.doc.content.size)), editor.state.doc.resolve(Math.min(seen[1], editor.state.doc.content.size)));
+        editor.view.dispatch(editor.state.tr.setSelection(prev));
+        return;
+      }
+    }
+    seen = [from, to];
     forced = null;
     schedule();
+  };
+  const onUpdate = () => {
+    seen = [editor.state.selection.from, editor.state.selection.to];
+    schedule();
+  };
+  /**
+   * A click (left or right) lands on the slide shown: one that would put the cursor on another slide (the empty
+   * space under a slide's text maps to the next slide's first line; the title slide has no text) puts it at the
+   * end of the shown slide instead, or, on the title slide or for a right click, leaves it where it is.
+   */
+  const onMouseDown = (e: MouseEvent) => {
+    pointerAt = performance.now();
+    if (cur < 0 || !editor.view.dom.contains(e.target as Node)) return;
+    const hit = editor.view.posAtCoords({ left: e.clientX, top: e.clientY });
+    if (!hit) return;
+    const slides = deckSlides(editor.state.doc, level);
+    const off = title ? 1 : 0;
+    if (Math.max(0, slideAt(slides, hit.pos)) + off === cur) return;
+    e.preventDefault();
+    if (e.button !== 0 || cur < off) return;
+    const s = slides[cur - off];
+    if (!s) return;
+    const sel = TextSelection.near(editor.state.doc.resolve(Math.max(s.from, s.to - 1)), -1);
+    editor.view.focus();
+    editor.view.dispatch(editor.state.tr.setSelection(sel));
   };
   const unNav = slideNav.subscribe(() => {
     const { k } = slideNav.get();
@@ -145,7 +202,8 @@ export function installSingleSlide(desk: HTMLElement, article: HTMLElement, edit
   ro.observe(desk);
   ro.observe(article);
   editor.on('selectionUpdate', onSelection);
-  editor.on('update', schedule);
+  editor.on('update', onUpdate);
+  desk.addEventListener('mousedown', onMouseDown, true);
   desk.addEventListener('wheel', onWheel, { passive: false });
   desk.addEventListener('scroll', clamp);
   window.addEventListener('keydown', onKey, true);
@@ -157,7 +215,8 @@ export function installSingleSlide(desk: HTMLElement, article: HTMLElement, edit
     unLayout();
     ro.disconnect();
     editor.off('selectionUpdate', onSelection);
-    editor.off('update', schedule);
+    editor.off('update', onUpdate);
+    desk.removeEventListener('mousedown', onMouseDown, true);
     desk.removeEventListener('wheel', onWheel);
     desk.removeEventListener('scroll', clamp);
     window.removeEventListener('keydown', onKey, true);

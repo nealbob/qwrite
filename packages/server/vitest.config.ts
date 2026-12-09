@@ -12,6 +12,6 @@ export default defineConfig({
     hookTimeout: 60_000,
     pool: 'forks',
     // Never read the developer's own ~/.qwrite (profile name, templates, recent documents).
-    env: { QWRITE_HOME: path.join(os.tmpdir(), 'qwrite-test-home') },
+    env: { QWRITE_HOME: path.join(os.tmpdir(), 'qwrite-test-home'), QWRITE_OS_NAME: '' },
   },
 });

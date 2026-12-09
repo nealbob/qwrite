@@ -62,6 +62,8 @@ export interface PageStyle {
     italicFrom: number;
     marginTopEm: number;
     marginBottomEm: number;
+    /** Space before and after each level 1-6, in em of that heading's size (a template's levels; else the above for all). */
+    marginsEm?: Array<[number, number]>;
   };
   sectionNumbers: { enabled: boolean; depth: number };
   toc: { enabled: boolean; depth: number; title: string };
@@ -464,6 +466,7 @@ function applyTemplate(base: PageStyle, spec: TemplateSpec, s: Scope): PageStyle
     italicFrom: italic >= 0 ? italic + 1 : 99,
     marginTopEm: levels[0].beforePt / hs[0],
     marginBottomEm: levels[0].afterPt / hs[0],
+    marginsEm: hs.map((h, i) => [(levels[i] ?? levels[0]).beforePt / h, (levels[i] ?? levels[0]).afterPt / h]),
   };
   if (!has(s, 'number-sections')) out.sectionNumbers = { ...base.sectionNumbers, enabled: spec.headings.numbered };
   if (base.engine === 'typst') out.title = { sizePt: spec.sizes.title, weight: 700, font: out.headingFont, color: null, align: 'center', spaceAfterPt: 18 };

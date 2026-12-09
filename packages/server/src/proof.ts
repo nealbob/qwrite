@@ -152,6 +152,19 @@ const LABEL: Record<string, string> = {
   'libreoffice-pptx': 'PowerPoint proof (LibreOffice: may differ slightly from PowerPoint)',
 };
 
+/**
+ * Quarto's "Other Formats" links, which in a proof point back at the HTML page itself: made into "pdf" and
+ * "docx" links that export the document (GET /api/proof/export).
+ */
+export function formatLinks(html: string): string {
+  return html.replace(/(<div class="quarto-alternate-formats">[\s\S]*?<ul>)([\s\S]*?)(<\/ul>)/g, (_m, head: string, items: string, tail: string) => {
+    const links = (['pdf', 'docx'] as const)
+      .filter((f) => items.includes(`bi-file-${f === 'docx' ? 'word' : 'pdf'}`))
+      .map((f) => `<li><a href="/api/proof/export?format=${f}"><i class="bi bi-file-${f === 'docx' ? 'word' : 'pdf'}"></i>${f}</a></li>`);
+    return head + links.join('') + tail;
+  });
+}
+
 export class ProofService {
   /** Renders of this document, outside its folder: `<tmp>/qwrite-proof/<hash of path>/`. */
   readonly dir: string;
@@ -238,6 +251,7 @@ export class ProofService {
           await fs.copyFile(inFolder, target);
           await fs.rm(inFolder, { force: true });
         });
+        if (format === 'html' && !deck) await fs.writeFile(target, formatLinks(await fs.readFile(target, 'utf8')), 'utf8');
       }
     } catch (e) {
       await fs.rm(inFolder, { force: true }).catch(() => {});

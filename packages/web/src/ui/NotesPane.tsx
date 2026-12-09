@@ -10,7 +10,7 @@ import { useEffect, useReducer, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/core';
 import { useAppState, useController } from './context';
 import { Store, useStore } from '../state/store';
-import { deckSlides, slideAt } from '../page/deck';
+import { deckSlides, deckTitleSlide, slideAt } from '../page/deck';
 import { notesBlocks, notesOf, notesText } from '../page/notes';
 import { deckSlideLevel } from '../page/style';
 import { shownSlide } from '../page/singleSlide';
@@ -63,7 +63,7 @@ export function NotesPane() {
   const draftFor = useRef(-1);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const level = deckSlideLevel(meta);
-  const hasTitle = meta?.title !== undefined && meta?.title !== null;
+  const hasTitle = deckTitleSlide(meta, editor?.state.doc ?? null);
 
   useEffect(() => {
     if (!ui.focus) return;

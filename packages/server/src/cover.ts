@@ -422,8 +422,56 @@ local function resolve_meta(doc)
   end })
 end
 
+-- A deck (Reveal.js, PowerPoint): a ::: {.cover} block first in the text is the title slide, in place of the
+-- one Quarto makes from the front matter. Reveal.js: a slide of its own with the title slide's background
+-- (title-slide-attributes) and the block's text, styled by qwrite-slides.scss (.qw-cover). PowerPoint: a slide
+-- whose title is the .cover-title line. The front matter's title, authors and date are dropped so Quarto makes
+-- no title slide of its own; {{< meta >}} in the cover is already filled in, and pagetitle keeps the page's name.
+local function deck_cover(doc, fmt)
+  local b = doc.blocks[1]
+  if not (b and b.t == 'Div' and b.classes:includes('cover')) then return doc end
+  local m = doc.meta
+  if m.title and not m.pagetitle then m.pagetitle = pandoc.utils.stringify(m.title) end
+  for _, k in ipairs({ 'title', 'subtitle', 'author', 'authors', 'date', 'institute' }) do m[k] = nil end
+  local level = tonumber(m['slide-level'] and pandoc.utils.stringify(m['slide-level']) or '') or 2
+  local o = overrides(b)
+  doc.blocks:remove(1)
+  if fmt == 'pptx' then
+    local title = pandoc.Inlines({})
+    local rest = pandoc.List()
+    for _, x in ipairs(b.content) do
+      local cls, span = only_span(x)
+      if cls == 'cover-title' and #title == 0 then title = span.content
+      elseif cls then rest:insert(pandoc.Para(span.content))
+      else rest:insert(x) end
+    end
+    local out = pandoc.List({ pandoc.Header(level, title, pandoc.Attr('cover-slide')) })
+    out:extend(rest)
+    doc.blocks = out .. doc.blocks
+    return doc
+  end
+  local attrs = {}
+  local tsa = m['title-slide-attributes']
+  if tsa then
+    for k, v in pairs(tsa) do attrs[(k:gsub('^data%-', ''))] = pandoc.utils.stringify(v) end
+  end
+  if o.background == 'none' then attrs['background-color'] = nil elseif o.background then attrs['background-color'] = o.background end
+  local style = {}
+  if o.color then style[#style + 1] = 'color: ' .. o.color .. '; --qw-cover-title-color: ' .. o.color end
+  if o.align then style[#style + 1] = 'text-align: ' .. o.align end
+  for _, k in ipairs({ 'title', 'subtitle', 'note' }) do
+    if o[k] then style[#style + 1] = '--qw-cover-' .. k .. ': ' .. o[k] .. 'pt' end
+  end
+  local body = pandoc.Div(b.content, pandoc.Attr(b.identifier, { 'qw-cover' }, #style > 0 and { style = table.concat(style, '; ') } or {}))
+  local out = pandoc.List({ pandoc.Header(level, {}, pandoc.Attr('cover-slide', { 'qw-cover-slide', 'center' }, attrs)), body })
+  doc.blocks = out .. doc.blocks
+  return doc
+end
+
 function Pandoc(doc)
   doc = resolve_meta(doc)
+  if FORMAT:match('revealjs') then return deck_cover(doc, 'revealjs') end
+  if FORMAT:match('pptx') then return deck_cover(doc, 'pptx') end
   local fmt = FORMAT:match('typst') and 'typst' or FORMAT:match('docx') and 'docx' or FORMAT:match('html') and 'html' or nil
   if not fmt then return doc end
   local blocks = pandoc.List()
