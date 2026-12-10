@@ -1,0 +1,104 @@
+/* ============================================================================
+   QWrite Theme & Design Tokens
+   ============================================================================
+   Edit this file to tune QWrite's look and feel.
+   In dev mode (`npm run dev:ui` or `npm run dev:desktop`), saving this file
+   updates the live app in <100 ms with no rebuild required.
+
+   Note: The document page itself is styled by the document's template
+   (packages/web/src/page/page.css); tokens here control the app chrome.
+   ============================================================================ */
+
+:root {
+  /* ------------------------------------------------------------------ Surfaces */
+  --qw-desk: #f3f4f6;            /* Canvas behind the document page */
+  --qw-page: #ffffff;            /* Document page background */
+  --qw-chrome: #ffffff;          /* Right pane, status bar, modals, cards */
+  --qw-pane: #f7f8fa;            /* Top bar, left pane, settings sidebar */
+  --qw-tool-bg: #eef0f4;         /* Formatting toolbar strip */
+  --qw-subtle: #f5f6f8;          /* Quiet tinted surface (inputs, secondary buttons, code boxes) */
+  --qw-hover: #eceef2;           /* Standard hover fill */
+  --qw-press: #e2e5eb;           /* Active/pressed fill */
+  --qw-track: #e6e8ed;           /* Segmented control & toggle switch off track */
+  --qw-backdrop: rgba(15, 18, 24, 0.34);
+
+  /* ------------------------------------------------------------- Text & Lines */
+  --qw-ink: #1a1d23;             /* Primary text */
+  --qw-ink-2: #3b4049;           /* Secondary text (labels, menu items, toolbar icons) */
+  --qw-muted: #667080;           /* Muted helper text, metadata, captions */
+  --qw-disabled: #a0a7b2;        /* Disabled menu items / placeholders */
+  --qw-line: #e2e5ea;            /* Standard divider / input border */
+  --qw-line-soft: #eef0f3;       /* Subtle hairline divider inside lists & cards */
+  --qw-line-strong: #cdd2da;     /* Hover border for inputs / buttons */
+  --qw-scrollbar: #cbd0d8;
+
+  /* --------------------------------------------------------- Accent & Status */
+  --qw-accent: #1f5bc4;          /* Primary interactive blue */
+  --qw-accent-hover: #194ca6;    /* Primary button hover */
+  --qw-accent-soft: #edf3fc;     /* Soft accent tint (selected row, focus halo) */
+  --qw-accent-active: #dce8fa;   /* Active toolbar button fill */
+  --qw-accent-line: #a4c0ee;     /* Focus ring / active border */
+
+  --qw-red: #b42318;             /* Error text & destructive actions */
+  --qw-red-soft: #fdf3f2;        /* Error banner / box background */
+  --qw-red-line: #f0c2bd;        /* Error border */
+
+  --qw-green: #166534;           /* Success badge text */
+  --qw-green-soft: #e6f5ec;      /* Success badge background */
+  --qw-green-bright: #16a34a;    /* Connected checkmark icon */
+
+  --qw-amber: #8a5a00;           /* Warning text */
+  --qw-amber-soft: #fef6e4;      /* Warning banner / badge background */
+  --qw-amber-line: #e6cf98;      /* Warning border */
+
+  /* --------------------------------------------------------------- Typography */
+  /* Tip: To test Inter or another installed font, put it first in --qw-sans. */
+  --qw-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --qw-serif: 'Charter', 'Bitstream Charter', 'Sitka Text', Cambria, 'Georgia', serif;
+  --qw-brand-serif: 'Palatino Linotype', Palatino, 'Book Antiqua', 'URW Palladio L', serif;
+  --qw-mono: ui-monospace, 'Cascadia Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+
+  --qw-fs-xs: 11px;              /* Badges, uppercase micro-headers, counts */
+  --qw-fs-sm: 12px;              /* Helper copy, status bar, compact controls */
+  --qw-fs-md: 13.5px;            /* Default UI body text */
+  --qw-fs-lg: 15px;              /* Modal titles, document title */
+  --qw-fs-xl: 18px;              /* Settings page heading */
+
+  /* ------------------------------------------------ Spacing & Control Sizing */
+  --qw-s1: 4px;
+  --qw-s2: 8px;
+  --qw-s3: 12px;
+  --qw-s4: 16px;
+  --qw-s5: 20px;
+  --qw-s6: 24px;
+
+  --qw-control-h: 29px;          /* Standard input & button height */
+  --qw-control-h-sm: 26px;       /* Compact button / toolbar control height */
+  --qw-left-w: 256px;            /* Default left side pane width */
+  --qw-right-w: 340px;           /* Default right side pane width */
+
+  /* ------------------------------------------------------------------- Radii */
+  --qw-r-sm: 6px;                /* Small controls, menu items, badges */
+  --qw-r: 8px;                   /* Buttons, inputs, segmented controls */
+  --qw-r-lg: 12px;               /* Cards, popovers, toolbar strip */
+  --qw-r-xl: 16px;               /* Modals, settings dialog */
+  --qw-r-pill: 9999px;           /* Pill badges, toggles */
+
+  /* ------------------------------------------------------- Depth, Icons, Motion */
+  --qw-shadow-btn: 0 1px 1px rgba(16, 24, 40, 0.04);
+  --qw-shadow-page: 0 0 0 1px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.05), 0 8px 24px rgba(16, 24, 40, 0.05);
+  --qw-shadow-pop: 0 0 0 1px rgba(16, 24, 40, 0.06), 0 4px 12px rgba(16, 24, 40, 0.07), 0 12px 32px rgba(16, 24, 40, 0.11);
+  --qw-shadow-modal: 0 0 0 1px rgba(16, 24, 40, 0.06), 0 24px 64px rgba(16, 24, 40, 0.2);
+
+  --qw-icon-stroke: 1.7;         /* Toolbar & navigation Lucide icon stroke weight */
+  --qw-icon-stroke-sm: 1.85;     /* Small inline button icon stroke weight */
+  --qw-ease: 130ms cubic-bezier(0.2, 0, 0, 1);
+
+  /* ---------------------------------------------------- Review & Author Marks */
+  --qw-human: #1d5fb8;
+  --qw-human-soft: rgba(29, 95, 184, 0.09);
+  --qw-ai: #9b2f8f;
+  --qw-ai-soft: rgba(155, 47, 143, 0.10);
+  --qw-comment-bg: #fdf0b8;
+  --qw-comment-line: #e8c84a;
+}

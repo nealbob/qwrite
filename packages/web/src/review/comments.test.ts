@@ -7,7 +7,7 @@ import { parseComments } from '@qwrite/core';
 import type { PandocBlock } from '@qwrite/core/types';
 import { buildBookkeeping } from '../pandoc/doc';
 import { schema } from '../pandoc/testutil';
-import { addCommentTr, buildSaveRequest, commentAnchors, commentMarkupRanges, handleOf, isAiHandle, isCommentOnlyChange } from './comments';
+import { addCommentTr, buildSaveRequest, commentAnchors, commentMarkupRanges, handleOf, isAiHandle, isCommentOnlyChange, pointContext } from './comments';
 import { loadDoc } from './testdoc';
 
 const text = readFileSync(join(__dirname, '../../../../fixtures/report-review.qmd'), 'utf8');
@@ -79,6 +79,24 @@ describe('addCommentTr + buildSaveRequest', () => {
     expect(sp.find((s) => s.cid === 'c1')).toBeTruthy();
     // Every other block is kept byte-for-byte.
     expect(req.items.filter((i) => 'keep' in i)).toHaveLength(bk.blocks.length - 1);
+  });
+
+  it('refuses a comment that overlaps another, and describes where a point comment is', () => {
+    const { state } = setup((doc) => {
+      const p = find(doc, 'southern basin');
+      return [p, p + 'southern basin'.length];
+    });
+    const first = addCommentTr(state, { body: 'x', user: 'Neal', toAi: false, existing, date: DATE });
+    if (!first.ok) throw new Error(first.error);
+    const next = state.apply(first.tr);
+    const p = find(next.doc, 'southern basin');
+    const at = (from: number, to: number) =>
+      addCommentTr(next.apply(next.tr.setSelection(TextSelection.create(next.doc, from, to))), { body: 'y', user: 'Neal', toAi: false, existing, date: DATE });
+    expect(at(p - 4, p + 4).ok).toBe(false);
+    expect(at(p + 3, p + 3).ok).toBe(false);
+    const point = at(p, p);
+    if (!point.ok) throw new Error(point.error);
+    expect(pointContext(point.tr.doc, point.thread.id)).toMatch(/after “/);
   });
 
   it('clips a selection spanning several blocks to the first one', () => {

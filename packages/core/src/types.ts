@@ -396,7 +396,7 @@ export interface CodeSettings {
   python: string | null;
   /** R for knitr chunks: Rscript or R's bin folder. null: Quarto's own choice. */
   r: string | null;
-  /** Exports run the document's code (Quarto's default). Default true. */
+  /** Exports and proofs run the document's code. Default false (safe-by-default until the document is trusted). */
   exportRunsCode: boolean;
   /** The MCP render check (check_render) runs the document's code. Default false. */
   agentRunsCode: boolean;
@@ -415,6 +415,8 @@ export interface CodeInfo {
   disabledByDocument: string | null;
   /** The interpreter setting that applies to this document's engine, if any. */
   interpreter: CodeLanguage | null;
+  /** Custom Quarto filters declared in front matter (run even with `--no-execute`). */
+  customFilters?: string[];
   settings: CodeSettings;
 }
 
@@ -427,6 +429,63 @@ export interface InterpreterCheck {
   version?: string;
   /** What is missing or wrong, or a confirmation. */
   message: string;
+}
+
+// ---------------------------------------------------------------------------
+// External tools & AI client setup (/api/tools, /api/ai-clients)
+
+export interface ToolsStatus {
+  quarto: {
+    found: boolean;
+    path: string | null;
+    version: string | null;
+    source: 'env' | 'setting' | 'path' | 'standard' | 'rstudio' | 'positron' | null;
+    /** User-chosen path saved in ~/.qwrite/tools.json, or null for automatic discovery. */
+    configured: string | null;
+  };
+  git: {
+    found: boolean;
+    path: string | null;
+    bundled: boolean;
+  };
+}
+
+export interface GitRemoteStatus {
+  connected: boolean;
+  source: 'token' | 'gh' | 'helper' | null;
+  host: string;
+  account: string | null;
+  helper: string | null;
+}
+
+export type AiClientId = 'claude-code' | 'claude-desktop' | 'cursor' | 'antigravity' | 'codex' | 'gemini-cli';
+
+export interface AiClientInfo {
+  id: AiClientId;
+  name: string;
+  /** Detected as installed on this computer. */
+  detected: boolean;
+  /** Already appears to have `qwrite` configured. */
+  connected: boolean;
+  /** Whether one-click Connect is supported for this client. */
+  canConnect: boolean;
+  /** Human-readable config location or CLI command hint. */
+  detail: string;
+  /** Copy-pasteable CLI command (when applicable). */
+  command?: string;
+  /** Copy-pasteable JSON/TOML config snippet. */
+  snippet?: string;
+  /** Short note shown after connecting (e.g. "Restart Claude Desktop to pick up the change"). */
+  restartNote?: string;
+}
+
+export interface AiClientsResponse {
+  /** The MCP stdio command this QWrite instance exposes (`QWrite.exe` or `node`). */
+  mcpCommand: string;
+  mcpArgs: string[];
+  /** Streamable HTTP MCP URL for the running app. */
+  mcpUrl: string;
+  clients: AiClientInfo[];
 }
 
 // ---------------------------------------------------------------------------
@@ -713,6 +772,8 @@ export interface TemplateSpec {
 export type SlideAspect = '16:9' | '4:3' | '16:10';
 export const SLIDE_TRANSITIONS = ['none', 'fade', 'slide', 'convex', 'concave', 'zoom'] as const;
 export type SlideTransition = (typeof SLIDE_TRANSITIONS)[number];
+export const SECTION_ALIGNS = ['top', 'middle', 'bottom'] as const;
+export type SectionAlign = (typeof SECTION_ALIGNS)[number];
 
 export interface TemplateSlides {
   aspect: SlideAspect;
@@ -730,6 +791,8 @@ export interface TemplateSlides {
   /** Slide background and text colours ('#RRGGBB'), or null for white and near-black. */
   background: string | null;
   color: string | null;
+  /** Vertical position of section-header slides (`#` headings above `slide-level`). */
+  sectionAlign: SectionAlign;
   titleSlide: { background: string | null; color: string | null; image: string | null };
 }
 

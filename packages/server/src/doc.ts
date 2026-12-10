@@ -288,6 +288,20 @@ function remapRefs(s: string, map: Map<string, string>): string {
   return s.replace(FOOTNOTE_REF, (all, l: string) => (map.has(l) ? `[^${map.get(l)}]` : all));
 }
 
+/** Rename with short retries for transient Windows AV / watcher handle locks. */
+async function renameWithRetry(from: string, to: string): Promise<void> {
+  for (let i = 0; ; i++) {
+    try {
+      await fs.rename(from, to);
+      return;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (i >= 4 || (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES')) throw e;
+      await new Promise((r) => setTimeout(r, 25 * (1 << i)));
+    }
+  }
+}
+
 export class DocService {
   readonly docPath: string;
   readonly dir: string;
@@ -505,9 +519,21 @@ export class DocService {
 
   private async write(text: string, commit: { author: Identity; message: string; autosave?: boolean }, source: WriteSource) {
     const prev = this.known;
+    const tmp = `${this.docPath}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+    try {
+      await fs.writeFile(tmp, applyEol(text, this.eol), 'utf8');
+      await renameWithRetry(tmp, this.docPath);
+    } catch (e) {
+      await fs.rm(tmp, { force: true }).catch(() => {});
+      throw e;
+    }
     this.known = text;
-    await fs.writeFile(this.docPath, applyEol(text, this.eol), 'utf8');
-    await this.git.commitDoc(commit);
+    try {
+      await this.git.commitDoc(commit);
+    } catch (e) {
+      this.known = prev;
+      throw e;
+    }
     if (this.onWrite) await this.onWrite({ prev, next: text, author: commit.author, source });
     this.emit({ type: 'doc-changed', version: hashText(text), source });
     this.emit({ type: 'changes-updated' });

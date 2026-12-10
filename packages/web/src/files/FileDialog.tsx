@@ -7,7 +7,7 @@ import { fileUrl } from '../editor/schema';
 import { closeFileDialog, fileUi, openFileDialog, openPath, relativeTo, useFileUi, type FileDialogMode } from './store';
 import { desktop } from '../desktop';
 
-const TITLES: Record<FileDialogMode, string> = { open: 'Open document', new: 'New document', saveas: 'Save a copy as', folder: 'Select a folder', image: 'Choose an image', save: 'Save' };
+const TITLES: Record<FileDialogMode, string> = { open: 'Open document', new: 'Create new document folder', saveas: 'Save a copy (creates document folder)', folder: 'Select a folder', image: 'Choose an image', save: 'Save' };
 
 const sepOf = (p: string) => (p.includes('\\') || /^[A-Za-z]:/.test(p) ? '\\' : '/');
 const dirname = (p: string) => p.replace(/[\\/][^\\/]*$/, '') || p;
@@ -61,14 +61,14 @@ function NativeChooser({ mode }: { mode: FileDialogMode }) {
       const docDir = current?.path ? dirname(current.path) : '';
       const startIn = ui.startDir ?? startFolder(mode, current);
       const at = (name: string) => (startIn && name ? join(startIn, name) : startIn || name || undefined);
-      const title = mode === 'new' && ui.templateTitle ? `New document from "${ui.templateTitle}"` : (mode === 'save' && ui.title) || TITLES[mode];
+      const title = mode === 'new' && ui.templateTitle ? `Create document folder from "${ui.templateTitle}"` : (mode === 'save' && ui.title) || TITLES[mode];
       try {
         if (mode === 'new' || mode === 'saveas') {
           const base = mode === 'new' ? (ui.defaultName ?? 'Untitled').replace(/\.(qmd|md)$/i, '') : `${(current?.name ?? 'document').replace(/\.[^.]+$/, '')} copy`;
           let suggested = await freeName(startIn, base);
           // A name that is taken (a folder with files in it): say so, and ask again.
           for (;;) {
-            const target = alive ? await d.pick({ kind: 'save', title, defaultPath: at(suggested), buttonLabel: mode === 'new' ? 'Create' : 'Save', nameFieldLabel: 'Name:' }) : null;
+            const target = alive ? await d.pick({ kind: 'save', title, defaultPath: at(suggested), buttonLabel: 'Create folder', nameFieldLabel: 'Folder name:' }) : null;
             if (!alive || !target) break;
             await c.flush().catch(() => {});
             try {
@@ -138,7 +138,7 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
     mode === 'new' ? (fileUi.get().defaultName ?? 'Untitled') : mode === 'saveas' ? (current?.name ?? 'document').replace(/\.[^.]+$/, '') + ' copy' : mode === 'save' ? (fileUi.get().defaultName ?? '') : '',
   );
   const listFilter = mode === 'image' ? 'images' : mode === 'save' ? fileUi.get().filter : undefined;
-  const heading = mode === 'new' && templateTitle ? `New document from "${templateTitle}"` : (mode === 'save' && fileUi.get().title) || TITLES[mode];
+  const heading = mode === 'new' && templateTitle ? `Create document folder from "${templateTitle}"` : (mode === 'save' && fileUi.get().title) || TITLES[mode];
   const [title, setTitle] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -299,7 +299,7 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
           {mode !== 'open' && mode !== 'folder' && mode !== 'image' && (
             <div className="qw-form" style={{ marginTop: 10 }}>
               <label>
-                {mode === 'save' ? 'File name' : 'Name'}
+                {mode === 'save' ? 'File name' : mode === 'new' || mode === 'saveas' ? 'Folder name' : 'Name'}
                 <input className="qw-input" value={name} onChange={(e) => (setName(e.target.value), setConfirmReplace(false))} onKeyDown={(e) => e.key === 'Enter' && void submit()} />
               </label>
               {(mode === 'new' || mode === 'saveas') && (
@@ -333,7 +333,7 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
               </button>
             ) : (
               <button className="qw-btn qw-btn-primary" disabled={!target || busy} onClick={() => void submit()}>
-                {mode === 'open' ? 'Open' : mode === 'image' ? 'Choose' : mode === 'new' ? 'Create' : mode === 'folder' ? 'Choose this folder' : 'Save'}
+                {mode === 'open' ? 'Open' : mode === 'image' ? 'Choose' : mode === 'new' || mode === 'saveas' ? 'Create folder' : mode === 'folder' ? 'Choose this folder' : 'Save'}
               </button>
             )}
           </div>

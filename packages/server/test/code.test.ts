@@ -96,9 +96,10 @@ describe('code settings', () => {
   it('are kept in the local file, never in the committed settings.json, beside the author colours', async () => {
     const { svc, dir } = await setup('---\ntitle: x\n---\n\nText.\n');
     await svc.settings.ensureColors(['Claude']);
-    const py = process.execPath; // any existing file will do
+    const py = path.join(dir, process.platform === 'win32' ? 'python.exe' : 'python3');
+    await fs.writeFile(py, '');
     const s = await svc.settings.patchCode({ python: `"${py}"`, agentRunsCode: true });
-    expect(s).toEqual({ python: py, r: null, exportRunsCode: true, agentRunsCode: true });
+    expect(s).toEqual({ python: py, r: null, exportRunsCode: false, agentRunsCode: true });
     await svc.settings.ensureColors(['Claude', 'Cursor']);
     expect(await svc.settings.getCode()).toEqual(s);
     expect((await svc.settings.get()).authorColors).toEqual({ Claude: 0, Cursor: 1 });
@@ -107,10 +108,12 @@ describe('code settings', () => {
     expect(await svc.settings.patchCode({ python: '' })).toMatchObject({ python: null });
   });
 
-  it('reject relative, missing and malformed paths and unknown keys', async () => {
+  it('reject relative, missing, non-interpreter and malformed paths and unknown keys', async () => {
     const { svc } = await setup('x\n');
     await expect(svc.settings.patchCode({ python: 'python' })).rejects.toThrow(/full path/);
     await expect(svc.settings.patchCode({ r: path.join(process.cwd(), 'no-such-R') })).rejects.toThrow(/not found/);
+    await expect(svc.settings.patchCode({ python: process.execPath })).rejects.toThrow(/python executable/i);
+    await expect(svc.settings.patchCode({ r: process.execPath })).rejects.toThrow(/Rscript/i);
     await expect(svc.settings.patchCode({ exportRunsCode: 'yes' as never })).rejects.toThrow(/true or false/);
     await expect(svc.settings.patchCode({ julia: '/x' } as never)).rejects.toThrow(/unknown/);
   });
@@ -147,9 +150,8 @@ describe('export and render check', () => {
   const DOC = '---\ntitle: x\n---\n\nText.\n\n```{python}\nopen("RAN.txt", "w").write("x")\nprint("printed", 6 * 7)\n```\n';
   const ran = async (dir: string) => fs.access(path.join(dir, 'RAN.txt')).then(() => true, () => false);
 
-  it('does not run code when exporting with code switched off, and says so', async () => {
-    const { exp, dir, svc } = await setup(DOC);
-    await svc.settings.patchCode({ exportRunsCode: false });
+  it('does not run code on export by default until the user trusts the document', async () => {
+    const { exp, dir } = await setup(DOC);
     const r = await exp.export({ format: 'html' });
     expect(r.ok, r.log).toBe(true);
     expect(await ran(dir)).toBe(false);
@@ -166,8 +168,9 @@ describe('export and render check', () => {
     expect(r.code).toContain('not run');
   }, 120_000);
 
-  it.skipIf(!HAS_JUPYTER)('runs code on export by default, with the output in the file', async () => {
-    const { exp, dir } = await setup(DOC);
+  it.skipIf(!HAS_JUPYTER)('runs code on export once trusted, with the output in the file', async () => {
+    const { exp, dir, svc } = await setup(DOC);
+    await svc.settings.patchCode({ exportRunsCode: true });
     const r = await exp.export({ format: 'html' });
     expect(r.ok, r.log).toBe(true);
     expect(await ran(dir)).toBe(true);
@@ -178,7 +181,7 @@ describe('export and render check', () => {
   it.skipIf(!HAS_JUPYTER)('runs the chosen Python, and the render check runs code when agents are allowed', async () => {
     const exe = spawnSync('python', ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).stdout.trim();
     const { exp, dir, svc } = await setup(DOC.replace('print("printed", 6 * 7)', 'import sys; print("EXE", sys.executable)'));
-    await svc.settings.patchCode({ python: exe, agentRunsCode: true });
+    await svc.settings.patchCode({ python: exe, exportRunsCode: true, agentRunsCode: true });
     const r = await exp.export({ format: 'html' });
     expect(r.ok, r.log).toBe(true);
     expect(await fs.readFile(r.outputPath!, 'utf8')).toContain(`EXE ${exe}`.replace(/\\/g, '\\'));

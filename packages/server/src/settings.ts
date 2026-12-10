@@ -14,9 +14,17 @@ export const DEFAULT_SETTINGS: QwriteSettings = {
   authorKinds: {},
 };
 
-export const DEFAULT_CODE_SETTINGS: CodeSettings = { python: null, r: null, exportRunsCode: true, agentRunsCode: false };
+export const DEFAULT_CODE_SETTINGS: CodeSettings = { python: null, r: null, exportRunsCode: false, agentRunsCode: false };
 
-/** An interpreter path from a client: null/'' clears it; otherwise it must name an existing file or folder. */
+/** True when `filePath`'s basename is an expected Python or Rscript executable. */
+export function isAllowedInterpreterName(what: string, filePath: string): boolean {
+  const base = path.basename(filePath);
+  if (what === 'python') return /^python(?:\d+(?:\.\d+)*)?(?:\.exe)?$/i.test(base);
+  if (what === 'r') return /^rscript(?:\.exe)?$/i.test(base);
+  return false;
+}
+
+/** An interpreter path from a client: null/'' clears it; otherwise it must name an existing interpreter file or environment folder. */
 export async function cleanInterpreterPath(v: unknown, what: string): Promise<string | null> {
   if (v === null || v === '') return null;
   if (typeof v !== 'string') throw new HttpError(400, `\`${what}\` must be a path or null`);
@@ -25,10 +33,17 @@ export async function cleanInterpreterPath(v: unknown, what: string): Promise<st
   if (!s) return null;
   if (s.length > 1024 || /[\u0000-\u001f\u007f]/.test(s)) throw new HttpError(400, `\`${what}\` is not a valid path`);
   if (!path.isAbsolute(s)) throw new HttpError(400, `\`${what}\` must be a full path, e.g. C:\\Users\\me\\miniconda3\\envs\\paper\\python.exe`);
+  let st;
   try {
-    await fs.stat(s);
+    st = await fs.stat(s);
   } catch {
     throw new HttpError(400, `${what === 'python' ? 'Python' : 'R'} not found: ${s}`);
+  }
+  if (!st.isDirectory() && !isAllowedInterpreterName(what, s)) {
+    throw new HttpError(
+      400,
+      `\`${what}\` must be a folder or ${what === 'python' ? 'a python executable (python / python3 / python.exe)' : 'Rscript (Rscript / Rscript.exe)'}`,
+    );
   }
   return s;
 }

@@ -9,13 +9,14 @@
  */
 import { ChevronDown, RotateCcw, Undo2 } from 'lucide-react';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { COVER_ATTRS, COVER_IMAGES, coverSpecKey, coverWithAttrs, deepMerge, defaultCover, defaultTemplateSpec, normalizeTemplateSpec, settingsFromMeta, splitExtensionFormat, TEMPLATE_PLACEHOLDERS, unifyTitleSizes } from '@qwrite/core';
+import { COVER_ATTRS, COVER_IMAGES, coverSpecKey, coverWithAttrs, deepMerge, defaultCover, defaultTemplateSpec, normalizeTemplateSpec, SECTION_ALIGNS, settingsFromMeta, splitExtensionFormat, TEMPLATE_PLACEHOLDERS, unifyTitleSizes } from '@qwrite/core';
 import type { FontsResponse, TemplateSpec, TemplateSpecFile } from '@qwrite/core/types';
 import { isLocalPicture } from '../editor/pictures';
 import { filePath } from '../editor/schema';
 import { coverPicture, coverUi, findCover, setCoverAttr, setCoverPicture } from '../editor/cover';
 import { openApplyTemplate } from '../files/ApplyTemplate';
 import { moveToOwnFolder, openFileDialog } from '../files/store';
+import { COPY } from '../copy';
 import { api } from '../api';
 import type { DocController } from '../editor/controller';
 import { Store, useStore } from '../state/store';
@@ -470,19 +471,33 @@ function CoverAttrField({ value, placeholder, width, onCommit }: { value: string
   );
 }
 
+/** Signature of the open document's cover block (presence, attrs, picture): only changes when the cover itself changes. */
+function coverSignature(ed: DocController['editor']): string {
+  if (!ed) return '';
+  const cover = findCover(ed);
+  if (!cover) return '';
+  const pic = coverPicture(ed);
+  return `${JSON.stringify(cover.pattr)}|${pic?.src ?? ''}`;
+}
+
+/** Re-render only when the document's cover block actually changes (not on every keystroke or cursor move). */
+function useCoverWatch(ed: DocController['editor']): void {
+  const [, setSig] = useState(() => coverSignature(ed));
+  useEffect(() => {
+    setSig(coverSignature(ed));
+    if (!ed) return;
+    const f = () => setSig(coverSignature(ed));
+    ed.on('update', f);
+    return () => {
+      ed.off('update', f);
+    };
+  }, [ed]);
+}
+
 /** The open document's cover picture, and any settings it overrides (attributes on its cover block). */
 function CoverDocPart() {
   const c = useController();
-  const [, bump] = useState(0);
-  useEffect(() => {
-    const ed = c.editor;
-    if (!ed) return;
-    const f = () => bump((x) => x + 1);
-    ed.on('transaction', f);
-    return () => {
-      ed.off('transaction', f);
-    };
-  }, [c.editor]);
+  useCoverWatch(c.editor);
   const ed = c.editor;
   const cover = findCover(ed);
   if (!ed || !cover)
@@ -530,7 +545,7 @@ function CoverSection({ raw, spec, errors, set }: { raw: Raw; spec: TemplateSpec
   const err = (...p: string[]) => <Errors list={errorsAt(errors, p)} />;
   return (
     <details className="qw-te-section" ref={ref}>
-      <summary>Cover page</summary>
+      <summary>{COPY.stylesPane.sections.coverPage}</summary>
       <div className="qw-te-body">
         <CoverDocPart />
             <Row label="Picture" hint="full-bleed: the whole page, behind the text; page-width: edge to edge; full-width: margin to margin">
@@ -645,6 +660,9 @@ function SlidesSection({ raw, spec, errors, set }: { raw: Raw; spec: TemplateSpe
         <Row label="Shape" path="slides.aspect">
           <Select value={at('slides', 'aspect')} options={['16:9', '4:3', '16:10'] as const} dflt="16:9" onChange={put(['slides', 'aspect'])} />
         </Row>
+        <Row label="Section headings" path="slides.section-align" hint="Vertical position of # section divider slides">
+          <Select value={at('slides', 'section-align')} options={SECTION_ALIGNS} dflt="middle" onChange={put(['slides', 'section-align'])} />
+        </Row>
         <Row label="Padding" path="page.margins" hint="Space between the slide's edges and its text: a length (30pt)">
           <ValueInput value={at('page', 'margins')} placeholder={fmtPt(spec.page.margins.top)} onChange={put(['page', 'margins'])} width={90} />
         </Row>
@@ -706,7 +724,7 @@ function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: Templ
     <div className="qw-te-form">
       {deck && <SlidesSection raw={raw} spec={spec} errors={errors} set={set} />}
       {!deck && (
-      <Section title="Page" open>
+      <Section title={COPY.stylesPane.sections.page} open>
         <Row label="Paper" path="page.paper">
           <Select value={at('page', 'paper')} options={PAPERS} dflt={DEFAULTS.page.paper} onChange={put(['page', 'paper'])} />
         </Row>
@@ -728,14 +746,14 @@ function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: Templ
             <ValueInput value={at('page', 'margins')} placeholder={ptToCm(spec.page.margins.top)} onChange={put(['page', 'margins'])} width={110} title="A length with a unit: 2.54cm, 25mm, 1in" />
           )}
           <label className="qw-te-check qw-small">
-            <input type="checkbox" checked={perSide} onChange={(e) => set(setMarginsPerSide(raw, e.target.checked, spec))} /> Different on each side
+            <input type="checkbox" checked={perSide} onChange={(e) => set(setMarginsPerSide(raw, e.target.checked, spec))} /> {COPY.stylesPane.differentEachSide}
           </label>
         </Row>
         {err('page', 'margins')}
       </Section>
       )}
 
-      <Section title="Fonts" open>
+      <Section title={COPY.stylesPane.sections.fonts} open>
         <Row label="Body" path="fonts.body">
           <FontInput value={at('fonts', 'body')} placeholder={DEFAULTS.fonts.body} onChange={put(['fonts', 'body'])} fonts={fonts} />
         </Row>
@@ -763,7 +781,7 @@ function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: Templ
         </Row>
         {err('sizes', 'subtitle')}
         <details className="qw-te-more">
-          <summary className="qw-small">Other sizes</summary>
+          <summary className="qw-small">{COPY.stylesPane.sections.otherSizes}</summary>
           {sizeKeys.map(([key, prop, label]) => (
             <Row key={key} label={label}>
               <ValueInput value={at('sizes', key)} placeholder={`${spec.sizes[prop]}`} onChange={put(['sizes', key])} width={70} />
@@ -774,7 +792,7 @@ function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: Templ
         </details>
       </Section>
 
-      <Section title="Paragraphs">
+      <Section title={COPY.stylesPane.sections.paragraphs}>
         <Row label="Line spacing" path="spacing.line" hint="A multiple (1 single, 1.5, 2 double) or an exact length such as 14pt">
           <ValueInput value={at('spacing', 'line')} placeholder={line} onChange={put(['spacing', 'line'])} width={80} />
         </Row>
@@ -796,7 +814,7 @@ function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: Templ
         {!deck && (
           <Row label="Justify">
             <label className="qw-te-check qw-small">
-              <input type="checkbox" checked={spec.justify} onChange={(e) => put(['justify'])(e.target.checked)} /> Justified text
+              <input type="checkbox" checked={spec.justify} onChange={(e) => put(['justify'])(e.target.checked)} /> {COPY.stylesPane.justifiedText}
             </label>
           </Row>
         )}
@@ -810,7 +828,7 @@ function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: Templ
         {err('spacing', 'table-padding')}
       </Section>
 
-      <Section title="Headings">
+      <Section title={COPY.stylesPane.sections.headings}>
         {!deck && (
           <Row label="Numbers" path="headings.numbered">
             <label className="qw-te-check qw-small">
@@ -866,7 +884,7 @@ function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: Templ
       </Section>
 
       {!deck && (
-      <Section title="Captions & links">
+      <Section title={COPY.stylesPane.sections.captionsAndLinks}>
         <Row label="Table captions">
           <Select value={at('captions', 'table')} options={['above', 'below'] as const} dflt={DEFAULTS.captions.table} onChange={put(['captions', 'table'])} />
         </Row>
@@ -890,10 +908,10 @@ function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: Templ
       {!deck && (
         <>
           <CoverSection raw={raw} spec={spec} errors={errors} set={set} />
-          <Section title="Header">
+          <Section title={COPY.stylesPane.sections.header}>
             <HeaderFooterFields which="header" raw={raw} spec={spec} errors={errors} set={set} />
           </Section>
-          <Section title="Footer">
+          <Section title={COPY.stylesPane.sections.footer}>
             <HeaderFooterFields which="footer" raw={raw} spec={spec} errors={errors} set={set} />
           </Section>
         </>
@@ -903,20 +921,6 @@ function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: Templ
 }
 
 // --- the tab -------------------------------------------------------------------------------------
-
-/** Re-render when the document changes (its cover block's settings are read from the editor). */
-function useDocTick(c: DocController) {
-  const [, bump] = useState(0);
-  useEffect(() => {
-    const ed = c.editor;
-    if (!ed) return;
-    const f = () => bump((x) => x + 1);
-    ed.on('update', f);
-    return () => {
-      ed.off('update', f);
-    };
-  }, [c.editor]);
-}
 
 /** Other documents use these styles too: change them all, or give this document its own first? */
 function SharedDialog({ others, onAll, onMove, onClose }: { others: string[]; onAll: () => void; onMove: () => Promise<void>; onClose: () => void }) {
@@ -961,8 +965,13 @@ export function StylesTab() {
   const [shared, setShared] = useState<Raw | null>(null);
   // Changed to redraw the form, whose fields keep what was typed in them.
   const [redraw, setRedraw] = useState(0);
-  useDocTick(c);
-  useEffect(() => void c.flushHooks.add(flushStyles), [c]);
+  useCoverWatch(c.editor);
+  useEffect(() => {
+    c.flushHooks.add(flushStyles);
+    return () => {
+      c.flushHooks.delete(flushStyles);
+    };
+  }, [c]);
   // The form needs room: widen a narrow left pane when the tab opens (the user can drag it back).
   useEffect(() => {
     if (panes.get().leftWidth < 340) {
@@ -1029,13 +1038,13 @@ export function StylesTab() {
     };
   }, [meta, used?.name, c]);
 
-  if (!st) return <p className="qw-muted">Loading…</p>;
+  if (!st) return <p className="qw-muted">{COPY.stylesPane.loading}</p>;
   if (!used)
     return (
       <div className="qw-te">
-        <p className="qw-small qw-muted">This document has no styles of its own yet: it uses Quarto&apos;s. Choose a template to start from.</p>
+        <p className="qw-small qw-muted">{COPY.stylesPane.noStylesYet}</p>
         <button className="qw-btn" onClick={() => openApplyTemplate()}>
-          Change template…
+          {COPY.stylesPane.changeTemplate}
         </button>
       </div>
     );
@@ -1045,27 +1054,22 @@ export function StylesTab() {
     <YamlContext.Provider value={yaml}>
       <div className="qw-te">
         <div className="qw-te-head">
-          <div>
-            {used.basedOn ? (
-              <>
-                Template: <strong>{used.basedOn.title}</strong>
-                {modified && <span className="qw-muted"> (modified)</span>}
-              </>
-            ) : (
-              <strong>{used.spec.title}</strong>
-            )}
+          <div className="qw-te-title">{COPY.stylesPane.templateLabel}</div>
+          <div className="qw-te-name">
+            {used.basedOn?.title ?? used.spec.title}
+            {used.basedOn && modified && <span className="qw-muted">{COPY.stylesPane.modifiedBadge}</span>}
           </div>
           <div className="qw-te-tools">
-            <button className="qw-btn qw-btn-sm" disabled={!s.undo.length} onClick={undoStyles} title="Undo the last change to the styles">
-              <Undo2 size={13} aria-hidden /> Undo
+            <button className="qw-btn qw-btn-sm" disabled={!s.undo.length} onClick={undoStyles} title={COPY.stylesPane.undoTitle}>
+              <Undo2 size={13} aria-hidden /> {COPY.stylesPane.undo}
             </button>
             {used.basedOn && (
-              <button className="qw-btn qw-btn-sm" disabled={!modified} onClick={() => void resetToTemplate()} title={`Back to the styles “${used.basedOn.title}” gave this document (the text does not change)`}>
-                <RotateCcw size={13} aria-hidden /> Reset to template
+              <button className="qw-btn qw-btn-sm" disabled={!modified} onClick={() => void resetToTemplate()} title={COPY.stylesPane.resetToTemplateTitle(used.basedOn.title)}>
+                <RotateCcw size={13} aria-hidden /> {COPY.stylesPane.resetToTemplate}
               </button>
             )}
             <button className="qw-btn qw-btn-sm" onClick={() => openApplyTemplate()}>
-              Change template…
+              {COPY.stylesPane.changeTemplate}
             </button>
           </div>
           {errors > 0 && <div className="qw-error-text">Not saved: fix the {errors === 1 ? 'error' : `${errors} errors`} below first.</div>}

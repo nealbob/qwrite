@@ -21,6 +21,7 @@ $presentation-line-height: 1.62;
 .reveal h5 { font-size: 10.5px; font-weight: 400; font-style: italic; margin: 8px 0 3px; }
 .reveal h6 { font-size: 10.5px; font-weight: 400; font-style: italic; margin: 8px 0 3px; }
 .reveal .slides section > :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
+.reveal .slides section.title-slide:not(#title-slide):not([hidden]) { top: 0 !important; height: 100%; display: flex !important; flex-direction: column; justify-content: center; box-sizing: border-box; }
 .reveal p, .reveal li { margin-bottom: 8px; }
 .reveal .slides section figcaption, .reveal .slides section .caption { font-size: 9px; }
 .reveal table { font-size: 9.5px; }

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { layoutSlides, startsSlide, type SlideBlock } from './slides';
+import { isSectionHeading, layoutSlides, startsSlide, type SlideBlock } from './slides';
 import { normalizeTemplateSpec } from '@qwrite/core';
 import { deriveSlideStyle, isDeck } from './style';
+import { styleToVars } from './css';
 import { sourceHasCover } from '../source/slideOutline';
 
 const b = (h: number, o: Partial<SlideBlock> = {}): SlideBlock => ({ h, gapBefore: 10, starts: false, notes: false, ...o });
@@ -37,6 +38,17 @@ describe('layoutSlides', () => {
     expect(layoutSlides([], 400, false)).toEqual([]);
     expect(layoutSlides([], 400, true)).toHaveLength(1);
   });
+
+  it('vertically aligns section divider slides according to sectionAlign', () => {
+    const blocks = [b(60, { starts: true, section: true }), b(40, { starts: true }), b(100)];
+    const mid = layoutSlides(blocks, 400, false, 'middle');
+    expect(mid[0]).toMatchObject({ used: 60, topFill: 170, fill: 170, over: 0 });
+    expect(mid[1]).toMatchObject({ used: 150, topFill: 0, fill: 250, over: 0 });
+    const bot = layoutSlides(blocks, 400, false, 'bottom');
+    expect(bot[0]).toMatchObject({ used: 60, topFill: 340, fill: 0, over: 0 });
+    const top = layoutSlides(blocks, 400, false, 'top');
+    expect(top[0]).toMatchObject({ used: 60, topFill: 0, fill: 340, over: 0 });
+  });
 });
 
 describe('startsSlide', () => {
@@ -46,6 +58,9 @@ describe('startsSlide', () => {
     expect(startsSlide('heading', 3, 2)).toBe(false);
     expect(startsSlide('horizontalRule', undefined, 2)).toBe(true);
     expect(startsSlide('paragraph', undefined, 2)).toBe(false);
+    expect(isSectionHeading('heading', 1, 2)).toBe(true);
+    expect(isSectionHeading('heading', 2, 2)).toBe(false);
+    expect(isSectionHeading('heading', 1, 1)).toBe(false);
   });
 });
 
@@ -67,8 +82,28 @@ describe('deriveSlideStyle', () => {
     expect(Math.abs(s.paper.widthMm - 960 * PT_MM)).toBeLessThan(0.01);
     expect(Math.abs(s.paper.heightMm - 540 * PT_MM)).toBeLessThan(0.01);
     expect(s.fontSizePt).toBe(26);
-    expect(s.slides).toMatchObject({ level: 2, number: true, titleSlide: { background: '#1F3A5F' } });
+    expect(s.slides).toMatchObject({ level: 2, number: true, sectionAlign: 'middle', titleSlide: { background: '#1F3A5F' } });
     expect(s.toc.enabled).toBe(false);
+  });
+
+  it('emits per-level heading weights and italic styles as CSS custom properties', () => {
+    const custom = normalizeTemplateSpec({
+      name: 'custom',
+      kind: 'slides',
+      headings: { style: ['bold italic', 'italic', 'normal', 'bold'] },
+      slides: { 'section-align': 'bottom' },
+    }).spec;
+    const s = deriveSlideStyle({ format: { 'custom-revealjs': 'default' } }, { custom });
+    expect(s.slides?.sectionAlign).toBe('bottom');
+    const vars = styleToVars(s, true);
+    expect(vars['--pv-h1-weight']).toBe('700');
+    expect(vars['--pv-h1-style']).toBe('italic');
+    expect(vars['--pv-h2-weight']).toBe('400');
+    expect(vars['--pv-h2-style']).toBe('italic');
+    expect(vars['--pv-h3-weight']).toBe('400');
+    expect(vars['--pv-h3-style']).toBe('normal');
+    expect(vars['--pv-h4-weight']).toBe('700');
+    expect(vars['--pv-h4-style']).toBe('normal');
   });
 
   it("follows the front matter's width, height and slide-level, else Reveal.js's defaults", () => {

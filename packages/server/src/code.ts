@@ -9,7 +9,7 @@ import path from 'node:path';
 import type { CodeInfo, CodeLanguage, CodeSettings, InterpreterCheck } from '@qwrite/core';
 import { scanChunks } from './chunks.js';
 import { patchYamlText, yamlParts, type DocService } from './doc.js';
-import { cleanInterpreterPath } from './settings.js';
+import { cleanInterpreterPath, isAllowedInterpreterName } from './settings.js';
 import { HttpError, run } from './util.js';
 
 /** Fenced `{lang}` blocks that Quarto renders without running code. */
@@ -46,7 +46,11 @@ export function analyzeCode(text: string, meta: Record<string, unknown>, setting
   else if (exec?.eval === false) disabledByDocument = 'execute: eval: false';
 
   const interpreter: CodeLanguage | null = !has ? null : engine === 'knitr' ? 'r' : engine === 'jupyter' && languages.includes('python') ? 'python' : null;
-  return { languages, chunks: langs.length, inline: inlineExprs.length, engine, disabledByDocument, interpreter, settings };
+  const rawFilters = Array.isArray(meta.filters) ? meta.filters : typeof meta.filters === 'string' ? [meta.filters] : [];
+  const customFilters = rawFilters
+    .map((f) => (typeof f === 'string' ? f : obj(f)?.path))
+    .filter((f): f is string => typeof f === 'string' && !!f.trim() && !/^(?:citeproc|quarto|qwrite-|\.)/i.test(path.basename(f.trim())));
+  return { languages, chunks: langs.length, inline: inlineExprs.length, engine, disabledByDocument, interpreter, ...(customFilters.length ? { customFilters } : {}), settings };
 }
 
 /** True when a render of this document would run code (it has some, and does not turn it off). */
@@ -71,7 +75,7 @@ async function isFile(p: string): Promise<boolean> {
  */
 export async function resolveInterpreter(language: CodeLanguage, setting: string): Promise<string | null> {
   try {
-    if (!(await fs.stat(setting)).isDirectory()) return setting;
+    if (!(await fs.stat(setting)).isDirectory()) return isAllowedInterpreterName(language, setting) ? setting : null;
   } catch {
     return null;
   }

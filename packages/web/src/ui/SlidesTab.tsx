@@ -5,14 +5,14 @@
  * - The Styles tab's "Current slide" section: the settings of the slide shown (transition, background colour and
  *   picture, auto-animate, speaker notes), written as attributes on its heading (`## Results {transition="fade"}`).
  */
-import { GripVertical, Plus, StickyNote } from 'lucide-react';
+import { Plus, StickyNote } from 'lucide-react';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import type { Editor } from '@tiptap/core';
 import { TextSelection } from '@tiptap/pm/state';
 import { SLIDE_TRANSITIONS } from '@qwrite/core';
 import { useAppState, useController } from './context';
 import { useStore } from '../state/store';
-import { pageLayout } from '../page/plugin';
+import { pageConfig, pageLayout } from '../page/plugin';
 import { deckSlideLevel } from '../page/style';
 import { getPagePrefs } from '../page/prefs';
 import { showSlide, shownSlide } from '../page/singleSlide';
@@ -91,6 +91,10 @@ function buildThumbs(editor: Editor, slides: DeckSlide[], hasTitle: boolean): HT
     });
     s.appendChild(body);
     const head = sl.heading !== null ? doc.nodeAt(sl.heading) : null;
+    if (head && head.type.name === 'heading' && (head.attrs.level as number) < pageConfig.get().slideLevel) {
+      const sa = pageConfig.get().sectionAlign;
+      if (sa !== 'top') s.classList.add('qw-thumb-sec', `qw-thumb-sec-${sa}`);
+    }
     const bg = slideBackground(head);
     if (bg.color) s.style.setProperty('--qw-page', bg.color);
     if (bg.image) {
@@ -187,7 +191,6 @@ export function SlideOutline() {
           <Plus size={14} aria-hidden /> New slide
         </button>
       )}
-      <p className="qw-small qw-muted qw-slide-hint">+ between slides adds one there; Delete or right-click removes one.</p>
     </div>
   );
 }
@@ -338,7 +341,6 @@ function SlideList(props: {
               <span className="qw-slide-num">1</span>
               <span className="qw-slide-card">
                 <Thumb sheet={thumbs[0]} />
-                <span className="qw-slide-title">{title || 'Title slide'}</span>
               </span>
             </button>
           </li>
@@ -388,25 +390,9 @@ function SlideList(props: {
                   onClick={() => (getPagePrefs(path).slideView === 'single' ? showSlide(i + t0) : c.goTo(s.heading ?? s.from))}
                   title={`Slide ${num}: click to show it, drag to move it with all its text`}
                 >
-                  <span className="qw-slide-num">
-                    {num}
-                    <GripVertical size={12} className="qw-slide-grip" aria-hidden />
-                  </span>
+                  <span className="qw-slide-num">{num}</span>
                   <span className="qw-slide-card">
                     <Thumb sheet={thumbs[i + t0]} />
-                    <span className="qw-slide-title">
-                      {s.title ? resolveMetaFields(s.title, meta) : <em>{s.rule ? '(no title)' : cover && i === 0 ? 'Cover (title slide)' : '(before the first slide)'}</em>}
-                      {s.hasNotes && (
-                        <span className="qw-slide-notes" title={`Has speaker notes (${s.notesWords} words)`}>
-                          <StickyNote size={11} aria-label="has speaker notes" />
-                        </span>
-                      )}
-                      {over.includes(num) && (
-                        <span className="qw-slide-over" title="Too long for the slide">
-                          long
-                        </span>
-                      )}
-                    </span>
                   </span>
                 </button>
               </li>

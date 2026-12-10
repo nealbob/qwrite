@@ -6,8 +6,8 @@
  *
  * Lengths are normalised to points. Paper is kept in millimetres (exact for the named sizes).
  */
-import type { SlideAspect, TemplateCover, TemplateHeaderFooter, TemplateHeadingLevel, TemplateSlides, TemplateSpec } from './types.js';
-import { SLIDE_TRANSITIONS } from './types.js';
+import type { SectionAlign, SlideAspect, TemplateCover, TemplateHeaderFooter, TemplateHeadingLevel, TemplateSlides, TemplateSpec } from './types.js';
+import { SECTION_ALIGNS, SLIDE_TRANSITIONS } from './types.js';
 
 export interface TemplateParseResult {
   /** The spec with defaults filled in (always present: invalid values fall back to the default). */
@@ -60,7 +60,7 @@ const KNOWN: Record<string, string[] | null> = {
   colors: ['heading', 'link'],
   header: ['left', 'center', 'right'],
   footer: ['left', 'center', 'right'],
-  slides: ['aspect', 'slide-number', 'footer', 'logo', 'transition', 'incremental', 'background', 'color', 'title-slide'],
+  slides: ['aspect', 'slide-number', 'footer', 'logo', 'transition', 'incremental', 'background', 'color', 'section-align', 'title-slide'],
   'slides.title-slide': ['background', 'color', 'image'],
   // Writing-memory tags for documents using the template (read by the server's MemoryService).
   memory: ['genre', 'venue', 'audience'],
@@ -137,6 +137,7 @@ export function defaultSlidesSpec(name = 'template'): TemplateSpec {
     incremental: false,
     background: null,
     color: null,
+    sectionAlign: 'middle',
     titleSlide: { background: null, color: null, image: null },
   };
   return spec;
@@ -542,6 +543,11 @@ export function normalizeTemplateSpec(raw: unknown, fallbackName = 'template'): 
     out.incremental = bool(sl.incremental, 'slides.incremental') ?? out.incremental;
     if (sl.background != null && sl.background !== 'none') out.background = color(sl.background, 'slides.background');
     if (sl.color != null) out.color = color(sl.color, 'slides.color');
+    const sa = text(sl['section-align'], 'slides.section-align');
+    if (sa != null) {
+      if ((SECTION_ALIGNS as readonly string[]).includes(sa)) out.sectionAlign = sa as SectionAlign;
+      else errors.push(`"slides.section-align" must be ${SECTION_ALIGNS.join(', ')}`);
+    }
     const ts = sl['title-slide'];
     if (ts != null) {
       if (!isObj(ts)) errors.push('"slides.title-slide" must be a mapping');

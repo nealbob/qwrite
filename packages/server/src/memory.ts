@@ -30,7 +30,7 @@ import {
   type MemoryStoreInfo,
   type MemoryTags,
 } from '@qwrite/core';
-import { HttpError } from './util.js';
+import { HttpError, Mutex } from './util.js';
 import { SPEC_FILE, findExtensionDir, formatKeys, parentTemplate } from './template.js';
 
 /** What the open document contributes: its folder, front matter and the templates its formats use. */
@@ -144,12 +144,18 @@ function storeKey(s: { scope: MemoryScope; template?: string }): string {
 
 async function writeAtomic(file: string, text: string): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  await fs.writeFile(tmp, text, 'utf8');
-  await fs.rename(tmp, file);
+  const tmp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+  try {
+    await fs.writeFile(tmp, text, 'utf8');
+    await fs.rename(tmp, file);
+  } catch (e) {
+    await fs.rm(tmp, { force: true }).catch(() => {});
+    throw e;
+  }
 }
 
 export class MemoryService {
+  private lock = new Mutex();
   /** `qwriteDir` is the per-user folder (`~/.qwrite`). */
   constructor(
     private readonly qwriteDir: string,
@@ -275,7 +281,8 @@ export class MemoryService {
     return all[0];
   }
 
-  async propose(req: ProposeMemoryRequest, proposedBy: string): Promise<MemoryProposal> {
+  propose(req: ProposeMemoryRequest, proposedBy: string): Promise<MemoryProposal> {
+    return this.lock.run(async () => {
     if (!['user', 'template', 'project'].includes(req.scope)) throw new HttpError(400, 'scope must be user, template or project');
     const name = String(req.name ?? '');
     if (!isMemoryName(name)) throw new HttpError(400, `name must be a lower-case slug (letters, digits, "-"; up to 64): ${JSON.stringify(name)}`);
@@ -308,6 +315,7 @@ export class MemoryService {
     await writeAtomic(path.join(dir, `${file}.md`), serializeMemory(entry, { name, action, ...(rationale ? { rationale } : {}), proposed_by: proposedBy, proposed_at: proposedAt }));
     this.onChange();
     return { id: `${storeKey(store)}/${file}`, action, entry, current, rationale, proposedBy, proposedAt };
+    });
   }
 
   private async findProposal(id: string): Promise<{ store: MemoryStoreInfo; proposal: MemoryProposal; file: string }> {
@@ -338,7 +346,8 @@ export class MemoryService {
   }
 
   /** Accept a proposal; `text` replaces the proposed text (the author's edit). */
-  async accept(id: string, opts: { text?: string; reviewer?: string } = {}): Promise<MemoryEntry | null> {
+  accept(id: string, opts: { text?: string; reviewer?: string } = {}): Promise<MemoryEntry | null> {
+    return this.lock.run(async () => {
     const { store, proposal, file } = await this.findProposal(id);
     const target = path.join(store.dir, `${proposal.entry.name}.md`);
     let saved: MemoryEntry | null = null;
@@ -362,9 +371,11 @@ export class MemoryService {
     });
     this.onChange();
     return saved;
+    });
   }
 
-  async reject(id: string, opts: { reason?: string; reviewer?: string } = {}): Promise<void> {
+  reject(id: string, opts: { reason?: string; reviewer?: string } = {}): Promise<void> {
+    return this.lock.run(async () => {
     const { store, proposal, file } = await this.findProposal(id);
     await this.dropProposal(file);
     await this.log(store, {
@@ -378,10 +389,12 @@ export class MemoryService {
       ...(opts.reason ? { reason: opts.reason } : {}),
     });
     this.onChange();
+    });
   }
 
   /** The author deletes a memory directly. */
-  async remove(scope: MemoryScope, name: string, template?: string, reviewer?: string): Promise<void> {
+  remove(scope: MemoryScope, name: string, template?: string, reviewer?: string): Promise<void> {
+    return this.lock.run(async () => {
     if (!isMemoryName(name)) throw new HttpError(400, 'bad memory name');
     const store = await this.storeFor(scope, template);
     const f = path.join(store.dir, `${name}.md`);
@@ -390,6 +403,7 @@ export class MemoryService {
     await fs.rm(f);
     await this.log(store, { action: 'delete', name, reviewer, previous: frontMatter(prev).body });
     this.onChange();
+    });
   }
 
   // ---------------------------------------------------------------- writing samples (seeding)
@@ -404,7 +418,8 @@ export class MemoryService {
   }
 
   /** Add or replace samples by id in `~/.qwrite/samples.yaml`. */
-  async recordSamples(add: WritingSample[]): Promise<WritingSample[]> {
+  recordSamples(add: WritingSample[]): Promise<WritingSample[]> {
+    return this.lock.run(async () => {
     const list = await this.samples();
     for (const s of add) {
       const id = String(s?.id ?? '').trim();
@@ -419,5 +434,6 @@ export class MemoryService {
     }
     await writeAtomic(this.samplesFile, `# Writing samples: past work QWrite's memory was seeded from (docs/WRITING_MEMORY.md).\n${YAML.stringify({ samples: list })}`);
     return list;
+    });
   }
 }

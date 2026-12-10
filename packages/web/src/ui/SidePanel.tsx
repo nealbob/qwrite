@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import { COPY } from '../copy';
 import { useAppState, useController } from './context';
 import { FrontMatterForm } from './FrontMatterForm';
 import { ZoteroPanel } from './ZoteroPanel';
@@ -24,14 +25,14 @@ function Outline() {
   const meta = useAppState((s) => s.payload?.meta) as Record<string, unknown> | undefined;
   // Numbers only where the page shows them: number-sections (or the template) on, down to its depth.
   const secDepth = useStore(pageConfig, (p) => p.secDepth);
-  if (!outline.length) return <p className="qw-muted">No headings yet.</p>;
+  if (!outline.length) return <p className="qw-muted">{COPY.leftPane.noHeadings}</p>;
   return (
     <ul className="qw-outline">
       {outline.map((h, i) => (
         <li key={i} style={{ paddingLeft: (h.level - 1) * 14 }}>
           <button onClick={() => c.goTo(h.pos)}>
             {h.number && h.level <= secDepth && <span className="qw-outline-num">{h.number}</span>}
-            {resolveMetaFields(h.text, meta) || <em>(empty heading)</em>}
+            {resolveMetaFields(h.text, meta) || <em>{COPY.leftPane.emptyHeading}</em>}
           </button>
         </li>
       ))}
@@ -41,10 +42,10 @@ function Outline() {
 
 /** Tabs of the left pane (document structure). */
 export const leftTabs: SidePanelTab[] = [
-  { id: 'outline', title: 'Outline', render: () => <Outline /> },
+  { id: 'outline', title: COPY.leftPane.outline, render: () => <Outline /> },
   {
     id: 'details',
-    title: 'Details (yaml)',
+    title: COPY.leftPane.details,
     render: () => (
       <>
         <FrontMatterForm />
@@ -52,11 +53,11 @@ export const leftTabs: SidePanelTab[] = [
       </>
     ),
   },
-  { id: 'template', title: 'Styles', render: () => <StylesTab /> },
+  { id: 'template', title: COPY.leftPane.styles, render: () => <StylesTab /> },
 ];
 
 /** A deck's left pane: the outline is the slides, as pictures. */
-const deckTabs: SidePanelTab[] = [{ id: 'outline', title: 'Outline', render: () => <SlideOutline /> }, ...leftTabs.slice(1)];
+const deckTabs: SidePanelTab[] = [{ id: 'outline', title: COPY.leftPane.outline, render: () => <SlideOutline /> }, ...leftTabs.slice(1)];
 
 /** A chevron pointing left or right. */
 function Chevron({ dir }: { dir: 'left' | 'right' }) {

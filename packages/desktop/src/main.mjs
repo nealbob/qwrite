@@ -12,6 +12,8 @@ const appRoot = app.getAppPath();
 const serverDir = path.join(appRoot, 'packages', 'server', 'dist');
 const PORT = Number(process.env.QWRITE_PORT || 4777);
 const ORIGIN = `http://127.0.0.1:${PORT}`;
+const DEV_URL = process.env.QWRITE_DEV_URL?.replace(/\/+$/, '') || '';
+const UI_ORIGIN = DEV_URL || ORIGIN;
 
 // Bundled git (dugite-native): resources/git when packaged, vendor/git-<arch> in dev (scripts/fetch-git.mjs).
 // QWRITE_USE_SYSTEM_GIT=1 keeps the git on PATH. The server reads QWRITE_GIT (util.ts programFor).
@@ -85,8 +87,10 @@ function startGui() {
   /** The server we started (null when attached to a QWrite that was already running). */
   let server = null;
   let quitting = false;
+  let hiding = false;
   let restarts = [];
   let attachedWatch = null;
+  let docPoll = null;
 
   // ---------------------------------------------------------------- small persisted state
   const stateFile = path.join(app.getPath('userData'), 'desktop-state.json');
@@ -123,7 +127,8 @@ function startGui() {
     const cli = path.join(serverDir, 'cli.js');
     const argv = [...(file ? [path.resolve(file)] : []), '--port', String(PORT), '--no-open', '--new'];
     log('starting server', cli, argv.join(' '), 'git:', process.env.QWRITE_GIT ?? 'PATH');
-    const child = utilityProcess.fork(cli, argv, { stdio: 'pipe', serviceName: 'QWrite server', env: process.env });
+    const serverEnv = { ...process.env, ...(app.isPackaged ? { QWRITE_DESKTOP_EXE: process.execPath } : {}) };
+    const child = utilityProcess.fork(cli, argv, { stdio: 'pipe', serviceName: 'QWrite server', env: serverEnv });
     const out = fs.createWriteStream(path.join(logDir, 'server.log'), { flags: 'a' });
     child.stdout?.pipe(out);
     child.stderr?.pipe(out);
@@ -189,32 +194,36 @@ function startGui() {
   }
 
   // Remember the open document, so a crashed server restarts on it.
-  setInterval(async () => {
+  docPoll = setInterval(async () => {
     const h = await probe(1000);
     if (h) {
       if (h.document !== readState().document) writeState({ document: h.document });
       tray?.setToolTip(h.document ? `QWrite: ${path.basename(h.document)}` : 'QWrite');
     }
-  }, 5000).unref?.();
+  }, 5000);
+  docPoll.unref?.();
 
   // ---------------------------------------------------------------- saving before hide / quit
-  let flushWaiters = [];
+  let flushWaiters = new Set();
   ipcMain.on('qwrite:flushed', () => {
-    for (const w of flushWaiters) w();
-    flushWaiters = [];
+    const cur = [...flushWaiters];
+    flushWaiters.clear();
+    for (const w of cur) w();
   });
   /** Asks the page to save pending edits and waits for it (at most 8 s). */
   function flushPage() {
     if (!win || win.isDestroyed()) return Promise.resolve();
     return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(t);
+        flushWaiters.delete(done);
+        resolve();
+      };
       const t = setTimeout(() => {
         log('flush timed out');
-        resolve();
+        done();
       }, 8000);
-      flushWaiters.push(() => {
-        clearTimeout(t);
-        resolve();
-      });
+      flushWaiters.add(done);
       win.webContents.send('qwrite:flush');
     });
   }
@@ -222,8 +231,8 @@ function startGui() {
   /** Quit everything: save, stop the server (ours, or the one we attached to), close. */
   async function quitAll() {
     if (quitting) return;
-    await flushPage();
     quitting = true;
+    await flushPage();
     try {
       await post('/api/quit');
     } catch {
@@ -248,6 +257,7 @@ function startGui() {
   function quitNow() {
     quitting = true;
     clearInterval(attachedWatch);
+    clearInterval(docPoll);
     server?.kill();
     app.exit(0);
   }
@@ -262,6 +272,7 @@ function startGui() {
   }
 
   function showWindow() {
+    hiding = false;
     if (win && !win.isDestroyed()) {
       if (win.isMinimized()) win.restore();
       win.show();
@@ -279,7 +290,7 @@ function startGui() {
       // sits clear of the screen edge; Windows keeps only its window buttons, laid over the
       // page's top bar in its colours (--qw-pane, --qw-ink). The bar's own height is 40px.
       ...(process.platform === 'win32'
-        ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#f4f5f7', symbolColor: '#1d2026', height: 40 } }
+        ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#f7f8fa', symbolColor: '#1a1d23', height: 40 } }
         : {}),
       // plugins: Chromium's PDF viewer, for the proof pane's PDF and Word proofs.
       webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, plugins: true, preload: path.join(here, 'preload.cjs') },
@@ -293,7 +304,7 @@ function startGui() {
       return { action: 'deny' };
     });
     wc.on('will-navigate', (e, url) => {
-      if (!url.startsWith(ORIGIN + '/')) {
+      if (!url.startsWith(ORIGIN + '/') && !url.startsWith(UI_ORIGIN + '/')) {
         e.preventDefault();
         if (/^https?:/i.test(url)) void shell.openExternal(url);
       }
@@ -332,7 +343,10 @@ function startGui() {
       if (quitting) return;
       e.preventDefault();
       saveBounds();
-      void flushPage().then(() => win?.hide());
+      hiding = true;
+      void flushPage().then(() => {
+        if (hiding && !quitting && win && !win.isDestroyed()) win.hide();
+      });
       if (!readState().trayNoticeShown && tray) {
         writeState({ trayNoticeShown: true });
         tray.displayBalloon?.({
@@ -343,7 +357,7 @@ function startGui() {
       }
     });
     win.on('closed', () => (win = null));
-    void win.loadURL(`${ORIGIN}/`);
+    void win.loadURL(`${UI_ORIGIN}/`);
   }
 
   // ---------------------------------------------------------------- tray
@@ -380,8 +394,14 @@ function startGui() {
     const r = await dialog.showOpenDialog(parent, { ...o, properties });
     return r.canceled ? null : (r.filePaths[0] ?? null);
   });
+  /** Only non-executable document, export, and image files may be opened with the OS default app. */
+  const SAFE_OPEN_EXT = /\.(pdf|docx|pptx|xlsx|html?|qmd|md|txt|csv|bib|csl|yml|yaml|json|png|jpe?g|gif|svg|webp)$/i;
   ipcMain.handle('qwrite:openPath', async (_e, p) => {
-    const err = await shell.openPath(String(p));
+    const s = typeof p === 'string' ? p.trim() : '';
+    if (!s || s.includes('\0') || !path.isAbsolute(s) || /^(\\\\|\/\/)/.test(s) || !SAFE_OPEN_EXT.test(s)) {
+      throw new Error('Only local document, export, or image files can be opened');
+    }
+    const err = await shell.openPath(path.resolve(s));
     if (err) throw new Error(err);
   });
   ipcMain.on('qwrite:quit', () => void quitAll());
@@ -406,7 +426,19 @@ function startGui() {
     show.setMenu(null);
     // Reveal.js's presenter view opens about:blank and writes into it; links go to the browser.
     show.webContents.setWindowOpenHandler(({ url: to }) => {
-      if (to === 'about:blank' || to.startsWith(`${ORIGIN}/`)) return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, x: here.bounds.x + 40, y: here.bounds.y + 40, width: Math.min(1280, here.bounds.width - 80), height: Math.min(800, here.bounds.height - 80) } };
+      if (to === 'about:blank' || to.startsWith(`${ORIGIN}/api/proof/file?`)) {
+        return {
+          action: 'allow',
+          overrideBrowserWindowOptions: {
+            autoHideMenuBar: true,
+            x: here.bounds.x + 40,
+            y: here.bounds.y + 40,
+            width: Math.min(1280, here.bounds.width - 80),
+            height: Math.min(800, here.bounds.height - 80),
+            webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+          },
+        };
+      }
       if (/^https?:/i.test(to)) void shell.openExternal(to);
       return { action: 'deny' };
     });
@@ -417,9 +449,14 @@ function startGui() {
       }
     });
     // The page's "pdf" / "docx" links: export, and open the file in its own app (this window has no PDF viewer).
+    // All other external navigations are blocked and handed to the default browser.
     show.webContents.on('will-navigate', (ev, to) => {
-      if (!to.startsWith(`${ORIGIN}/api/proof/export?`)) return;
+      if (to.startsWith(`${ORIGIN}/api/proof/file?`)) return;
       ev.preventDefault();
+      if (!to.startsWith(`${ORIGIN}/api/proof/export?`)) {
+        if (/^https?:/i.test(to)) void shell.openExternal(to);
+        return;
+      }
       void (async () => {
         try {
           const r = await (await post('/api/export', { format: new URL(to).searchParams.get('format') })).json();
@@ -441,6 +478,16 @@ function startGui() {
   });
   ipcMain.on('qwrite:replaceMisspelling', (e, word) => typeof word === 'string' && e.sender.replaceMisspelling(word));
   ipcMain.on('qwrite:addToDictionary', (e, word) => typeof word === 'string' && word && e.sender.session.addWordToSpellCheckerDictionary(word));
+  ipcMain.on('qwrite:titlebar', (e, opts) => {
+    if (process.platform !== 'win32' || !opts || typeof opts !== 'object') return;
+    const w = BrowserWindow.fromWebContents(e.sender);
+    if (!w || w.isDestroyed()) return;
+    const color = typeof opts.color === 'string' && /^#[0-9a-f]{6}$/i.test(opts.color) ? opts.color : undefined;
+    const symbolColor = typeof opts.symbolColor === 'string' && /^#[0-9a-f]{6}$/i.test(opts.symbolColor) ? opts.symbolColor : undefined;
+    if (color || symbolColor) {
+      w.setTitleBarOverlay?.({ ...(color ? { color } : {}), ...(symbolColor ? { symbolColor } : {}), height: 40 });
+    }
+  });
 
   // ---------------------------------------------------------------- lifecycle
   app.on('second-instance', (_e, argv) => {
@@ -464,7 +511,8 @@ function startGui() {
     const viewMenu = { label: 'View', submenu: [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'togglefullscreen' }] };
     Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, viewMenu, { role: 'windowMenu' }]) : null);
     session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => {
-      cb(wc.getURL().startsWith(ORIGIN + '/') && (permission === 'clipboard-read' || permission === 'clipboard-sanitized-write'));
+      const url = wc.getURL();
+      cb((url.startsWith(ORIGIN + '/') || url.startsWith(UI_ORIGIN + '/')) && (permission === 'clipboard-read' || permission === 'clipboard-sanitized-write'));
     });
     createTray();
     try {

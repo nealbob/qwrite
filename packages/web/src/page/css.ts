@@ -46,6 +46,8 @@ export function styleToVars(s: PageStyle, paged: boolean): Record<string, string
     '--pv-pgbreaks': paged && s.paged && s.columns === 1 ? '1' : '0',
   };
   s.headings.scale.forEach((x, i) => (v[`--pv-h${i + 1}`] = `${+x.toFixed(3)}em`));
+  s.headings.weights?.forEach((w, i) => (v[`--pv-h${i + 1}-weight`] = String(w)));
+  s.headings.styles?.forEach((st, i) => (v[`--pv-h${i + 1}-style`] = st));
   s.headings.marginsEm?.forEach(([t, b], i) => {
     v[`--pv-h${i + 1}-mt`] = `${+t.toFixed(3)}em`;
     v[`--pv-h${i + 1}-mb`] = `${+b.toFixed(3)}em`;

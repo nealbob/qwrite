@@ -5,32 +5,57 @@
  * chip opens the label popover (ui/Popovers.tsx). Headings get their chip as a widget
  * decoration; the other items render <LabelChip> in their node views.
  */
-import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state';
+import type { Node as PMNode } from '@tiptap/pm/model';
+import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state';
+import { ReplaceStep } from '@tiptap/pm/transform';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { DocController } from './controller';
 import { labelKind, labelOf, offersLabel } from './labels';
 
-export const labelKey = new PluginKey<DecorationSet>('qwLabels');
+interface LabelState {
+  deco: DecorationSet;
+  active: number;
+}
+
+export const labelKey = new PluginKey<LabelState>('qwLabels');
 
 export function chipText(label: string): string {
   return label ? `#${label}` : '+ label';
 }
 
-function build(state: EditorState, c: DocController): DecorationSet {
-  const decos: Decoration[] = [];
+/** Position of the innermost labelable node around the selection, or -1. */
+function activeLabelPos(state: EditorState): number {
   const sel = state.selection;
-  // The innermost labelable node around the selection shows its chip.
-  let active = -1;
+  const nodeSel = (sel as { node?: PMNode }).node;
+  if (nodeSel && labelKind(nodeSel)) return sel.from;
   const $f = sel.$from;
-  const nodeSel = (sel as any).node;
-  if (nodeSel && labelKind(nodeSel)) active = sel.from;
-  else
-    for (let d = $f.depth; d > 0; d--) {
-      if (labelKind($f.node(d))) {
-        active = $f.before(d);
-        break;
-      }
+  for (let d = $f.depth; d > 0; d--) {
+    if (labelKind($f.node(d))) return $f.before(d);
+  }
+  return -1;
+}
+
+/** True when `tr` only edits text inside a single non-labelable textblock (the common typing path). */
+function isPlainInlineEdit(tr: Transaction, oldDoc: PMNode): boolean {
+  if (!tr.steps.length) return true;
+  for (let i = 0; i < tr.steps.length; i++) {
+    const step = tr.steps[i];
+    if (!(step instanceof ReplaceStep)) return false;
+    const slice = step.slice;
+    if (slice.openStart !== 0 || slice.openEnd !== 0) return false;
+    for (let j = 0; j < slice.content.childCount; j++) {
+      if (!slice.content.child(j).isInline) return false;
     }
+    const docBefore = tr.docs[i] ?? oldDoc;
+    const $from = docBefore.resolve(step.from);
+    const $to = docBefore.resolve(step.to);
+    if (!$from.sameParent($to) || !$from.parent.isTextblock || labelKind($from.parent)) return false;
+  }
+  return true;
+}
+
+function build(state: EditorState, c: DocController, active = activeLabelPos(state)): LabelState {
+  const decos: Decoration[] = [];
   state.doc.descendants((node, pos) => {
     const kind = labelKind(node);
     if (kind && offersLabel(node)) {
@@ -68,16 +93,28 @@ function build(state: EditorState, c: DocController): DecorationSet {
     }
     return !node.isTextblock && kind !== 'table' && node.type.name !== 'table';
   });
-  return DecorationSet.create(state.doc, decos);
+  return { deco: DecorationSet.create(state.doc, decos), active };
 }
 
 export function labelPlugin(c: DocController): Plugin {
-  return new Plugin<DecorationSet>({
+  return new Plugin<LabelState>({
     key: labelKey,
     state: {
       init: (_cfg, state) => build(state, c),
-      apply: (tr, prev, _old, state) => (tr.docChanged || tr.selectionSet ? build(state, c) : prev),
+      apply: (tr, prev, old, state) => {
+        if (!tr.docChanged) {
+          if (!tr.selectionSet) return prev;
+          const active = activeLabelPos(state);
+          return active === prev.active ? prev : build(state, c, active);
+        }
+        const active = activeLabelPos(state);
+        if (isPlainInlineEdit(tr, old.doc)) {
+          const mappedActive = prev.active >= 0 ? tr.mapping.map(prev.active) : -1;
+          if (active === mappedActive) return { deco: prev.deco.map(tr.mapping, state.doc), active };
+        }
+        return build(state, c, active);
+      },
     },
-    props: { decorations: (state) => labelKey.getState(state) },
+    props: { decorations: (state) => labelKey.getState(state)?.deco },
   });
 }

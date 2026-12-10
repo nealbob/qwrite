@@ -2,7 +2,8 @@
  * Code blocks in the visual editor: a language box on each block (the fence's language class) and
  * syntax highlighting with the same Lezer parsers the source editor uses (../source/language.ts).
  */
-import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state';
+import { ReplaceStep } from '@tiptap/pm/transform';
 import { Decoration, DecorationSet, type EditorView, type NodeView } from '@tiptap/pm/view';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import type { LanguageDescription } from '@codemirror/language';
@@ -115,7 +116,9 @@ function tokens(node: PMNode, onLoad: () => void): Array<[number, number, string
   if (!desc.support) {
     if (!loading.has(desc)) {
       loading.add(desc);
-      desc.load().then(onLoad, () => undefined);
+      desc.load().then(onLoad, () => {
+        loading.delete(desc);
+      });
     }
     return null;
   }
@@ -130,10 +133,29 @@ function tokens(node: PMNode, onLoad: () => void): Array<[number, number, string
   return out;
 }
 
+/** True when `tr` only edits inline content inside a non-codeBlock textblock (existing highlights just map). */
+function isOutsideCodeEdit(tr: Transaction, oldDoc: PMNode): boolean {
+  if (!tr.steps.length) return true;
+  for (let i = 0; i < tr.steps.length; i++) {
+    const step = tr.steps[i];
+    if (!(step instanceof ReplaceStep)) return false;
+    const slice = step.slice;
+    if (slice.openStart !== 0 || slice.openEnd !== 0) return false;
+    for (let j = 0; j < slice.content.childCount; j++) {
+      if (!slice.content.child(j).isInline) return false;
+    }
+    const docBefore = tr.docs[i] ?? oldDoc;
+    const $from = docBefore.resolve(step.from);
+    const $to = docBefore.resolve(step.to);
+    if (!$from.sameParent($to) || !$from.parent.isTextblock || $from.parent.type.name === 'codeBlock') return false;
+  }
+  return true;
+}
+
 function decorate(doc: PMNode, onLoad: () => void): DecorationSet {
   const decos: Decoration[] = [];
   doc.descendants((node, pos) => {
-    if (node.type.name !== 'codeBlock') return true;
+    if (node.type.name !== 'codeBlock') return !node.isTextblock;
     for (const [from, to, cls] of tokens(node, onLoad) ?? []) decos.push(Decoration.inline(pos + 1 + from, pos + 1 + to, { class: cls }));
     return false;
   });
@@ -147,7 +169,12 @@ export function codeHighlightPlugin(): Plugin {
     key,
     state: {
       init: (_c, state) => decorate(state.doc, onLoad),
-      apply: (tr, set) => (tr.docChanged || tr.getMeta(key) ? decorate(tr.doc, onLoad) : set),
+      apply: (tr, set, old) => {
+        if (tr.getMeta(key)) return decorate(tr.doc, onLoad);
+        if (!tr.docChanged) return set;
+        if (isOutsideCodeEdit(tr, old.doc)) return set.map(tr.mapping, tr.doc);
+        return decorate(tr.doc, onLoad);
+      },
     },
     view(v) {
       view = v;

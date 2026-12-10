@@ -19,12 +19,12 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api': target,
-      '/files': target,
-      '/files-outside': target,
-      '/exports': target,
-      '/mcp': target,
-      '/ws': { target, ws: true },
+      '/api': { target, headers: { origin: target } },
+      '/files': { target, headers: { origin: target } },
+      '/files-outside': { target, headers: { origin: target } },
+      '/exports': { target, headers: { origin: target } },
+      '/mcp': { target, headers: { origin: target } },
+      '/ws': { target, ws: true, headers: { origin: target } },
     },
   },
   build: {

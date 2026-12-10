@@ -149,7 +149,7 @@ describe('HTTP API', () => {
     expect(safeResolve(dir, 'figures/a.png')).toBe(path.join(dir, 'figures', 'a.png'));
   });
 
-  it('rejects foreign Host and Origin headers', async () => {
+  it('rejects foreign Host, foreign Origin, and cross-port localhost Origin headers', async () => {
     const { port } = await start();
     const r = await new Promise<number>((resolve, reject) => {
       http.get({ host: '127.0.0.1', port, path: '/api/doc', headers: { Host: 'evil.example.com' } }, (res) => {
@@ -160,6 +160,31 @@ describe('HTTP API', () => {
     expect(r).toBe(403);
     const o = await fetch(`http://127.0.0.1:${port}/api/doc`, { headers: { Origin: 'https://evil.example.com' } });
     expect(o.status).toBe(403);
+    const otherPort = port === 9999 ? 9998 : 9999;
+    const cross = await fetch(`http://127.0.0.1:${port}/api/doc`, { headers: { Origin: `http://127.0.0.1:${otherPort}` } });
+    expect(cross.status).toBe(403);
+    const same = await fetch(`http://127.0.0.1:${port}/api/doc`, { headers: { Origin: `http://127.0.0.1:${port}` } });
+    expect(same.status).toBe(200);
+  });
+
+  it('restricts /files-outside to images referenced by the open document and blocks template path traversal', async () => {
+    const docWithPic = `${SAMPLE}\n![Ref](../qwrite-ref.png)\n`;
+    const { base, dir, call } = await start(docWithPic);
+    const refFile = path.join(path.dirname(dir), 'qwrite-ref.png');
+    const secretPdf = path.join(path.dirname(dir), 'qwrite-secret.pdf');
+    await fs.writeFile(refFile, 'PNG');
+    await fs.writeFile(secretPdf, 'SECRET');
+    try {
+      const ok = await fetch(`${base}/files-outside?path=${encodeURIComponent('../qwrite-ref.png')}`);
+      expect(ok.status).toBe(200);
+      const blocked = await fetch(`${base}/files-outside?path=${encodeURIComponent('../qwrite-secret.pdf')}`);
+      expect(blocked.status).toBe(403);
+      const trav = await call('GET', '/api/template/spec?name=..%2F..%2Fetc');
+      expect(trav.status).toBe(400);
+    } finally {
+      await fs.rm(refFile, { force: true });
+      await fs.rm(secretPdf, { force: true });
+    }
   });
 
   it('serves a placeholder page when the UI is not built', async () => {
@@ -234,6 +259,8 @@ describe('MCP', () => {
       mcpRaw('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name, version: '1.0', ...(title ? { title } : {}) } });
     const code = await init('claude-code');
     expect(code.json.result.serverInfo.name).toBe('qwrite');
+    expect(code.json.result.instructions).toContain('propose_edit');
+    expect(code.json.result.instructions).toContain('get_memory');
     expect(code.session).toMatch(/^[0-9a-f-]{36}$/);
     const cursor = await init('cursor-vscode');
     const other = await init('my-cool_agent');
@@ -314,19 +341,29 @@ describe('helpers', () => {
     expect(extractSection(md, 'nope')).toBeNull();
   });
 
-  it('builds tracked-change markup only inside prose', () => {
-    const cur = 'Hello brave world.\n\n```\ncode here\n```\n';
+  it('builds tracked-change markup only inside prose (skipping code blocks and div fences)', () => {
+    const cur = 'Hello brave world.\n\n```\ncode here\n```\n\n::: {.callout-note}\nInside div.\n```\ninner code\n```\n:::\n';
+    const divFenceAt = cur.indexOf('callout-note');
+    const divProseAt = cur.indexOf('Inside');
+    const divCodeAt = cur.indexOf('inner code');
     const set = {
-      baseText: 'Hello world.\n\n```\ncode\n```\n',
+      baseText: 'Hello world.\n\n```\ncode\n```\n\n::: {.callout-tip}\nIn div.\n```\ncode\n```\n:::\n',
       curText: cur,
       changes: [
         { id: '1', kind: 'insert' as const, author: 'Claude', authorKind: 'ai' as const, baseStart: 6, baseEnd: 6, curStart: 6, curEnd: 12, deleted: '', inserted: 'brave ' },
         { id: '2', kind: 'insert' as const, author: 'Claude', authorKind: 'ai' as const, baseStart: 0, baseEnd: 0, curStart: 28, curEnd: 33, deleted: '', inserted: ' here' },
+        { id: '3', kind: 'replace' as const, author: 'Claude', authorKind: 'ai' as const, baseStart: 0, baseEnd: 0, curStart: divFenceAt, curEnd: divFenceAt + 12, deleted: 'callout-tip', inserted: 'callout-note' },
+        { id: '4', kind: 'replace' as const, author: 'Claude', authorKind: 'ai' as const, baseStart: 0, baseEnd: 0, curStart: divProseAt, curEnd: divProseAt + 6, deleted: 'In', inserted: 'Inside' },
+        { id: '5', kind: 'insert' as const, author: 'Claude', authorKind: 'ai' as const, baseStart: 0, baseEnd: 0, curStart: divCodeAt, curEnd: divCodeAt + 6, deleted: '', inserted: 'inner ' },
       ],
     };
     const out = buildTrackedMarkdown(cur, set);
     expect(out).toContain('Hello [brave]{.insertion id="1" author="Claude"');
     expect(out).toContain('```\ncode here\n```');
+    expect(out).toContain('::: {.callout-note}');
+    expect(out).toContain('[In]{.deletion');
+    expect(out).toContain('[Inside]{.insertion');
+    expect(out).toContain('```\ninner code\n```');
   });
 
   it('classifies quarto log lines', () => {

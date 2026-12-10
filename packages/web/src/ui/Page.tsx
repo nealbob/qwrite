@@ -560,6 +560,7 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
   const slideFooter = style.slides?.footer ? resolveMetaFields(style.slides.footer, meta) : '';
   const slideLogo = style.slides?.logo ? fileUrl(style.slides.logo) : null;
   const incremental = !!style.slides?.incremental;
+  const sectionAlign = style.slides?.sectionAlign ?? 'middle';
   const pages = useStore(pageLayout, (l) => l.pages);
   const wrapRef = useRef<HTMLDivElement>(null);
   const articleRef = useRef<HTMLElement>(null);
@@ -569,8 +570,8 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
   useEffect(() => installLinkClicks(), []);
 
   useEffect(() => {
-    pageConfig.set({ paging, contentHpx: geo.contentHpx, secDepth, slideLevel, slideNumbers, slideFooter, slideLogo, incremental });
-  }, [paging, geo.contentHpx, secDepth, slideLevel, slideNumbers, slideFooter, slideLogo, incremental]);
+    pageConfig.set({ paging, contentHpx: geo.contentHpx, secDepth, slideLevel, slideNumbers, slideFooter, slideLogo, incremental, sectionAlign });
+  }, [paging, geo.contentHpx, secDepth, slideLevel, slideNumbers, slideFooter, slideLogo, incremental, sectionAlign]);
 
   // "Fit width": scale so the sheet fills the desk, never above 100%. A deck: "Fit slide", the whole slide in the
   // desk (as large as it fits, also above 100%).

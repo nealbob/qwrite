@@ -10,15 +10,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/core';
 import { isSelf, type Change, type CommentThread } from '@qwrite/core/types';
 import { diffTokens, tokenize } from '@qwrite/core';
+import { COPY } from '../copy';
 import { api, type ResolvedComment } from '../api';
 import { useStore } from '../state/store';
 import { useAppState, useController } from '../ui/context';
 import type { SidePanelTab } from '../ui/SidePanel';
 import { setPanes } from '../ui/panes';
 import { cleanMarkdown } from './plan';
+import { pointContext } from './comments';
 import { MentionInput, Mentions } from './MentionInput';
 import { mentionsAi } from './mentions';
-import { rationale, relTime, showMine, threadForAi, threadIsAi, waitingForAi, type ReviewState, type ReviewView } from './review';
+import { dateTime, rationale, relTime,showMine, threadForAi, threadIsAi, waitingForAi, type ReviewState, type ReviewView } from './review';
 import { byFilter, countsByAuthor, type AuthorBook } from './authors';
 import { PageStatus } from '../ui/Page';
 import { ContextMenu } from '../ui/ContextMenu';
@@ -229,7 +231,7 @@ export function TrackSwitch() {
       >
         <span className="qw-switch-knob" />
       </button>
-      <span>Track changes</span>
+      <span>{COPY.review.trackChanges}</span>
     </label>
   );
 }
@@ -338,8 +340,8 @@ function Entry({ e, first }: { e: CommentThread['entries'][number]; first: boole
       <div className="qw-entry-head">
         <AuthorChip name={who.human ? book.user || e.author : who.name} ai={!who.human} cls={who.cls} />
         {first && e.to && <span className="qw-muted qw-small">to @{e.to}</span>}
-        <span className="qw-card-time" title={e.date}>
-          {relTime(e.date)}
+        <span className="qw-card-time" title={relTime(e.date)}>
+          {dateTime(e.date)}
         </span>
       </div>
       <div className="qw-entry-body">
@@ -360,6 +362,8 @@ function ThreadCard({ t, pending }: { t: CommentThread; pending: boolean }) {
     if (active) ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [active]);
   const anchor = t.anchor ? cleanMarkdown(t.anchor) : '';
+  const doc = c.editor?.state.doc;
+  const where = !anchor && doc ? pointContext(doc, t.id) : '';
   const book = useBook();
   const forAi = threadForAi(t, book);
   const byAi = threadIsAi(t, book);
@@ -379,7 +383,7 @@ function ThreadCard({ t, pending }: { t: CommentThread; pending: boolean }) {
     >
       <div className="qw-card-head">
         {unread && <span className="qw-unread" title="New reply" />}
-        <span className="qw-anchor-snippet">{anchor ? `“${words(anchor, 12, false)}”` : <em>Point comment</em>}</span>
+        {anchor ? <span className="qw-anchor-snippet">“{words(anchor, 12, false)}”</span> : <span className="qw-muted qw-small">{where}</span>}
         {forAi && <span className="qw-badge qw-badge-ai">for AI</span>}
         {byAi && <span className="qw-badge qw-badge-ai">AI</span>}
       </div>
@@ -463,9 +467,11 @@ export function CommentsTab() {
           <ul className="qw-cards">
             {resolved.map((r, i) => (
               <li key={`${r.id}-${r.resolvedAt}-${i}`} className="qw-card qw-resolved-card">
-                <div className="qw-card-head">
-                  <span className="qw-anchor-snippet">{r.anchor ? `“${words(cleanMarkdown(r.anchor), 12, false)}”` : <em>Point comment</em>}</span>
-                </div>
+                {r.anchor && (
+                  <div className="qw-card-head">
+                    <span className="qw-anchor-snippet">“{words(cleanMarkdown(r.anchor), 12, false)}”</span>
+                  </div>
+                )}
                 {r.entries.map((e, j) => (
                   <Entry key={j} e={e as CommentThread['entries'][number]} first={j === 0} />
                 ))}
@@ -567,7 +573,7 @@ function CommentComposer() {
   const top = Math.min(comp.rect.bottom + 8, window.innerHeight - 200);
   return (
     <div className="qw-popover qw-composer" style={{ left, top }}>
-      <div className="qw-pop-title">{comp.point ? 'Comment' : 'Comment on selection'}</div>
+      <div className="qw-pop-title">Comment</div>
       <MentionInput
         rows={3}
         autoFocus
@@ -586,7 +592,7 @@ function CommentComposer() {
           Cancel
         </button>
         <button className="qw-btn qw-btn-sm qw-btn-primary" disabled={!body.trim()} onClick={() => void post()}>
-          Comment
+          Add
         </button>
       </div>
     </div>
@@ -791,23 +797,23 @@ export function ReviewToolbar() {
   const view = useReview((s) => s.view);
   const mode = useAppState((s) => s.mode);
   const views: Array<[ReviewView, string, string]> = [
-    ['markup', 'All markup', 'Show tracked changes in the page'],
-    ['none', 'No markup', 'Hide tracked changes'],
-    ['authorship', 'Authorship', 'Tint text by who wrote it'],
+    ['markup', COPY.review.views.markup.label, COPY.review.views.markup.title],
+    ['none', COPY.review.views.none.label, COPY.review.views.none.title],
+    ['authorship', COPY.review.views.authorship.label, COPY.review.views.authorship.title],
   ];
   return (
     <div className="qw-tb-group">
       <button
         className="qw-tb-btn qw-tb-labelled"
-        title="Comment (Ctrl+Alt+M)"
+        title={COPY.review.commentTitle}
         disabled={mode !== 'visual'}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => c.review.openComposer()}
       >
         <MessageSquarePlus aria-hidden />
-        Comment
+        {COPY.review.commentButton}
       </button>
-      <select className="qw-style-select qw-view-select" value={view} title="Review view" onChange={(e) => c.review.setView(e.target.value as ReviewView)}>
+      <select className="qw-style-select qw-view-select" value={view} title={COPY.review.reviewViewTitle} onChange={(e) => c.review.setView(e.target.value as ReviewView)}>
         {views.map(([v, l, t]) => (
           <option key={v} value={v} title={t}>
             {l}
@@ -862,7 +868,7 @@ function PresentButton() {
       title={deck ? 'Show the slides full screen (Reveal.js). Esc ends the show; S opens the presenter view with your notes.' : 'Read the HTML output full screen. Esc closes it.'}
     >
       <Icon aria-hidden size={13} />
-      {busy ? 'Rendering…' : deck ? 'Presentation mode' : 'Reading view'}
+      {busy ? COPY.review.rendering : deck ? COPY.review.presentationMode : COPY.review.readingView}
     </button>
   );
 }

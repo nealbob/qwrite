@@ -78,7 +78,7 @@ describe('save as template', () => {
       .replace('# Summary', '# Summary\n\n![Map](pics/map.png)\n\nA {>>comment<<}word.');
     const meta = YAML.parse(text.split('---')[1]);
     const r = await saveDocumentAsTemplate({ docPath: path.join(docDir, 'annual.qmd'), text, meta, req: { name: 'annual', title: 'Annual report', description: 'Ours.', keepText: true }, libDir: lib, bundledDir: BUNDLED_DIR });
-    expect(r.assets.sort()).toEqual(['assets/cover.png', 'assets/map.png', 'assets/refs.bib']);
+    expect(r.assets.sort()).toEqual(['assets/cover_alt.jpg', 'assets/map.png', 'assets/refs.bib']);
 
     const specText = await fs.readFile(path.join(lib, 'annual', SPEC_FILE), 'utf8');
     // The report's comment on its background described the old value; others stay.
@@ -106,7 +106,7 @@ describe('save as template', () => {
     fsSync.mkdirSync(other);
     fsSync.writeFileSync(path.join(other, '.git'), '');
     const made = await newDocumentFromTemplate(path.join(other, 'next.qmd'), 'annual', BUNDLED_DIR, fakeBase(), lib);
-    expect(made.copiedAssets.sort()).toEqual([path.join('assets', 'cover.png'), path.join('assets', 'map.png'), path.join('assets', 'refs.bib')].sort());
+    expect(made.copiedAssets.sort()).toEqual([path.join('assets', 'cover_alt.jpg'), path.join('assets', 'map.png'), path.join('assets', 'refs.bib')].sort());
     expect(fsSync.existsSync(path.join(other, '_extensions', 'qwrite', 'qwrite-cover.lua'))).toBe(true);
 
     // The source document did not change.

@@ -20,7 +20,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { DocService } from './doc.js';
 import { isDeckMeta, type ExportService } from './export.js';
-import { HttpError, run } from './util.js';
+import { HttpError, Mutex, run } from './util.js';
 import { findPptxConverter, powerPointToPdf } from './deckPdf.js';
 
 export type ProofFormat = 'pdf' | 'docx' | 'html' | 'pptx';
@@ -169,6 +169,7 @@ export class ProofService {
   /** Renders of this document, outside its folder: `<tmp>/qwrite-proof/<hash of path>/`. */
   readonly dir: string;
   private seq = 0;
+  private lock = new Mutex();
 
   constructor(
     private doc: DocService,
@@ -185,7 +186,11 @@ export class ProofService {
     return f;
   }
 
-  async render(format: ProofFormat): Promise<ProofResult> {
+  render(format: ProofFormat): Promise<ProofResult> {
+    return this.lock.run(() => this.renderNow(format));
+  }
+
+  private async renderNow(format: ProofFormat): Promise<ProofResult> {
     if (!['pdf', 'docx', 'html', 'pptx'].includes(format)) throw new HttpError(400, 'format must be pdf, docx, html or pptx');
     const t0 = Date.now();
     await fs.mkdir(this.dir, { recursive: true });

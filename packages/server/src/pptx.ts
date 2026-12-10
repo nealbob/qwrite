@@ -35,6 +35,9 @@ export function pptxLook(spec: TemplateSpec) {
     cy: Math.round((BASE_CX * h) / w),
     type: sl?.aspect === '4:3' ? 'screen4x3' : sl?.aspect === '16:10' ? 'screen16x10' : 'screen16x9',
     sz: { title: sz(spec.sizes.title), subtitle: sz(spec.sizes.subtitle), h1: sz(spec.sizes.h1), h2: sz(spec.sizes.h2), body: sz(spec.sizes.body) },
+    h1: { bold: spec.headings.levels[0].bold, italic: spec.headings.levels[0].italic },
+    h2: { bold: spec.headings.levels[1].bold, italic: spec.headings.levels[1].italic },
+    sectionAlign: sl?.sectionAlign ?? 'middle',
     text,
     bg,
     heading,
@@ -62,9 +65,15 @@ export function patchTheme(xml: string, l: Look): string {
 
 export function patchMaster(xml: string, l: Look): string {
   let s = xml;
-  // Slide titles: left aligned (as Reveal.js sets them), the heading colour and the h2 size.
+  // Slide titles: left aligned (as Reveal.js sets them), the heading colour and the h2 size/style.
   s = s.replace(/<p:titleStyle><a:lvl1pPr algn="ctr"/, '<p:titleStyle><a:lvl1pPr algn="l"');
-  s = s.replace(/(<p:titleStyle>[\s\S]*?<a:defRPr sz=")\d+(" [^>]*>)<a:solidFill>[\s\S]*?<\/a:solidFill>/, `$1${l.sz.h2}$2${fill(l.heading)}`);
+  s = s.replace(
+    /(<p:titleStyle>[\s\S]*?<a:defRPr sz=")\d+(")([^>]*>)<a:solidFill>[\s\S]*?<\/a:solidFill>/,
+    (_m, a: string, b: string, rest: string) => {
+      const clean = rest.replace(/\s+(?:b|i)="[01]"/g, '');
+      return `${a}${l.sz.h2}${b} b="${l.h2.bold ? 1 : 0}" i="${l.h2.italic ? 1 : 0}"${clean}${fill(l.heading)}`;
+    },
+  );
   // Body text: the body size, then a little smaller per level.
   const steps = [1, 0.9, 0.8, 0.75, 0.75, 0.75, 0.75, 0.75, 0.75];
   s = s.replace(/<p:bodyStyle>[\s\S]*?<\/p:bodyStyle>/, (body) =>
@@ -91,7 +100,16 @@ export function patchTitleLayout(xml: string, l: Look): string {
 }
 
 export function patchSectionLayout(xml: string, l: Look): string {
-  return xml.replace(/<a:defRPr sz="\d+" b="1" cap="all"\/>/, `<a:defRPr sz="${l.sz.h1}" b="1">${fill(l.heading)}</a:defRPr>`);
+  const defRPr = `<a:defRPr sz="${l.sz.h1}" b="${l.h1.bold ? 1 : 0}" i="${l.h1.italic ? 1 : 0}">${fill(l.heading)}</a:defRPr>`;
+  const anchor = l.sectionAlign === 'top' ? 't' : l.sectionAlign === 'bottom' ? 'b' : 'ctr';
+  const topY = Math.round(l.cy * 0.08);
+  const boxH = Math.max(1, l.cy - Math.round(l.cy * 0.2));
+  let s = xml.replace(/<a:defRPr sz="\d+" b="1" cap="all"\/>/, defRPr);
+  s = s.replace(
+    /(<p:ph type="title"\/>[\s\S]*?<p:spPr><a:xfrm><a:off x="-?\d+" y=")-?\d+("\/>[\s\S]*?<a:ext cx="\d+" cy=")\d+("\/>[\s\S]*?<p:txBody><a:bodyPr)(?: anchor="[^"]*")?(\/>)/,
+    `$1${topY}$2${boxH}$3 anchor="${anchor}"$4`,
+  );
+  return s;
 }
 
 /** Build reference.pptx from Pandoc's default one (`base`) and the spec. */

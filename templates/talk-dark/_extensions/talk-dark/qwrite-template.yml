@@ -1,0 +1,44 @@
+# qwrite template: a dark slide deck (16:9). Light text on near-black slides, an accent colour for titles.
+# Slide syntax: see the talk template (templates/talk/qwrite-template.yml).
+
+name: talk-dark
+title: Talk (dark)
+description: A 16:9 slide deck with light text on dark slides and amber titles. Segoe UI, slide numbers, fade between slides.
+kind: slides
+
+slides:
+  aspect: "16:9"
+  slide-number: true
+  transition: fade
+  background: "#15181E"
+  color: "#E8EAED"
+  title-slide:
+    background: "#15181E"
+    color: "#FFFFFF"
+
+page:
+  margins: { top: 36pt, right: 54pt, bottom: 36pt, left: 54pt }
+
+fonts:
+  body: Segoe UI
+  heading: Segoe UI
+  mono: Consolas
+
+sizes:
+  body: 26
+  title: 54
+  subtitle: 28
+  h2: 38
+  h3: 30
+  h1: 70
+
+colors:
+  heading: "#F2B544"
+  link: "#7FB3FF"
+
+memory:
+  genre: [ talk ]
+headings:
+  space-before: [ 0, 0, 0, 0, 0, 0 ]
+  style: [ bold, bold, bold, bold, bold, bold ]
+  space-after: [ 16, 16, 16, 16, 16, 16 ]

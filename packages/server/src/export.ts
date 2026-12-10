@@ -100,6 +100,7 @@ export function buildTrackedMarkdown(text: string, set: ChangeSet, /** comment h
   for (const c of set.changes) {
     const block = blocks.find((b) => c.curStart >= b.start && c.curStart < b.end) ?? blocks[blocks.length - 1];
     if (!block || !PROSE_KINDS.has(block.kind) || c.curEnd > block.end) continue;
+    if (block.kind === 'div' && !proseInDiv(block.source, c.curStart - block.start, c.curEnd - block.start)) continue;
     if (threads.some((t) => c.curStart < t.end && c.curEnd > t.start && !(c.curStart === c.curEnd && c.curStart === t.start))) continue;
     if (threads.some((t) => c.curStart > t.start && c.curStart < t.end)) continue;
     const texts = [c.deleted, c.inserted];

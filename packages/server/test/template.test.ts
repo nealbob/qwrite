@@ -746,5 +746,10 @@ describe('a deck cover block', () => {
     const css = revealScss(spec);
     expect(css).toContain('.reveal .qw-cover-slide > :is(h1, h2, h3):empty { display: none; }');
     expect(css).toContain('.reveal .qw-cover .cover-title');
+    expect(css).toContain('justify-content: center;');
+    const topCss = revealScss(parseTemplateYaml('name: t\nkind: slides\nslides: {section-align: top}\n').spec);
+    expect(topCss).toContain('justify-content: flex-start;');
+    const botCss = revealScss(parseTemplateYaml('name: t\nkind: slides\nslides: {section-align: bottom}\n').spec);
+    expect(botCss).toContain('justify-content: flex-end;');
   });
 });

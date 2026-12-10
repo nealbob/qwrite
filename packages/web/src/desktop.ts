@@ -39,6 +39,8 @@ export interface DesktopBridge {
   addToDictionary?(word: string): void;
   /** Version 3: show a page (a deck's Reveal.js slides) full screen in a window of its own. */
   present?(url: string): Promise<void>;
+  /** Version 5: sync the Windows titleBarOverlay colours with the active CSS theme tokens. */
+  setTitleBarOverlay?(opts: { color?: string; symbolColor?: string }): void;
 }
 
 /** Electron's context-menu parameters, as the desktop app passes them on. */

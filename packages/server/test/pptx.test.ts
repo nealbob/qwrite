@@ -33,10 +33,20 @@ describe('reference.pptx', () => {
       '<p:titleStyle><a:lvl1pPr algn="ctr" x="1"><a:defRPr sz="3300" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill></a:defRPr></a:lvl1pPr></p:titleStyle><p:bodyStyle><a:lvl1pPr marL="1"><a:defRPr sz="2100"/></a:lvl1pPr><a:lvl2pPr marL="2"><a:defRPr sz="1800"/></a:lvl2pPr></p:bodyStyle>',
       l,
     );
-    expect(master).toContain('<a:lvl1pPr algn="l" x="1"><a:defRPr sz="3000" kern="1200"><a:solidFill><a:srgbClr val="1F3A5F"/></a:solidFill>');
+    expect(master).toContain('<a:lvl1pPr algn="l" x="1"><a:defRPr sz="3000" b="1" i="0" kern="1200"><a:solidFill><a:srgbClr val="1F3A5F"/></a:solidFill>');
     expect(master).toContain('<a:lvl1pPr marL="1"><a:defRPr sz="1800"/>');
     expect(master).toContain('<a:lvl2pPr marL="2"><a:defRPr sz="1620"/>');
-    expect(patchSectionLayout('<a:defRPr sz="3600" b="1" cap="all"/>', l)).not.toContain('cap="all"');
+    const secXml = '<p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="722313" y="3305176"/><a:ext cx="7772400" cy="1021556"/></a:xfrm></p:spPr><p:txBody><a:bodyPr anchor="t"/><a:lstStyle><a:lvl1pPr algn="l"><a:defRPr sz="3600" b="1" cap="all"/></a:lvl1pPr></a:lstStyle>';
+    const secMid = patchSectionLayout(secXml, l);
+    expect(secMid).not.toContain('cap="all"');
+    expect(secMid).toContain('b="1" i="0"');
+    expect(secMid).toContain('<a:bodyPr anchor="ctr"/>');
+    expect(secMid).not.toContain('y="3305176"');
+    const secItalicTop = patchSectionLayout(secXml, pptxLook(deck('headings: {style: ["italic", "bold italic"]}\nslides: {section-align: top}\n')));
+    expect(secItalicTop).toContain('b="0" i="1"');
+    expect(secItalicTop).toContain('<a:bodyPr anchor="t"/>');
+    const secBottom = patchSectionLayout(secXml, pptxLook(deck('slides: {section-align: bottom}\n')));
+    expect(secBottom).toContain('<a:bodyPr anchor="b"/>');
   });
 
   it.skipIf(!hasQuarto)("builds from Pandoc's default: the slide size, the theme and the layouts keep their names", async () => {

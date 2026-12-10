@@ -37,13 +37,15 @@
   font-family: var(--pv-head); font-weight: var(--pv-hweight); color: var(--pv-hcolor);
   line-height: 1.2; margin: var(--pv-hmt) 0 var(--pv-hmb); font-style: normal; text-align: left; hyphens: none;
 }
-.qw-pv .qw-doc h1 { font-size: var(--pv-h1); margin: var(--pv-h1-mt, var(--pv-hmt)) 0 var(--pv-h1-mb, var(--pv-hmb)); }
-.qw-pv .qw-doc h2 { font-size: var(--pv-h2); margin: var(--pv-h2-mt, var(--pv-hmt)) 0 var(--pv-h2-mb, var(--pv-hmb)); }
-.qw-pv .qw-doc h3 { font-size: var(--pv-h3); margin: var(--pv-h3-mt, var(--pv-hmt)) 0 var(--pv-h3-mb, var(--pv-hmb)); }
-.qw-pv .qw-doc h4 { font-size: var(--pv-h4); margin: var(--pv-h4-mt, var(--pv-hmt)) 0 var(--pv-h4-mb, var(--pv-hmb)); }
-.qw-pv .qw-doc h5 { font-size: var(--pv-h5); margin: var(--pv-h5-mt, var(--pv-hmt)) 0 var(--pv-h5-mb, var(--pv-hmb)); }
-.qw-pv .qw-doc h6 { font-size: var(--pv-h6); margin: var(--pv-h6-mt, var(--pv-hmt)) 0 var(--pv-h6-mb, var(--pv-hmb)); }
-.qw-pv-docx .qw-doc h4, .qw-pv-docx .qw-doc h5, .qw-pv-docx .qw-doc h6 { font-style: italic; }
+.qw-pv .qw-doc h1 { font-size: var(--pv-h1); font-weight: var(--pv-h1-weight, var(--pv-hweight)); font-style: var(--pv-h1-style, normal); margin: var(--pv-h1-mt, var(--pv-hmt)) 0 var(--pv-h1-mb, var(--pv-hmb)); }
+.qw-pv .qw-doc h2 { font-size: var(--pv-h2); font-weight: var(--pv-h2-weight, var(--pv-hweight)); font-style: var(--pv-h2-style, normal); margin: var(--pv-h2-mt, var(--pv-hmt)) 0 var(--pv-h2-mb, var(--pv-hmb)); }
+.qw-pv .qw-doc h3 { font-size: var(--pv-h3); font-weight: var(--pv-h3-weight, var(--pv-hweight)); font-style: var(--pv-h3-style, normal); margin: var(--pv-h3-mt, var(--pv-hmt)) 0 var(--pv-h3-mb, var(--pv-hmb)); }
+.qw-pv .qw-doc h4 { font-size: var(--pv-h4); font-weight: var(--pv-h4-weight, var(--pv-hweight)); font-style: var(--pv-h4-style, normal); margin: var(--pv-h4-mt, var(--pv-hmt)) 0 var(--pv-h4-mb, var(--pv-hmb)); }
+.qw-pv .qw-doc h5 { font-size: var(--pv-h5); font-weight: var(--pv-h5-weight, var(--pv-hweight)); font-style: var(--pv-h5-style, normal); margin: var(--pv-h5-mt, var(--pv-hmt)) 0 var(--pv-h5-mb, var(--pv-hmb)); }
+.qw-pv .qw-doc h6 { font-size: var(--pv-h6); font-weight: var(--pv-h6-weight, var(--pv-hweight)); font-style: var(--pv-h6-style, normal); margin: var(--pv-h6-mt, var(--pv-hmt)) 0 var(--pv-h6-mb, var(--pv-hmb)); }
+.qw-pv-docx .qw-doc h4 { font-style: var(--pv-h4-style, italic); }
+.qw-pv-docx .qw-doc h5 { font-style: var(--pv-h5-style, italic); }
+.qw-pv-docx .qw-doc h6 { font-style: var(--pv-h6-style, italic); }
 .qw-pv .qw-doc [data-secnum]::before { content: attr(data-secnum); margin-right: 0.6em; }
 .qw-pv-html .qw-doc h1, .qw-pv-html .qw-doc h2 { padding-bottom: 0.2em; }
 
@@ -278,8 +280,13 @@
 .qw-page.qw-pv.qw-slides { padding-bottom: 0; text-align: left; }
 .qw-slides .qw-doc { color: var(--sl-color, inherit); }
 .qw-slides .qw-doc h1, .qw-slides .qw-doc h2 { padding-bottom: 0; }
-/* A slide's title sits at the top of its slide (as in Reveal.js); headings inside a slide keep their space before. */
-.qw-slides .qw-doc > :is(h1, h2, h3, h4, h5, h6):first-child, .qw-slides .qw-doc > .qw-sl-brk + :is(h1, h2, h3, h4, h5, h6) { margin-top: 0; }
+/* A slide's title sits at the top of its slide unless the style sets a space-before for that heading level. */
+.qw-slides .qw-doc > h1:first-child, .qw-slides .qw-doc > .qw-sl-brk + h1 { margin-top: var(--pv-h1-mt, 0); }
+.qw-slides .qw-doc > h2:first-child, .qw-slides .qw-doc > .qw-sl-brk + h2 { margin-top: var(--pv-h2-mt, 0); }
+.qw-slides .qw-doc > h3:first-child, .qw-slides .qw-doc > .qw-sl-brk + h3 { margin-top: var(--pv-h3-mt, 0); }
+.qw-slides .qw-doc > h4:first-child, .qw-slides .qw-doc > .qw-sl-brk + h4 { margin-top: var(--pv-h4-mt, 0); }
+.qw-slides .qw-doc > h5:first-child, .qw-slides .qw-doc > .qw-sl-brk + h5 { margin-top: var(--pv-h5-mt, 0); }
+.qw-slides .qw-doc > h6:first-child, .qw-slides .qw-doc > .qw-sl-brk + h6 { margin-top: var(--pv-h6-mt, 0); }
 /* A rule (`---`) starts a slide; it is not drawn. */
 .qw-slides .qw-doc > hr { height: 0; margin: 0; border: 0; overflow: visible; }
 .qw-slides .qw-doc > hr::after { content: '---  new slide'; display: block; font: 10px var(--qw-sans); color: var(--qw-muted); opacity: 0.6; transform: translateY(-2px); }
@@ -338,6 +345,11 @@
 /* Per-slide backgrounds (page/slideBackgrounds.ts): a layer behind the text; the break widgets let it show through. */
 .qw-page.qw-slides { isolation: isolate; }
 .qw-slides .qw-pgb-end, .qw-slides .qw-pgb-top { background: transparent; }
+.qw-slides .qw-pgb-top { height: calc(var(--pv-mt) + var(--top-fill, 0px)); }
+.qw-sl-sec-spacer { pointer-events: none; user-select: none; }
+.qw-thumb-sheet.qw-thumb-sec .qw-doc { display: flex; flex-direction: column; min-height: calc(var(--pv-h) - var(--pv-mt) - var(--pv-mb)); }
+.qw-thumb-sheet.qw-thumb-sec-middle .qw-doc { justify-content: center; }
+.qw-thumb-sheet.qw-thumb-sec-bottom .qw-doc { justify-content: flex-end; }
 .qw-sl-bgs { position: absolute; inset: 0; z-index: -1; pointer-events: none; user-select: none; }
 .qw-sl-bg { position: absolute; left: 0; right: 0; overflow: hidden; }
 .qw-sl-bg-pic { position: absolute; inset: 0; background: center / cover no-repeat; }

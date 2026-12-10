@@ -14,6 +14,25 @@ export function esc(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+/** Allow safe link schemes (`http:`, `https:`, `mailto:`, `tel:`, relative paths, `#anchors`); neutralize `javascript:` etc. */
+function safeHref(raw: string): string {
+  const s = raw.replace(/[\u0000-\u001f\u007f]+/g, '').trim();
+  if (!s) return '#';
+  const m = /^([a-z][a-z0-9+.-]*):/i.exec(s);
+  if (m && !/^(?:https?|mailto|tel)$/i.test(m[1])) return '#';
+  return s;
+}
+
+/** Allow safe image sources (`http:`, `https:`, `data:image/`, relative paths). */
+function safeSrc(raw: string): string {
+  const s = raw.replace(/[\u0000-\u001f\u007f]+/g, '').trim();
+  if (!s) return '';
+  if (/^data:image\/(?:png|jpe?g|gif|webp);/i.test(s)) return s;
+  const m = /^([a-z][a-z0-9+.-]*):/i.exec(s);
+  if (m && !/^https?$/i.test(m[1])) return '';
+  return s;
+}
+
 export function inlinesToHtml(xs: PandocInline[] | undefined, o: HtmlOptions = {}): string {
   return (xs ?? []).map((x) => inlineToHtml(x, o)).join('');
 }
@@ -47,9 +66,9 @@ function inlineToHtml(x: PandocInline, o: HtmlOptions): string {
     case 'Math':
       return o.math ? o.math(x.c[1], x.c[0].t === 'DisplayMath') : `<code>${esc(x.c[1])}</code>`;
     case 'Link':
-      return `<a href="${esc(x.c[2][0])}">${inlinesToHtml(x.c[1], o)}</a>`;
+      return `<a href="${esc(safeHref(x.c[2][0]))}">${inlinesToHtml(x.c[1], o)}</a>`;
     case 'Image':
-      return `<img src="${esc(o.image ? o.image(x.c[2][0]) : x.c[2][0])}" alt="">`;
+      return `<img src="${esc(safeSrc(o.image ? o.image(x.c[2][0]) : x.c[2][0]))}" alt="">`;
     case 'Span':
       return `<span>${inlinesToHtml(x.c[1], o)}</span>`;
     case 'Quoted': {

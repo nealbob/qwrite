@@ -7,7 +7,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { ApplyTemplateResponse, ExportRequest, SaveBlocksRequest, SaveTextRequest, SelectionInfo, ServerEvent } from '@qwrite/core';
 import { BibService, scanBibtex } from './bib.js';
-import { AssetWatcher } from './assets.js';
+import { AssetWatcher, referencedImages } from './assets.js';
 import { DocService } from './doc.js';
 import { ExportService } from './export.js';
 import { referenceDocFor } from './refdoc.js';
@@ -19,6 +19,8 @@ import {
   formatWithTemplate,
   generateTemplate,
   installTemplate,
+  isAllowedTemplateDir,
+  isSafeTemplateName,
   listFonts,
   listTemplates,
   makeTemplateThumbnail,
@@ -46,6 +48,7 @@ import { McpClients, clientDisplayName, createMcpServer, requestAuthor, type App
 import { ReviewService } from './review.js';
 import { StatsService } from './stats.js';
 import { RepoService, cloneRepo } from './repo.js';
+import { GitAuthService } from './gitAuth.js';
 import { ThumbService } from './thumbs.js';
 import { checkCreatable, checkOpenable, listDir, newDocText, RecentStore, revealInFolder, saveReport } from './fs.js';
 import { HttpError, lazy } from './util.js';
@@ -53,6 +56,9 @@ import { buildStamp } from './launch.js';
 import { MemoryService } from './memory.js';
 import { osFullName, readProfile, writeProfile } from './profile.js';
 import { ZoteroService, importZoteroItems, refreshZoteroEntries, saveAddedToZotero } from './zotero.js';
+import { ToolsService } from './tools.js';
+import { connectAiClient, detectAiClients } from './aiClients.js';
+import type { AiClientId } from '@qwrite/core';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 /** The code this process started with (a later launch compares it with the code on disk). */
@@ -61,10 +67,54 @@ const BUILD = buildStamp();
 export const DEFAULT_WEB_DIST = path.resolve(here, '..', '..', 'web', 'dist');
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+/** In dev (`tsx`), the Vite server on 5173 proxies to us; in production builds only our own port is allowed. */
+const DEV_ORIGIN_PORTS = import.meta.url.endsWith('.ts') ? new Set(['5173']) : new Set<string>();
 
 function hostname(h: string): string {
   if (h.startsWith('[')) return h.slice(0, h.indexOf(']') + 1);
   return h.split(':')[0];
+}
+
+function allowedOrigin(origin: string, port: number): boolean {
+  try {
+    const u = new URL(origin);
+    if (u.protocol !== 'http:') return false;
+    if (!LOCAL_HOSTS.has(hostname(u.host))) return false;
+    if (port <= 0) return true;
+    const p = u.port || '80';
+    return p === String(port) || DEV_ORIGIN_PORTS.has(p);
+  } catch {
+    return false;
+  }
+}
+
+/** Local image paths referenced in markdown, HTML, slide attributes or front matter (for `/files-outside`). */
+function allowedOutsidePaths(docDir: string, text: string, meta: Record<string, unknown>): Set<string> {
+  const norm = (p: string) => {
+    const abs = path.resolve(docDir, p);
+    return process.platform === 'win32' ? abs.toLowerCase() : abs;
+  };
+  const out = new Set<string>();
+  const add = (raw: string) => {
+    const p = raw.trim().replace(/^<|>$/g, '').split(/[?#]/)[0];
+    if (!p || p.includes('\0') || /^([a-z][a-z0-9+.-]+:|\/\/|\/|#)/i.test(p)) return;
+    out.add(norm(p));
+  };
+  for (const rel of referencedImages(text)) add(rel);
+  for (const m of text.matchAll(/\bbackground-image\s*=\s*(?:"([^"\n]+)"|'([^'\n]+)'|([^\s}\n]+))/gi)) add(m[1] ?? m[2] ?? m[3] ?? '');
+  const walkMeta = (v: unknown) => {
+    if (!v || typeof v !== 'object') return;
+    if (Array.isArray(v)) {
+      for (const item of v) walkMeta(item);
+      return;
+    }
+    for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+      if (typeof val === 'string' && /^(?:logo|image|cover-image|background-image|data-background-image)$/i.test(k)) add(val);
+      else walkMeta(val);
+    }
+  };
+  walkMeta(meta);
+  return out;
 }
 
 const wrap =
@@ -126,7 +176,7 @@ export interface Services {
 }
 
 /** Build all per-document services for `docPath` (single place; keep it a pure function of the path). */
-export async function openServices(docPath: string, opts: { watch?: boolean } = {}): Promise<Services> {
+export async function openServices(docPath: string, opts: { watch?: boolean; gitAuth?: GitAuthService } = {}): Promise<Services> {
   const doc = await DocService.open(docPath, { watch: opts.watch });
   // A template Quarto would not find from here (it is in a parent folder, or was never copied) is put beside the document.
   await doc
@@ -150,7 +200,7 @@ export async function openServices(docPath: string, opts: { watch?: boolean } = 
     });
   }
   const exporter = new ExportService(doc, review);
-  const repo = new RepoService(doc, review, { background: opts.watch !== false });
+  const repo = new RepoService(doc, review, { background: opts.watch !== false, gitAuth: opts.gitAuth });
   const assets = new AssetWatcher(
     doc.dir,
     () => fs.promises.readFile(doc.docPath, 'utf8'),
@@ -189,8 +239,10 @@ export async function createQwriteApp(
     zotero?: ConstructorParameters<typeof ZoteroService>[1];
   } = {},
 ): Promise<QwriteApp> {
-  let cur: Services | null = docPath ? await openServices(docPath, { watch: opts.watch }) : null;
   const recent = new RecentStore(opts.home);
+  const tools = new ToolsService(path.dirname(recent.file));
+  const gitAuth = new GitAuthService(path.dirname(recent.file));
+  let cur: Services | null = docPath ? await openServices(docPath, { watch: opts.watch, gitAuth }) : null;
   const thumbs = new ThumbService(path.join(path.dirname(recent.file), 'thumbs'));
   // Machine-level (not per document): the Zotero connection and its search index.
   const zotero = new ZoteroService(path.dirname(recent.file), opts.zotero);
@@ -235,8 +287,11 @@ export async function createQwriteApp(
         if (template) starter = (await prepareFromTemplate(path.dirname(file), template)).text;
         return '';
       });
-      await switchTo(abs);
-      return { path: abs, starter };
+      let openedDoc: DocService | null = null;
+      await switchTo(abs, async (s) => {
+        openedDoc = s.doc;
+      });
+      return { path: abs, starter, doc: openedDoc ?? need().doc };
     },
   };
   const doc = lazy(() => need().doc);
@@ -252,17 +307,12 @@ export async function createQwriteApp(
   const app = express();
   app.disable('x-powered-by');
 
-  // Local only: refuse foreign Host (DNS rebinding) and foreign Origin (CSRF from other sites).
+  // Local only: refuse foreign Host (DNS rebinding) and foreign or cross-port Origin (CSRF).
+  let listenPort = 0;
   app.use((req, res, next) => {
     if (!LOCAL_HOSTS.has(hostname(req.headers.host ?? ''))) return void res.status(403).json({ error: 'forbidden host' });
     const origin = req.headers.origin;
-    if (origin) {
-      try {
-        if (!LOCAL_HOSTS.has(hostname(new URL(origin).host))) return void res.status(403).json({ error: 'forbidden origin' });
-      } catch {
-        return void res.status(403).json({ error: 'forbidden origin' });
-      }
-    }
+    if (origin && !allowedOrigin(origin, listenPort)) return void res.status(403).json({ error: 'forbidden origin' });
     next();
   });
   app.use(express.json({ limit: '50mb' }));
@@ -311,6 +361,19 @@ export async function createQwriteApp(
   app.get('/api/settings', wrap(() => review.getSettings()));
   app.patch('/api/settings', wrap((req) => review.patchSettings(req.body ?? {})));
 
+  // ------------------------------------------------------------------ tools & AI clients (machine-level)
+  app.get('/api/tools', wrap((req) => tools.status(req.query.fresh === '1')));
+  app.patch('/api/tools', wrap((req) => tools.setQuarto(req.body?.quarto ?? null)));
+  app.get('/api/ai-clients', wrap(() => detectAiClients({ port: listenPort, home: opts.home })));
+  app.post(
+    '/api/ai-clients/connect',
+    wrap((req) => {
+      const id = req.body?.id as AiClientId;
+      if (typeof id !== 'string') throw new HttpError(400, '`id` is required');
+      return connectAiClient(id, { port: listenPort, home: opts.home });
+    }),
+  );
+
   // ------------------------------------------------------------------ repository (git)
   // Network operations (fetch, sync, publish, clone) never hold the document lock across network I/O.
   app.get('/api/git/status', wrap(() => repo.status()));
@@ -322,7 +385,10 @@ export async function createQwriteApp(
   app.post('/api/git/fetch', wrap(() => repo.fetch()));
   app.post('/api/git/sync', wrap(() => repo.sync()));
   app.post('/api/git/publish', wrap((req) => repo.publish(req.body?.remote)));
-  app.post('/api/git/clone', wrap((req) => cloneRepo(req.body ?? {})));
+  app.post('/api/git/clone', wrap((req) => cloneRepo(req.body ?? {}, gitAuth)));
+  app.get('/api/git/remote', wrap(() => gitAuth.status()));
+  app.post('/api/git/remote/connect', wrap((req) => gitAuth.connect(req.body ?? {})));
+  app.post('/api/git/remote/disconnect', wrap(() => gitAuth.disconnect()));
 
   // ------------------------------------------------------------------ comments
   app.post(
@@ -448,6 +514,9 @@ export async function createQwriteApp(
     try {
       const f = need().proof.file(String(req.query.name ?? ''));
       res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      // Isolate rendered HTML proofs in an opaque origin so untrusted <script> cannot touch /api/* or window.parent.
+      if (f.endsWith('.html')) res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-popups allow-forms');
       res.sendFile(f);
     } catch (e) {
       res.status(e instanceof HttpError ? e.status : 500).json({ error: (e as Error).message });
@@ -474,7 +543,7 @@ export async function createQwriteApp(
 
   // ------------------------------------------------------------------ templates (server/src/template.ts)
   const templateDir = (name: unknown) => {
-    if (typeof name !== 'string' || !name) throw new HttpError(400, '`name` is required');
+    if (!isSafeTemplateName(name)) throw new HttpError(400, '`name` must be a valid template name');
     const hit = findExtensionDir(doc.dir, name);
     if (!hit?.hasSpec) throw new HttpError(404, `no ${SPEC_FILE} for template "${name}" in the document's _extensions/ folders`);
     return hit.dir;
@@ -482,7 +551,11 @@ export async function createQwriteApp(
   app.get('/api/template', wrap(async () => templateStatus(await doc.getMeta(), doc.dir, undefined, doc.docPath)));
   // A template's gallery picture (thumbnail.png: its starter's first page as rendered).
   app.get('/api/template/thumbnail', (req, res) => {
-    const f = (req.query.dir ? thumbs.ofTemplateDir(String(req.query.dir)) : null) ?? templateThumbnail(cur?.doc.dir ?? process.cwd(), String(req.query.name ?? ''));
+    const baseDir = cur?.doc.dir ?? process.cwd();
+    const rawDir = typeof req.query.dir === 'string' && req.query.dir ? req.query.dir : '';
+    const f =
+      (rawDir && isAllowedTemplateDir(rawDir, baseDir) ? thumbs.ofTemplateDir(rawDir) : null) ??
+      templateThumbnail(baseDir, String(req.query.name ?? ''));
     if (!f) return void res.status(404).json({ error: 'no thumbnail' });
     res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(f);
@@ -510,11 +583,12 @@ export async function createQwriteApp(
   app.post(
     '/api/template/use',
     wrap(async (req) => {
+      const s = need();
       const name = req.body?.name;
       if (typeof name !== 'string' || !name) throw new HttpError(400, '`name` is required');
       // Installs and generates; the client then sets `format:` through PATCH /api/doc/frontmatter.
-      const r = await installTemplate(doc.dir, name);
-      return { ...r, format: formatWithTemplate((await doc.getMeta()).format, name) };
+      const r = await installTemplate(s.doc.dir, name);
+      return { ...r, format: formatWithTemplate((await s.doc.getMeta()).format, name) };
     }),
   );
   // Template editor (web/src/ui/TemplateEditor.tsx): read and save a project template's spec, make a new one.
@@ -533,12 +607,13 @@ export async function createQwriteApp(
   app.post(
     '/api/template/apply',
     wrap(async (req): Promise<ApplyTemplateResponse> => {
+      const s = need();
       const { name, mode } = req.body ?? {};
       if (typeof name !== 'string' || !name) throw new HttpError(400, '`name` is required');
       if (!['styles', 'front', 'all'].includes(mode)) throw new HttpError(400, '`mode` must be styles, front or all');
-      const text = await doc.currentText();
-      const r = await applyTemplate({ docPath: doc.docPath, text, meta: await doc.getMeta(), name, mode });
-      const saved = await doc.applyHuman((now) => {
+      const text = await s.doc.currentText();
+      const r = await applyTemplate({ docPath: s.doc.docPath, text, meta: await s.doc.getMeta(), name, mode });
+      const saved = await s.doc.applyHuman((now) => {
         if (now !== text) throw new HttpError(409, 'The document changed meanwhile; try again');
         return r.text;
       }, `Apply template: ${r.title}`);
@@ -558,12 +633,13 @@ export async function createQwriteApp(
   app.post(
     '/api/template/save-as',
     wrap(async (req) => {
+      const s = need();
       const b = req.body ?? {};
       if (typeof b.name !== 'string' || !b.name.trim()) throw new HttpError(400, '`name` is required');
       const saved = await saveDocumentAsTemplate({
-        docPath: doc.docPath,
-        text: await doc.currentText(),
-        meta: await doc.getMeta(),
+        docPath: s.doc.docPath,
+        text: await s.doc.currentText(),
+        meta: await s.doc.getMeta(),
         req: { name: b.name, title: String(b.title ?? ''), description: typeof b.description === 'string' ? b.description : undefined, keepText: b.keepText !== false, spec: b.spec ?? null, replace: b.replace === true },
       });
       // Its gallery picture, in the background (a render takes some seconds); the card is drawn from the spec until then.
@@ -613,11 +689,15 @@ export async function createQwriteApp(
   app.get('/api/fs/recent', wrap(async () => ({ current: cur?.doc.docPath ?? null, recent: (await recent.list()).map(recentLabel) })));
   // The start screen's gallery: recent documents as cards (gallery.ts), and each card's picture.
   app.get('/api/fs/recent-cards', wrap(async (req) => ({ cards: await recentCards(await recent.list(), thumbs, req.query.draw === '1') })));
-  app.get('/api/fs/recent-thumb', async (req, res) => {
-    const f = recentThumb(await recent.list(), thumbs, String(req.query.path ?? ''), String(req.query.template ?? ''));
-    if (!f) return void res.status(404).json({ error: 'no picture' });
-    res.setHeader('Cache-Control', 'no-cache');
-    res.sendFile(f);
+  app.get('/api/fs/recent-thumb', async (req, res, next) => {
+    try {
+      const f = recentThumb(await recent.list(), thumbs, String(req.query.path ?? ''), String(req.query.template ?? ''));
+      if (!f) return void res.status(404).json({ error: 'no picture' });
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(f);
+    } catch (e) {
+      next(e);
+    }
   });
   app.post(
     '/api/fs/open',
@@ -660,7 +740,8 @@ export async function createQwriteApp(
   app.post(
     '/api/fs/save-as',
     wrap(async (req) => {
-      const d = need().doc;
+      const src = need();
+      const d = src.doc;
       const from = d.docPath;
       const given = await checkCreatable(req.body?.path, true);
       let warnings: string[] = [];
@@ -677,7 +758,7 @@ export async function createQwriteApp(
         warnings = g.warnings;
         return g.text;
       }, req.body?.folder === true);
-      const links = await need().pictures.originals();
+      const links = await src.pictures.originals();
       await switchTo(abs, (s) => s.pictures.link(links));
       return { path: abs, warnings };
     }),
@@ -686,8 +767,9 @@ export async function createQwriteApp(
   app.post(
     '/api/fs/own-folder',
     wrap(async () => {
-      const links = await need().pictures.originals();
-      const { path: to, warnings, old } = await moveToOwnFolder(need().doc);
+      const src = need();
+      const links = await src.pictures.originals();
+      const { path: to, warnings, old } = await moveToOwnFolder(src.doc);
       await switchTo(to, (s) => (old ? s.pictures.link(links) : Promise.resolve()));
       // Only now that the new one is open.
       if (old) await fs.promises.rm(old).catch((e) => warnings.push(`The old file could not be deleted: ${(e as Error).message}`));
@@ -725,12 +807,19 @@ export async function createQwriteApp(
   );
 
   // ------------------------------------------------------------------ files
-  const sendInside = (rootOf: () => string, allow?: RegExp): RequestHandler => (req, res) => {
+  const sendInside = (rootOf: () => string, allow?: RegExp, sandboxHtml = false): RequestHandler => (req, res) => {
     const rel = String((req.params as Record<string, string>)[0] ?? '');
     if (!cur) return void res.status(404).json({ error: NO_DOC });
     const root = rootOf();
     const abs = safeResolve(root, rel);
     if (!abs || (allow && !allow.test(abs))) return void res.status(403).json({ error: 'forbidden' });
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (/\.(svg|html?)$/i.test(abs)) {
+      res.setHeader(
+        'Content-Security-Policy',
+        sandboxHtml && /\.html?$/i.test(abs) ? 'sandbox allow-scripts allow-popups allow-forms' : "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox",
+      );
+    }
     res.sendFile(abs, { dotfiles: 'deny' }, (err) => {
       if (err && !res.headersSent) res.status(404).json({ error: 'not found' });
     });
@@ -738,41 +827,54 @@ export async function createQwriteApp(
   // no-cache = always revalidate (ETag / Last-Modified), so a regenerated figure is never served stale
   app.get('/files/*', (_req, res, next) => (res.setHeader('Cache-Control', 'no-cache'), next()), sendInside(() => doc.dir));
   // Pictures the document refers to outside its folder (`../figs/a.png`, `C:/figs/a.png`), which a browser URL
-  // under /files/ cannot name. Pictures only, and only for this app's own pages.
-  app.get('/files-outside', (req, res) => {
-    const site = req.headers['sec-fetch-site'];
-    const p = String(req.query.path ?? '');
-    if (!cur) return void res.status(404).json({ error: NO_DOC });
-    if ((site && site !== 'same-origin' && site !== 'none') || !p || p.includes('\0') || !/\.(png|jpe?g|gif|svg|webp|pdf)$/i.test(p)) return void res.status(403).json({ error: 'forbidden' });
-    res.setHeader('Cache-Control', 'no-cache');
-    res.sendFile(path.resolve(doc.dir, p), { dotfiles: 'allow' }, (err) => {
-      if (err && !res.headersSent) res.status(404).json({ error: 'not found' });
-    });
+  // under /files/ cannot name. Restricted strictly to pictures referenced by the currently open document.
+  app.get('/files-outside', async (req, res, next) => {
+    try {
+      const site = req.headers['sec-fetch-site'];
+      const p = String(req.query.path ?? '');
+      const s = cur;
+      if (!s) return void res.status(404).json({ error: NO_DOC });
+      if ((site && site !== 'same-origin' && site !== 'none') || !p || p.includes('\0') || !/\.(png|jpe?g|gif|svg|webp|pdf)$/i.test(p))
+        return void res.status(403).json({ error: 'forbidden' });
+      const abs = path.resolve(s.doc.dir, p);
+      const key = process.platform === 'win32' ? abs.toLowerCase() : abs;
+      const text = await s.doc.currentText();
+      const allowed = allowedOutsidePaths(s.doc.dir, text, await s.doc.getMeta());
+      if (!allowed.has(key)) return void res.status(403).json({ error: 'forbidden' });
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      if (/\.svg$/i.test(abs)) res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox");
+      res.sendFile(abs, { dotfiles: 'allow' }, (err) => {
+        if (err && !res.headersSent) res.status(404).json({ error: 'not found' });
+      });
+    } catch (e) {
+      next(e);
+    }
   });
-  app.get('/exports/*', sendInside(() => doc.dir, /\.(pdf|docx|html)$/i));
+  app.get('/exports/*', sendInside(() => doc.dir, /\.(pdf|docx|html)$/i, true));
 
   // ------------------------------------------------------------------ MCP (stateless Streamable HTTP)
   // Each request gets a fresh server. To know who is editing, `initialize` is answered with an
   // Mcp-Session-Id that remembers the client's clientInfo (clients send it back on every request);
   // `X-Qwrite-Author` / `?author=` (and a tool's own `author` argument) take precedence.
   app.post('/mcp', async (req, res) => {
-    const msgs: any[] = Array.isArray(req.body) ? req.body : [req.body];
-    const init = msgs.find((m) => m && m.method === 'initialize');
-    let client: McpClientInfo | undefined;
-    if (init) {
-      client = init.params?.clientInfo;
-      res.setHeader('Mcp-Session-Id', mcpClients.add(client));
-    } else {
-      const sid = req.headers['mcp-session-id'];
-      client = typeof sid === 'string' ? mcpClients.get(sid) : undefined;
-    }
-    const server = createMcpServer(ctx, { author: requestAuthor(req.headers['x-qwrite-author'], req.query.author) ?? clientDisplayName(client) });
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-    res.on('close', () => {
-      void transport.close();
-      void server.close();
-    });
     try {
+      const msgs: any[] = Array.isArray(req.body) ? req.body : [req.body];
+      const init = msgs.find((m) => m && m.method === 'initialize');
+      let client: McpClientInfo | undefined;
+      if (init) {
+        client = init.params?.clientInfo;
+        res.setHeader('Mcp-Session-Id', mcpClients.add(client));
+      } else {
+        const sid = req.headers['mcp-session-id'];
+        client = typeof sid === 'string' ? mcpClients.get(sid) : undefined;
+      }
+      const server = createMcpServer(ctx, { author: requestAuthor(req.headers['x-qwrite-author'], req.query.author) ?? clientDisplayName(client) });
+      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+      res.on('close', () => {
+        void transport.close();
+        void server.close();
+      });
       await server.connect(transport);
       await transport.handleRequest(req, res, req.body);
     } catch (e) {
@@ -824,13 +926,7 @@ export async function createQwriteApp(
     path: '/ws',
     verifyClient: (info: { origin: string; req: http.IncomingMessage }) => {
       if (!LOCAL_HOSTS.has(hostname(info.req.headers.host ?? ''))) return false;
-      if (info.origin) {
-        try {
-          return LOCAL_HOSTS.has(hostname(new URL(info.origin).host));
-        } catch {
-          return false;
-        }
-      }
+      if (info.origin) return allowedOrigin(info.origin, listenPort);
       return true;
     },
   });
@@ -872,7 +968,7 @@ export async function createQwriteApp(
   /** `onOpen` runs on the new document's services before the switch is announced (so the client sees its result). */
   function switchTo(target: string | null, onOpen?: (s: Services) => Promise<void>): Promise<void> {
     const run = async () => {
-      const next = target ? await openServices(target, { watch: opts.watch }) : null;
+      const next = target ? await openServices(target, { watch: opts.watch, gitAuth }) : null;
       if (next && onOpen) await onOpen(next).catch((e) => console.error('[qwrite] after opening the document:', e));
       off();
       const old = cur;
@@ -906,7 +1002,8 @@ export async function createQwriteApp(
           server.once('error', onError);
           server.listen(p, '127.0.0.1', () => {
             server.off('error', onError);
-            qw.port = (server.address() as { port: number }).port;
+            listenPort = (server.address() as { port: number }).port;
+            qw.port = listenPort;
             resolve(qw.port);
           });
         };

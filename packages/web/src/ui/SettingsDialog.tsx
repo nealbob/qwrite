@@ -1,27 +1,59 @@
 /**
- * Settings (the gear, or File > Settings…): one dialog with the editor / view preferences (the page
- * ones shared with the View menu), the repository settings, code execution and the Zotero connection.
+ * Settings (the gear, or File > Settings…): two-column sidebar dialog with Editor preferences,
+ * AI & tool Connections, Repository settings, Code execution, and Writing memory.
  */
-import { useEffect, useState } from 'react';
+import { BookOpen, Code2, GitBranch, Plug, SlidersHorizontal, X } from 'lucide-react';
+import { useEffect, useState, type ComponentType } from 'react';
 import { api, type ProfileInfo } from '../api';
+import { COPY } from '../copy';
 import { useAppState, useController } from './context';
 import { Modal } from './Dialogs';
 import { closeSettings, openSettings, useSettingsUi, type SettingsTab } from './settingsUi';
-import { ZoteroSettings } from './ZoteroPanel';
 import { CodeSettingsForm } from './CodeSettings';
 import { RepoSettingsForm } from '../git/GitUI';
 import { MemorySettings } from '../memory/MemoryUI';
+import { AiToolsSettings } from './AiToolsSettings';
 import { SOURCE_FONT_SIZES, setSourcePrefs, useSourcePrefs } from '../source/prefs';
 import { SCHEMES } from '../source/themes';
 import { ZOOMS, setPagePrefs, usePagePrefs, type Zoom } from '../page/prefs';
 
-const TABS: Array<[SettingsTab, string]> = [
-  ['editor', 'Editor'],
-  ['repository', 'Repository'],
-  ['code', 'Code'],
-  ['zotero', 'Zotero'],
-  ['memory', 'Writing memory'],
+const TABS: Array<{ id: SettingsTab; label: string; Icon: ComponentType<{ 'aria-hidden'?: boolean }> }> = [
+  { id: 'editor', label: COPY.settings.tabs.editor, Icon: SlidersHorizontal },
+  { id: 'ai', label: COPY.settings.tabs.ai, Icon: Plug },
+  { id: 'repository', label: COPY.settings.tabs.repository, Icon: GitBranch },
+  { id: 'code', label: COPY.settings.tabs.code, Icon: Code2 },
+  { id: 'memory', label: COPY.settings.tabs.memory, Icon: BookOpen },
 ];
+
+/** Borderless modern toggle switch used for boolean settings rows. */
+function SettingSwitch({ checked, disabled, label, onChange }: { checked: boolean; disabled?: boolean; label: string; onChange: (next: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      className={`qw-switch-track${checked ? ' is-on' : ''}`}
+      onClick={() => onChange(!checked)}
+    >
+      <span className="qw-switch-knob" aria-hidden />
+    </button>
+  );
+}
+
+/** A single label + description + right-aligned control row inside a settings card. */
+function SettingRow({ label, description, children }: { label: string; description?: string; children: React.ReactNode }) {
+  return (
+    <div className="qw-settings-row">
+      <div className="qw-settings-row-info">
+        <span className="qw-settings-row-label">{label}</span>
+        {description && <span className="qw-settings-row-desc">{description}</span>}
+      </div>
+      <div className="qw-settings-row-control">{children}</div>
+    </div>
+  );
+}
 
 /** Your name: on your edits, comments and commits. Machine-level; empty uses the computer account's name. */
 function NameSettings() {
@@ -53,20 +85,22 @@ function NameSettings() {
       setDraft(p.displayName ?? '');
       const payload = c.store.get().payload;
       if (payload && p.user) c.store.set({ payload: { ...payload, user: p.user, userAliases: p.userAliases } });
-      setMsg('Saved');
+      setMsg(COPY.settings.profile.saved);
     } catch (e) {
       setMsg((e as Error).message);
     } finally {
       setBusy(false);
     }
   };
-  const fallback = info?.defaultName || 'your computer account name';
+  const fallback = info?.defaultName || COPY.settings.profile.fallbackName;
   const changed = (draft.trim() || null) !== (info?.displayName ?? null);
   return (
     <div className="qw-settings-section">
-      <h4>Your name</h4>
-      <p className="qw-muted qw-small">
-        Shown on your edits and comments, and used as the author of your commits. Leave it empty to use this computer's account name ({fallback}). Edits you made under your other names stay yours.
+      <h4>{COPY.settings.profile.heading}</h4>
+      <p className="qw-muted qw-small" style={{ margin: '0 0 10px' }}>
+        {COPY.settings.profile.descriptionPrefix}
+        {fallback}
+        {COPY.settings.profile.descriptionSuffix}
       </p>
       <form
         className="qw-row"
@@ -75,13 +109,20 @@ function NameSettings() {
           void save(draft.trim() || null);
         }}
       >
-        <input className="qw-input" value={draft} placeholder={info?.defaultName ?? ''} maxLength={60} onChange={(e) => setDraft(e.target.value)} aria-label="Your name" />
-        <button type="submit" className="qw-btn" disabled={busy || !info || !changed}>
-          Save
+        <input
+          className="qw-input"
+          value={draft}
+          placeholder={info?.defaultName ?? ''}
+          maxLength={60}
+          onChange={(e) => setDraft(e.target.value)}
+          aria-label={COPY.settings.profile.heading}
+        />
+        <button type="submit" className={`qw-btn${changed ? ' qw-btn-primary' : ' qw-btn-subtle'}`} disabled={busy || !info || !changed}>
+          {COPY.settings.profile.save}
         </button>
         {info?.displayName && (
-          <button type="button" className="qw-btn" disabled={busy} onClick={() => void save(null)}>
-            Use computer's name
+          <button type="button" className="qw-btn qw-btn-subtle" disabled={busy} onClick={() => void save(null)}>
+            {COPY.settings.profile.useComputerName}
           </button>
         )}
         {msg && <span className="qw-muted qw-small">{msg}</span>}
@@ -104,68 +145,71 @@ function EditorSettings() {
     <>
       <NameSettings />
       <div className="qw-settings-section">
-        <h4>Source mode</h4>
-        <label className="qw-block">
-          Colour scheme
-          <select className="qw-input" value={scheme} onChange={(e) => setSourcePrefs({ scheme: e.target.value })}>
-            {SCHEMES.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="qw-block" title="Ctrl+= and Ctrl+- in source mode change this too (Ctrl+0 resets it)">
-          Font size
-          <select className="qw-input" value={fontSize} onChange={(e) => setSourcePrefs({ fontSize: Number(e.target.value) })}>
-            {SOURCE_FONT_SIZES.map((n) => (
-              <option key={n} value={n}>
-                {n} px
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="qw-check">
-          <input type="checkbox" checked={numbers} onChange={(e) => setSourcePrefs({ lineNumbers: e.target.checked })} />
-          <span>Line numbers</span>
-        </label>
-        <label className="qw-check">
-          <input type="checkbox" checked={wrap} onChange={(e) => setSourcePrefs({ wrap: e.target.checked })} />
-          <span>Soft wrap</span>
-        </label>
-        <label className="qw-check">
-          <input type="checkbox" checked={vim} onChange={(e) => setSourcePrefs({ vim: e.target.checked })} />
-          <span>Vim keybindings</span>
-        </label>
+        <h4>{COPY.settings.source.heading}</h4>
+        <div className="qw-settings-card">
+          <SettingRow label={COPY.settings.source.colourScheme} description={COPY.settings.source.colourSchemeDesc}>
+            <select className="qw-input" aria-label={COPY.settings.source.colourScheme} value={scheme} onChange={(e) => setSourcePrefs({ scheme: e.target.value })}>
+              {SCHEMES.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </SettingRow>
+          <SettingRow label={COPY.settings.source.fontSize} description={COPY.settings.source.fontSizeDesc}>
+            <select className="qw-input" aria-label={COPY.settings.source.fontSize} value={fontSize} onChange={(e) => setSourcePrefs({ fontSize: Number(e.target.value) })}>
+              {SOURCE_FONT_SIZES.map((n) => (
+                <option key={n} value={n}>
+                  {n} px
+                </option>
+              ))}
+            </select>
+          </SettingRow>
+          <SettingRow label={COPY.settings.source.lineNumbers} description={COPY.settings.source.lineNumbersDesc}>
+            <SettingSwitch label={COPY.settings.source.lineNumbers} checked={numbers} onChange={(lineNumbers) => setSourcePrefs({ lineNumbers })} />
+          </SettingRow>
+          <SettingRow label={COPY.settings.source.softWrap} description={COPY.settings.source.softWrapDesc}>
+            <SettingSwitch label={COPY.settings.source.softWrap} checked={wrap} onChange={(w) => setSourcePrefs({ wrap: w })} />
+          </SettingRow>
+          <SettingRow label={COPY.settings.source.vim} description={COPY.settings.source.vimDesc}>
+            <SettingSwitch label={COPY.settings.source.vim} checked={vim} onChange={(v) => setSourcePrefs({ vim: v })} />
+          </SettingRow>
+        </div>
       </div>
       <div className="qw-settings-section">
-        <h4>Page view{!hasDoc && <span className="qw-muted qw-small"> (open a document to change these; they are kept per document)</span>}</h4>
-        <label className="qw-block">
-          Zoom
-          <select className="qw-input" disabled={!hasDoc} value={String(page.zoom)} onChange={(e) => setPage({ zoom: (e.target.value === 'fit' ? 'fit' : Number(e.target.value)) as Zoom })}>
-            {ZOOMS.map((z) => (
-              <option key={String(z)} value={String(z)}>
-                {z === 'fit' ? 'Fit width' : `${Math.round(z * 100)}%`}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="qw-check">
-          <input type="checkbox" disabled={!hasDoc} checked={page.pageBreaks} onChange={(e) => setPage({ pageBreaks: e.target.checked })} />
-          <span>Show page breaks</span>
-        </label>
-        <label className="qw-check">
-          <input type="checkbox" disabled={!hasDoc} checked={page.titleBlock} onChange={(e) => setPage({ titleBlock: e.target.checked })} />
-          <span>Show authors and date (as printed)</span>
-        </label>
-        <label className="qw-check" title="Split long words across lines with a hyphen">
-          <input type="checkbox" disabled={!hasDoc} checked={page.hyphenate} onChange={(e) => setPage({ hyphenate: e.target.checked })} />
-          <span>Hyphenate words</span>
-        </label>
-        <label className="qw-check">
-          <input type="checkbox" disabled={!hasDoc} checked={page.htmlComments} onChange={(e) => setPage({ htmlComments: e.target.checked })} />
-          <span>Show HTML comments</span>
-        </label>
+        <h4>
+          {COPY.settings.pageView.heading}
+          {!hasDoc && <span className="qw-muted qw-small" style={{ fontWeight: 400 }}> — {COPY.settings.pageView.noDocNote}</span>}
+        </h4>
+        <div className="qw-settings-card">
+          <SettingRow label={COPY.settings.pageView.zoom} description={COPY.settings.pageView.zoomDesc}>
+            <select
+              className="qw-input"
+              aria-label={COPY.settings.pageView.zoom}
+              disabled={!hasDoc}
+              value={String(page.zoom)}
+              onChange={(e) => setPage({ zoom: (e.target.value === 'fit' ? 'fit' : Number(e.target.value)) as Zoom })}
+            >
+              {ZOOMS.map((z) => (
+                <option key={String(z)} value={String(z)}>
+                  {z === 'fit' ? COPY.settings.pageView.fitWidth : `${Math.round(z * 100)}%`}
+                </option>
+              ))}
+            </select>
+          </SettingRow>
+          <SettingRow label={COPY.settings.pageView.pageBreaks} description={COPY.settings.pageView.pageBreaksDesc}>
+            <SettingSwitch label={COPY.settings.pageView.pageBreaks} disabled={!hasDoc} checked={page.pageBreaks} onChange={(pageBreaks) => setPage({ pageBreaks })} />
+          </SettingRow>
+          <SettingRow label={COPY.settings.pageView.titleBlock} description={COPY.settings.pageView.titleBlockDesc}>
+            <SettingSwitch label={COPY.settings.pageView.titleBlock} disabled={!hasDoc} checked={page.titleBlock} onChange={(titleBlock) => setPage({ titleBlock })} />
+          </SettingRow>
+          <SettingRow label={COPY.settings.pageView.hyphenate} description={COPY.settings.pageView.hyphenateDesc}>
+            <SettingSwitch label={COPY.settings.pageView.hyphenate} disabled={!hasDoc} checked={page.hyphenate} onChange={(hyphenate) => setPage({ hyphenate })} />
+          </SettingRow>
+          <SettingRow label={COPY.settings.pageView.htmlComments} description={COPY.settings.pageView.htmlCommentsDesc}>
+            <SettingSwitch label={COPY.settings.pageView.htmlComments} disabled={!hasDoc} checked={page.htmlComments} onChange={(htmlComments) => setPage({ htmlComments })} />
+          </SettingRow>
+        </div>
       </div>
     </>
   );
@@ -175,20 +219,37 @@ export function SettingsDialog() {
   const tab = useSettingsUi((s) => s.open);
   const hasDoc = useAppState((s) => !!s.payload);
   if (!tab) return null;
+  const activeTab = TABS.find((t) => t.id === tab) ?? TABS[0];
   return (
-    <Modal title="Settings" onClose={closeSettings} wide>
-      <nav className="qw-tabs qw-settings-tabs" role="tablist">
-        {TABS.map(([id, label]) => (
-          <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'is-active' : ''} onClick={() => openSettings(id)}>
-            {label}
-          </button>
-        ))}
-      </nav>
-      {tab === 'editor' && <EditorSettings />}
-      {tab === 'repository' && (hasDoc ? <RepoSettingsForm /> : <p className="qw-muted">Open a document to see its repository settings.</p>)}
-      {tab === 'code' && (hasDoc ? <CodeSettingsForm /> : <p className="qw-muted">Open a document to see its code settings.</p>)}
-      {tab === 'zotero' && <ZoteroSettings />}
-      {tab === 'memory' && <MemorySettings />}
+    <Modal title={COPY.settings.title} onClose={closeSettings} className="qw-settings-modal">
+      <div className="qw-settings-shell">
+        <aside className="qw-settings-sidebar">
+          <div className="qw-settings-sidebar-title">{COPY.settings.title}</div>
+          <nav className="qw-settings-nav" role="tablist" aria-orientation="vertical">
+            {TABS.map(({ id, label, Icon }) => (
+              <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'is-active' : ''} onClick={() => openSettings(id)}>
+                <Icon aria-hidden />
+                <span>{label}</span>
+              </button>
+            ))}
+          </nav>
+        </aside>
+        <div className="qw-settings-main">
+          <div className="qw-settings-main-head">
+            <h3>{activeTab.label}</h3>
+            <button className="qw-icon-btn" onClick={closeSettings} aria-label={COPY.settings.closeLabel}>
+              <X size={18} aria-hidden />
+            </button>
+          </div>
+          <div className="qw-settings-content">
+            {tab === 'editor' && <EditorSettings />}
+            {tab === 'ai' && <AiToolsSettings />}
+            {tab === 'repository' && (hasDoc ? <RepoSettingsForm /> : <p className="qw-muted">{COPY.settings.noDocRepository}</p>)}
+            {tab === 'code' && (hasDoc ? <CodeSettingsForm /> : <p className="qw-muted">{COPY.settings.noDocCode}</p>)}
+            {tab === 'memory' && <MemorySettings />}
+          </div>
+        </div>
+      </div>
     </Modal>
   );
 }

@@ -22,7 +22,7 @@
  */
 import { parseFontSize, parseLength } from './lengths';
 import { paperSize, type Paper } from './paper';
-import type { ReferenceDocStyle, TemplateCover, TemplateSpec } from '@qwrite/core/types';
+import type { ReferenceDocStyle, SectionAlign, TemplateCover, TemplateSpec } from '@qwrite/core/types';
 import { defaultCover, isSlideFormat, splitExtensionFormat } from '@qwrite/core';
 
 export type PreviewTarget = 'pdf' | 'docx' | 'html';
@@ -58,8 +58,12 @@ export interface PageStyle {
     /** Font size per level 1-6, in em of the body size. */
     scale: number[];
     weight: number;
+    /** Font weight per level 1-6 (e.g. 700 or 400). */
+    weights?: number[];
     color: string | null;
     italicFrom: number;
+    /** Font style per level 1-6 ('normal' or 'italic'). */
+    styles?: Array<'normal' | 'italic'>;
     marginTopEm: number;
     marginBottomEm: number;
     /** Space before and after each level 1-6, in em of that heading's size (a template's levels; else the above for all). */
@@ -100,6 +104,7 @@ export interface SlideView {
   /** Slide background and text colour (null: white and the default text colour). */
   background: string | null;
   color: string | null;
+  sectionAlign: SectionAlign;
   titleSlide: { background: string | null; color: string | null; image: string | null };
 }
 
@@ -217,6 +222,7 @@ export function deriveSlideStyle(metaIn: Meta | null | undefined, templates?: Re
       incremental: has(s, 'incremental') ? truthy(opt(s, 'incremental')) : (sl?.incremental ?? false),
       background: sl?.background ?? null,
       color: sl?.color ?? null,
+      sectionAlign: sl?.sectionAlign ?? 'middle',
       titleSlide: sl?.titleSlide ?? { background: null, color: null, image: null },
     },
   };
@@ -462,8 +468,10 @@ function applyTemplate(base: PageStyle, spec: TemplateSpec, s: Scope): PageStyle
   out.headings = {
     scale: hs.map((h) => h / body),
     weight: levels[0].bold ? 700 : 400,
+    weights: levels.map((l) => (l.bold ? 700 : 400)),
     color: spec.colors.heading.toUpperCase() === '#000000' ? null : spec.colors.heading,
     italicFrom: italic >= 0 ? italic + 1 : 99,
+    styles: levels.map((l) => (l.italic ? 'italic' : 'normal')),
     marginTopEm: levels[0].beforePt / hs[0],
     marginBottomEm: levels[0].afterPt / hs[0],
     marginsEm: hs.map((h, i) => [(levels[i] ?? levels[0]).beforePt / h, (levels[i] ?? levels[0]).afterPt / h]),
@@ -523,8 +531,10 @@ export function applyReferenceDoc(base: PageStyle, ref: ReferenceDocStyle): Page
     headings: {
       scale: ref.headings.map((h) => (h.sizePt > 0 ? h.sizePt / bodyPt : 1)),
       weight: h1.bold ? 700 : 400,
+      weights: ref.headings.map((h) => (h.bold ? 700 : 400)),
       color: h1.color,
       italicFrom: italicLevel >= 0 ? italicLevel + 1 : 99,
+      styles: ref.headings.map((h) => (h.italic ? 'italic' : 'normal')),
       marginTopEm: h1.spaceBeforePt / (h1.sizePt || bodyPt),
       marginBottomEm: h1.spaceAfterPt / (h1.sizePt || bodyPt),
     },

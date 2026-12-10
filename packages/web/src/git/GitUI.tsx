@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, RefreshCw, Settings } from 'lucide-react';
 import type { AuthorKind, CommitDraft, GitIdentity, QwriteSettings } from '@qwrite/core/types';
+import { COPY } from '../copy';
 import { api } from '../api';
 import { useAppState, useController } from '../ui/context';
 import { Modal } from '../ui/Dialogs';
@@ -27,14 +28,14 @@ export function SourceControl() {
   const head = (
     <div className="qw-sc-head">
       <button className="qw-sc-toggle" aria-expanded={open} onClick={() => setPanes({ sourceControl: !open })}>
-        {open ? <ChevronDown className="qw-caret" aria-hidden /> : <ChevronRight className="qw-caret" aria-hidden />} Source control
+        {open ? <ChevronDown className="qw-caret" aria-hidden /> : <ChevronRight className="qw-caret" aria-hidden />} {COPY.sourceControl.heading}
         {!open && st && (
           <span className="qw-sc-summary">
             {st.branch ?? 'detached'}
-            {busy ? <Spinner label={committing ? 'Committing…' : 'Syncing…'} /> : needsCommit(st) && <span className="qw-sc-dot" title="Uncommitted changes" />}
+            {busy ? <Spinner label={committing ? COPY.sourceControl.committing : COPY.sourceControl.syncing} /> : needsCommit(st) && <span className="qw-sc-dot" title="Uncommitted changes" />}
           </span>
         )}      </button>
-      <button className="qw-icon-btn qw-icon-sm" title="Repository settings…" aria-label="Repository settings" onClick={() => openSettings('repository')}>
+      <button className="qw-icon-btn qw-icon-sm" title={COPY.sourceControl.repoSettingsTitle} aria-label={COPY.sourceControl.repoSettingsTitle} onClick={() => openSettings('repository')}>
         <GearIcon />
       </button>
     </div>
@@ -47,7 +48,7 @@ export function SourceControl() {
         <div className="qw-sc-body">
           <p className="qw-small qw-missing-note">{err}</p>
           <button className="qw-btn qw-btn-sm" onClick={() => refreshStatus()}>
-            Retry
+            {COPY.sourceControl.retry}
           </button>
         </div>
       </section>
@@ -76,13 +77,13 @@ export function SourceControl() {
             ) : (
               <span className="qw-sc-clean">
                 <Check {...iconProps} />
-                Committed
+                {COPY.sourceControl.committed}
               </span>
             )}
           </span>
           <button className={`qw-btn qw-sc-btn${dirty ? ' qw-btn-primary' : ''}`} title={commitTip} disabled={!dirty || busy} onClick={() => openGitDialog('commit')}>
             {committing ? <Spinner /> : null}
-            {committing ? 'Committing…' : 'Commit changes'}
+            {committing ? COPY.sourceControl.committing : COPY.sourceControl.commitChanges}
           </button>
         </div>
         <div className="qw-sc-row">
@@ -91,12 +92,12 @@ export function SourceControl() {
           </span>
           <button className="qw-btn qw-sc-btn" title={syncTip} disabled={busy} onClick={() => void startSync(c)}>
             {syncing ? <Spinner /> : <SyncIcon />}
-            {syncing ? 'Syncing…' : 'Sync'}
+            {syncing ? COPY.sourceControl.syncing : COPY.sourceControl.sync}
           </button>
         </div>
         {!busy && lastSync && !lastSync.ok && (
           <button className="qw-link-btn qw-small qw-sc-lastsync" onClick={() => gitUi.set({ dialog: 'sync' })}>
-            Last sync failed: details…
+            {COPY.sourceControl.lastSyncFailed}
           </button>
         )}
       </div>
@@ -345,6 +346,10 @@ export function RepoSettingsForm() {
                 Fetch now
               </button>
               {note && <span> · {note}</span>}
+              {' · '}
+              <button type="button" className="qw-link-btn" onClick={() => openSettings('ai')}>
+                Remote sign-in…
+              </button>
             </p>
           )}
           <fieldset>

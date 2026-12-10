@@ -110,6 +110,17 @@ export function relTime(date?: string, now = Date.now()): string {
   return new Date(t).toLocaleDateString();
 }
 
+/** A comment's date and time, e.g. "10 Dec 2026, 14:32". */
+export function dateTime(date?: string): string {
+  if (!date) return '';
+  const dayOnly = !date.includes('T');
+  // A bare day would be read as UTC and could show as the day before.
+  const d = new Date(dayOnly ? `${date}T00:00` : date);
+  if (Number.isNaN(d.getTime())) return date;
+  const day = d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  return dayOnly ? day : `${day}, ${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
+}
+
 /**
  * Content identity of a change: stable when other edits move it (ids are not), or regroup the
  * whitespace at its edges (a neighbouring edit can move a space into or out of it).
@@ -645,6 +656,12 @@ export class ReviewController {
     const editor = this.doc.editor;
     if (!editor || this.doc.store.get().mode !== 'visual') {
       this.doc.toast('Switch to the visual editor to add a comment.');
+      return;
+    }
+    // Dry run with a placeholder body, so a comment that cannot go here is refused before it is typed.
+    const check = addCommentTr(editor.state, { body: 'x', user: '', toAi: false, existing: [] });
+    if (!check.ok) {
+      this.doc.toast(check.error);
       return;
     }
     const { from, to, empty } = editor.state.selection;

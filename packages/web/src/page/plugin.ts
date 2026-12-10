@@ -16,7 +16,8 @@ import type { DocController } from '../editor/controller';
 import { Store } from '../state/store';
 import { MIN_LINES, listUnits, paginate, type BlockMeasure, type PageBreak } from './paginate';
 import { SHEET_GAP_PX } from './css';
-import { layoutSlides, startsSlide, type Slide, type SlideBlock } from './slides';
+import { isSectionHeading, layoutSlides, startsSlide, type Slide, type SlideBlock } from './slides';
+import type { SectionAlign } from '@qwrite/core/types';
 
 export interface PageConfig {
   /** Show page breaks (paged target, breaks on, single column). */
@@ -34,9 +35,11 @@ export interface PageConfig {
   slideLogo: string | null;
   /** A deck's lists build one item at a time (`incremental: true`). */
   incremental: boolean;
+  /** Vertical position of section-divider slides (`#` headings above `slide-level`). */
+  sectionAlign: SectionAlign;
 }
 
-export const pageConfig = new Store<PageConfig>({ paging: false, contentHpx: 0, secDepth: 0, slideLevel: 0, slideNumbers: false, slideFooter: '', slideLogo: null, incremental: false });
+export const pageConfig = new Store<PageConfig>({ paging: false, contentHpx: 0, secDepth: 0, slideLevel: 0, slideNumbers: false, slideFooter: '', slideLogo: null, incremental: false, sectionAlign: 'middle' });
 
 const classesOf = (n: PMNode): string[] => (((n.attrs.pattr as [string, string[], unknown] | undefined)?.[1] ?? []) as string[]);
 
@@ -164,12 +167,13 @@ const isNotes = (n: PMNode) => n.type.name === 'div' && classesOf(n).includes('n
  * and how much it is too long), `start` opens the next (the gap between sheets and its top margin). Speaker
  * notes at the end of a slide sit between the two, under the sheet.
  */
-export function slideBreakDom(part: 'both' | 'end' | 'start', num: number, fill: number, over: number, numbered: boolean, marks: { footer: string; logo: string | null } = { footer: '', logo: null }): HTMLElement {
+export function slideBreakDom(part: 'both' | 'end' | 'start', num: number, fill: number, over: number, numbered: boolean, marks: { footer: string; logo: string | null } = { footer: '', logo: null }, topFill = 0): HTMLElement {
   const el = document.createElement('div');
   el.className = `qw-pgbreak qw-sl-brk qw-sl-${part}`;
   el.contentEditable = 'false';
   el.style.setProperty('--fill', `${fill.toFixed(1)}px`);
   el.style.setProperty('--gap', `${SHEET_GAP_PX}px`);
+  if (part !== 'end' && topFill > 0.5) el.style.setProperty('--top-fill', `${topFill.toFixed(1)}px`);
   if (part !== 'start') {
     const end = document.createElement('div');
     end.className = 'qw-pgb-end';
@@ -311,8 +315,10 @@ export function pagePlugin(c: DocController): Plugin<PState> {
       };
 
       // Breaks inside reference lists (end of page, or an in-flow `::: {#refs}` block) are plain DOM, not decorations.
-      const clearRefs = (article: Element | null) =>
-        article?.querySelectorAll('.qw-references .qw-pgbreak, .qw-refs-block .qw-pgbreak, .qw-footnotes .qw-pgbreak').forEach((e) => e.remove());
+      const clearRefs = (article: Element | null) => {
+        const list = article?.querySelectorAll('.qw-references .qw-pgbreak, .qw-refs-block .qw-pgbreak, .qw-footnotes .qw-pgbreak');
+        if (list?.length) list.forEach((e) => e.remove());
+      };
 
       const run = () => {
         if (destroyed || !view.dom.isConnected) return;
@@ -337,6 +343,9 @@ export function pagePlugin(c: DocController): Plugin<PState> {
         const z = zoomOf(article);
         const doc = view.state.doc;
         clearRefs(article);
+        const viewDomRect = view.dom.getBoundingClientRect();
+        const articleRect = article.getBoundingClientRect();
+        const articlePadTop = parseFloat(getComputedStyle(article).paddingTop) || 0;
         const blocks: BlockMeasure[] = [];
         // Per measured unit: the document offset of a top-level block (break = widget decoration),
         // or an element inside a reference list (break = DOM inserted before it).
@@ -388,8 +397,9 @@ export function pagePlugin(c: DocController): Plugin<PState> {
             // A break already drawn above an item (class qw-li-brk: padding-top and a negative margin-top that
             // cancels the gap above it) is taken out, so boxes are in "natural" flow without the page gaps.
             const rects = lis.map((li) => li.getBoundingClientRect());
-            const pad = lis.map((li) => Math.max(0, parseFloat(getComputedStyle(li).paddingTop) || 0));
-            const lig = lis.map((li) => Math.max(0, -(parseFloat(getComputedStyle(li).marginTop) || 0)));
+            const styles = lis.map((li) => getComputedStyle(li));
+            const pad = styles.map((s) => Math.max(0, parseFloat(s.paddingTop) || 0));
+            const lig = styles.map((s) => Math.max(0, -(parseFloat(s.marginTop) || 0)));
             const boxes: Array<{ top: number; bottom: number }> = [];
             let y = 0;
             rects.forEach((q, k) => {
@@ -402,12 +412,11 @@ export function pagePlugin(c: DocController): Plugin<PState> {
             const units = listUnits({ top: 0, bottom: listBottom }, boxes, gap);
             let childOff = offset + 1;
             node.forEach((child, _o, k) => {
-              const li = lis[k];
               const u = units[k];
               blocks.push(u);
               targets.push(k === 0 ? offset : childOff);
-              if (k > 0) liAt.set(blocks.length - 1, { from: childOff, to: childOff + child.nodeSize, gap: u.gapBefore, off: (rects[k].left - view.dom.getBoundingClientRect().left) / z });
-              mbs.push(k === lis.length - 1 ? mb : Math.max(0, parseFloat(getComputedStyle(li).marginBottom) || 0));
+              if (k > 0) liAt.set(blocks.length - 1, { from: childOff, to: childOff + child.nodeSize, gap: u.gapBefore, off: (rects[k].left - viewDomRect.left) / z });
+              mbs.push(k === lis.length - 1 ? mb : Math.max(0, parseFloat(styles[k].marginBottom) || 0));
               childOff += child.nodeSize;
             });
             prevBottom = r.bottom;
@@ -416,8 +425,11 @@ export function pagePlugin(c: DocController): Plugin<PState> {
             // Page breaks already placed inside this paragraph (it was split) take up room: leave them out.
             const inner = Array.from(el.querySelectorAll<HTMLElement>(':scope .qw-pgbreak')).map((w) => w.getBoundingClientRect());
             const innerH = inner.reduce((a, w) => a + w.height, 0);
-            const m: BlockMeasure = { h: (r.height - innerH) / z, gapBefore: gap, keepWithNext: node.type.name === 'heading', breakAfter: pgb };
-            if (node.type.name === 'paragraph' && !pgb) {
+            const blockH = (r.height - innerH) / z;
+            const m: BlockMeasure = { h: blockH, gapBefore: gap, keepWithNext: node.type.name === 'heading', breakAfter: pgb };
+            // Skip expensive TreeWalker + Range.getClientRects() on short paragraphs that cannot reach 2 * MIN_LINES.
+            const lh = parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) || 14) * 1.2;
+            if (node.type.name === 'paragraph' && !pgb && blockH >= lh * (2 * MIN_LINES - 0.6)) {
               const ls = textLines(el);
               if (ls.length >= 2 * MIN_LINES) {
                 // Client y -> px from the block top with the inner breaks taken out.
@@ -451,9 +463,7 @@ export function pagePlugin(c: DocController): Plugin<PState> {
           }
         }
         // Space above the editor (title block, table of contents) uses up page 1.
-        const pad = parseFloat(getComputedStyle(article).paddingTop) || 0;
-        const aTop = article.getBoundingClientRect().top;
-        const startY = Math.max(0, (view.dom.getBoundingClientRect().top - aTop) / z - pad);
+        const startY = Math.max(0, (viewDomRect.top - articleRect.top) / z - articlePadTop);
         // Blocks that started a page last time (positions mapped through edits) get hysteresis.
         const prevBreaks = pageKey.getState(view.state)?.breaks.find() ?? [];
         const prevAt = new Set(prevBreaks.map((d) => d.from));
@@ -499,7 +509,8 @@ export function pagePlugin(c: DocController): Plugin<PState> {
           send({ breaks: DecorationSet.create(doc, decos), sig });
         }
         for (const b of refBreaks) (targets[b.index] as HTMLElement).before(breakDom(b.page, fillOf(b)));
-        (article as HTMLElement).style.setProperty('--pv-trail', `${pg.trail.toFixed(1)}px`);
+        const trailVal = `${pg.trail.toFixed(1)}px`;
+        if ((article as HTMLElement).style.getPropertyValue('--pv-trail') !== trailVal) (article as HTMLElement).style.setProperty('--pv-trail', trailVal);
         const starts = pmBreaks.map(offsetOf);
         const prev = pageLayout.get();
         if (prev.pages !== pg.pages || prev.starts.join() !== starts.join()) pageLayout.set({ pages: pg.pages, starts });
@@ -530,6 +541,7 @@ export function pagePlugin(c: DocController): Plugin<PState> {
             h: notes ? 0 : r.height / z,
             gapBefore: first || notes ? 0 : Math.max(prevMb, mt),
             starts: startsSlide(node.type.name, node.attrs.level as number | undefined, cfg.slideLevel),
+            section: isSectionHeading(node.type.name, node.attrs.level as number | undefined, cfg.slideLevel),
             notes,
           });
           offs.push(offset);
@@ -542,20 +554,38 @@ export function pagePlugin(c: DocController): Plugin<PState> {
         const title = !!article.querySelector(':scope > .qw-titleblock');
         // A cover block first in the text is the title slide: no number on it either.
         const coverFirst = !!nodes[0] && nodes[0].type.name === 'div' && classesOf(nodes[0]).includes('cover');
-        const slides = layoutSlides(blocks, cfg.contentHpx, title);
+        const slides = layoutSlides(blocks, cfg.contentHpx, title, cfg.sectionAlign);
         const decos: Decoration[] = [];
         const sigParts: string[] = [];
-        const widget = (pos: number, part: 'both' | 'end' | 'start', sl: Slide | null, num: number, side = -1) => {
+        const widget = (pos: number, part: 'both' | 'end' | 'start', sl: Slide | null, num: number, side = -1, topFill = 0) => {
           const fill = sl?.fill ?? 0;
           const over = sl?.over ?? 0;
-          const key = `sl${part}${num}:${Math.round(fill)}:${Math.round(over)}:${cfg.slideNumbers ? 1 : 0}:${cfg.slideFooter}:${cfg.slideLogo ?? ''}`;
+          const key = `sl${part}${num}:${Math.round(fill)}:${Math.round(over)}:${Math.round(topFill)}:${cfg.slideNumbers ? 1 : 0}:${cfg.slideFooter}:${cfg.slideLogo ?? ''}`;
           sigParts.push(`${pos}:${key}`);
           const marks = { footer: cfg.slideFooter, logo: cfg.slideLogo };
-          decos.push(Decoration.widget(pos, () => slideBreakDom(part, num, fill, over, cfg.slideNumbers && !((title || coverFirst) && num === 1), marks), { side, key, ignoreSelection: true, stopEvent: () => true }));
+          decos.push(Decoration.widget(pos, () => slideBreakDom(part, num, fill, over, cfg.slideNumbers && !((title || coverFirst) && num === 1), marks, topFill), { side, key, ignoreSelection: true, stopEvent: () => true }));
         };
         slides.forEach((sl, k) => {
           const next = slides[k + 1];
           const num = k + 1;
+          // If the very first slide (no title slide above it) is a vertically aligned section slide, pad above it.
+          if (k === 0 && !title && sl.first >= 0 && sl.topFill > 0.5) {
+            const topKey = `sltop:${Math.round(sl.topFill)}`;
+            sigParts.push(`${offs[sl.first]}:${topKey}`);
+            decos.push(
+              Decoration.widget(
+                offs[sl.first],
+                () => {
+                  const sp = document.createElement('div');
+                  sp.className = 'qw-sl-sec-spacer';
+                  sp.contentEditable = 'false';
+                  sp.style.height = `${sl.topFill.toFixed(1)}px`;
+                  return sp;
+                },
+                { side: -1, key: topKey, ignoreSelection: true, stopEvent: () => true },
+              ),
+            );
+          }
           // Build steps: a numbered badge on what appears on a click (Reveal.js only).
           if (sl.first >= 0) {
             const on = [];
@@ -573,10 +603,10 @@ export function pagePlugin(c: DocController): Plugin<PState> {
             sigParts.push(`n${offs[i]}`);
           }
           if (next) {
-            if (sl.end === next.first) widget(offs[next.first], 'both', sl, num);
+            if (sl.end === next.first) widget(offs[next.first], 'both', sl, num, -1, next.topFill);
             else {
               widget(offs[sl.end], 'end', sl, num);
-              widget(offs[next.first], 'start', null, num + 1);
+              widget(offs[next.first], 'start', null, num + 1, -1, next.topFill);
             }
           } else if (sl.end < blocks.length) widget(offs[sl.end], 'end', sl, num);
           else widget(doc.content.size, 'end', sl, num, 1);
@@ -598,7 +628,7 @@ export function pagePlugin(c: DocController): Plugin<PState> {
           lastDepth = cfg.secDepth;
           refreshNums();
         }
-        const deckKey = `${cfg.slideNumbers}|${cfg.slideFooter}|${cfg.slideLogo}|${cfg.incremental}`;
+        const deckKey = `${cfg.slideNumbers}|${cfg.slideFooter}|${cfg.slideLogo}|${cfg.incremental}|${cfg.sectionAlign}`;
         if (cfg.paging !== lastPaging || cfg.contentHpx !== lastContentH || cfg.slideLevel !== lastLevel || deckKey !== lastNums) {
           lastPaging = cfg.paging;
           lastContentH = cfg.contentHpx;
@@ -630,6 +660,7 @@ export function pagePlugin(c: DocController): Plugin<PState> {
         destroy() {
           destroyed = true;
           clearTimeout(timer);
+          if (idle !== undefined) (window as any).cancelIdleCallback?.(idle);
           unsubCfg();
           unsubStore();
           ro.disconnect();

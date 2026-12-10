@@ -136,13 +136,25 @@ export function syncWithServer(
   const curOff = offsets(cur);
   const desired: Array<string | null> = curNodes.map(() => null);
 
+  // Binary search on sorted `curOff` keeps matching and gap lookups O(log N) instead of O(N^2).
+  const firstAtOrAfter = (pos: number): number => {
+    let lo = 0;
+    let hi = curOff.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (curOff[mid] < pos) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
   const assign = (from: number, to: number, origin: string | null) => {
-    for (let k = 0; k < curNodes.length; k++) {
+    for (let k = firstAtOrAfter(from); k < curNodes.length; k++) {
       const s = curOff[k];
-      const e = s + curNodes[k].nodeSize;
-      if (s >= from && e <= to) desired[k] = origin;
+      if (s >= to) break;
+      if (s + curNodes[k].nodeSize <= to) desired[k] = origin;
     }
   };
+  const curOffSet = new Set(curOff);
 
   for (const [i, j] of pairs) {
     const from = mapping.map(aOff[i], 1);
@@ -164,13 +176,18 @@ export function syncWithServer(
     const newNodes = b.slice(j0 + 1, j1);
     if (sentFrom === sentTo) {
       const at = mapping.map(sentFrom, -1);
-      if (curOff.includes(at) || at === cur.content.size) replacements.push({ from: at, to: at, nodes: newNodes });
+      if (curOffSet.has(at) || at === cur.content.size) replacements.push({ from: at, to: at, nodes: newNodes });
       continue;
     }
     const from = mapping.map(sentFrom, 1);
     const to = mapping.map(sentTo, -1);
     if (to < from) continue; // user deleted the region: keep theirs
-    const ks = curNodes.map((_n, idx) => idx).filter((idx) => curOff[idx] >= from && curOff[idx] + curNodes[idx].nodeSize <= to);
+    const ks: number[] = [];
+    for (let idx = firstAtOrAfter(from); idx < curNodes.length; idx++) {
+      const s = curOff[idx];
+      if (s >= to) break;
+      if (s + curNodes[idx].nodeSize <= to) ks.push(idx);
+    }
     const sentGap = a.slice(i0 + 1, i1);
     const startsOk = ks.length > 0 && curOff[ks[0]] === from;
     const endsOk = ks.length > 0 && curOff[ks[ks.length - 1]] + curNodes[ks[ks.length - 1]].nodeSize === to;

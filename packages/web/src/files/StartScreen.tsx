@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { RecentCard } from '@qwrite/core/types';
+import { Check, Settings } from 'lucide-react';
+import type { AiClientsResponse, GitRemoteStatus, RecentCard, ToolsStatus } from '@qwrite/core/types';
+import { COPY } from '../copy';
 import { api } from '../api';
-import { useController } from '../ui/context';
+import { useAppState, useController } from '../ui/context';
+import { openSettings, useSettingsUi } from '../ui/settingsUi';
 import { openFileDialog, openPath } from './store';
 import { KindToggle, matchesKind, TemplateCards, useKindFilter, whilePending } from './TemplateGallery';
 
@@ -51,6 +54,44 @@ export function StartScreen() {
   const [q, setQ] = useState('');
   const [kind, setKind] = useKindFilter();
   const [error, setError] = useState<string | null>(null);
+  const [tools, setTools] = useState<ToolsStatus | null>(null);
+  const [ai, setAi] = useState<AiClientsResponse | null>(null);
+  const [gitRemote, setGitRemote] = useState<GitRemoteStatus | null>(null);
+  const zotero = useAppState((s) => s.zotero);
+  const settingsOpen = useSettingsUi((s) => s.open);
+  useEffect(() => {
+    if (settingsOpen) return;
+    let live = true;
+    void api.getTools().then(
+      (t) => {
+        if (live) setTools(t);
+      },
+      () => {},
+    );
+    void api.getAiClients().then(
+      (a) => {
+        if (live) setAi(a);
+      },
+      () => {},
+    );
+    void api.getGitRemote().then(
+      (g) => {
+        if (live) setGitRemote(g);
+      },
+      () => {},
+    );
+    if (!zotero) {
+      void api.zotero().then(
+        (z) => {
+          if (live) c.setZotero(z);
+        },
+        () => {},
+      );
+    }
+    return () => {
+      live = false;
+    };
+  }, [c, settingsOpen, zotero]);
   useEffect(
     () =>
       whilePending(
@@ -71,28 +112,82 @@ export function StartScreen() {
     return ofKind.filter((d) => [d.title, d.subtitle, d.author, d.templateTitle, d.name, d.path].some((x) => x?.toLowerCase().includes(t)));
   }, [cards, q, kind]);
   const open = (p: string) => openPath(c, p).catch((e) => setError(e instanceof Error ? e.message : String(e)));
+  const connectedAi = ai?.clients.filter((x) => x.connected) ?? [];
   return (
     <div className="qw-start">
-      <h1 className="qw-start-brand">QWrite</h1>
+      <h1 className="qw-start-brand">{COPY.appName}</h1>
       <p className="qw-muted qw-start-tagline">
-        Document and presentation editor built on{' '}
+        {COPY.start.taglineBeforeLink}
         <a href="https://quarto.org" target="_blank" rel="noopener noreferrer">
-          Quarto
-        </a>{' '}
-        markdown
+          {COPY.start.taglineLinkText}
+        </a>
+        {COPY.start.taglineAfterLink}
       </p>
+      <div className="qw-start-conn" aria-label={COPY.start.connectionsAria}>
+        {connectedAi.map((client) => (
+          <span key={client.id} className="qw-start-conn-item">
+            <Check size={12} strokeWidth={2.5} className="qw-conn-ok" aria-hidden />
+            {client.name}
+          </span>
+        ))}
+        {tools && (
+          <>
+            <span className={`qw-start-conn-item${tools.quarto.found ? '' : ' is-off'}`}>
+              {tools.quarto.found ? <Check size={12} strokeWidth={2.5} className="qw-conn-ok" aria-hidden /> : <span className="qw-conn-off" aria-hidden />}
+              Quarto
+            </span>
+            <span className={`qw-start-conn-item${tools.git.found ? '' : ' is-off'}`}>
+              {tools.git.found ? <Check size={12} strokeWidth={2.5} className="qw-conn-ok" aria-hidden /> : <span className="qw-conn-off" aria-hidden />}
+              Git
+            </span>
+          </>
+        )}
+        {gitRemote?.connected && (
+          <span className="qw-start-conn-item">
+            <Check size={12} strokeWidth={2.5} className="qw-conn-ok" aria-hidden />
+            {gitRemote.host === 'github.com' ? 'GitHub' : gitRemote.host}
+          </span>
+        )}
+        {zotero && (
+          <span className={`qw-start-conn-item${zotero.connected ? '' : ' is-off'}`}>
+            {zotero.connected ? <Check size={12} strokeWidth={2.5} className="qw-conn-ok" aria-hidden /> : <span className="qw-conn-off" aria-hidden />}
+            Zotero
+          </span>
+        )}
+        <button type="button" className="qw-icon-btn qw-icon-sm qw-start-conn-btn" onClick={() => openSettings('ai')} title={COPY.start.connectionsButtonTitle} aria-label={COPY.start.connectionsButtonTitle}>
+          <Settings size={14} aria-hidden />
+        </button>
+      </div>
+      {tools && !tools.quarto.found && (
+        <div className="qw-banner qw-banner-warn qw-start-banner" role="status">
+          <span className="qw-banner-body">
+            <strong>{COPY.start.quartoMissingTitle}</strong> Install{' '}
+            <a href="https://quarto.org/docs/get-started/" target="_blank" rel="noopener noreferrer">
+              {COPY.start.taglineLinkText}
+            </a>
+            {COPY.start.quartoMissingAfterLink}
+          </span>
+          <span className="qw-banner-actions">
+            <button type="button" className="qw-btn qw-btn-primary" onClick={() => openSettings('ai')}>
+              {COPY.start.locateQuarto}
+            </button>
+          </span>
+        </div>
+      )}
       <div className="qw-start-tiles">
         <button className="qw-start-tile" onClick={() => openFileDialog('new')}>
-          <svg viewBox="0 0 70 99" width="70" height="99" aria-hidden="true">
-            <rect x="0.5" y="0.5" width="69" height="98" rx="2" fill="#fff" stroke="#c9ced6" />
-            <rect x="9" y="12" width="30" height="5" rx="1" fill="#132f63" />
-            {[27, 35, 43, 51, 59, 67].map((y) => (
-              <rect key={y} x="9" y={y} width="52" height="3" rx="1.5" fill="#224c95" />
-            ))}
-            <rect x="9" y="75" width="52" height="3" rx="1.5" fill="#224c95" />
-            <rect x="9" y="83" width="32" height="3" rx="1.5" fill="#224c95" />
-          </svg>
-          <span>New document</span>
+          <span className="qw-start-tile-icon">
+            <svg viewBox="0 0 70 99" width="70" height="99" aria-hidden="true">
+              <rect x="0.5" y="0.5" width="69" height="98" rx="2" fill="#fff" stroke="#c9ced6" />
+              <rect x="9" y="12" width="30" height="5" rx="1" fill="#132f63" />
+              {[27, 35, 43, 51, 59, 67].map((y) => (
+                <rect key={y} x="9" y={y} width="52" height="3" rx="1.5" fill="#224c95" />
+              ))}
+              <rect x="9" y="75" width="52" height="3" rx="1.5" fill="#224c95" />
+              <rect x="9" y="83" width="32" height="3" rx="1.5" fill="#224c95" />
+            </svg>
+          </span>
+          <span>{COPY.start.newDocument}</span>
         </button>
         <button
           className="qw-start-tile"
@@ -101,16 +196,18 @@ export function StartScreen() {
             setTab('new');
           }}
         >
-          <svg viewBox="0 0 176 99" width="123" height="69" aria-hidden="true">
-            <rect x="0.5" y="0.5" width="175" height="98" rx="2" fill="#fff" stroke="#c9ced6" />
-            <rect x="14" y="14" width="68" height="40" rx="2" fill="#ee7a4a" />
-            <rect x="94" y="14" width="68" height="18" rx="2" fill="#d35230" />
-            <rect x="94" y="36" width="68" height="18" rx="2" fill="#ee7a4a" />
-            <rect x="14" y="62" width="40" height="22" rx="2" fill="#d35230" />
-            <rect x="62" y="62" width="40" height="22" rx="2" fill="#ee7a4a" />
-            <rect x="110" y="62" width="52" height="22" rx="2" fill="#d35230" />
-          </svg>
-          <span>New presentation</span>
+          <span className="qw-start-tile-icon">
+            <svg viewBox="0 0 176 99" width="123" height="69" aria-hidden="true">
+              <rect x="0.5" y="0.5" width="175" height="98" rx="2" fill="#fff" stroke="#c9ced6" />
+              <rect x="14" y="14" width="68" height="40" rx="2" fill="#ee7a4a" />
+              <rect x="94" y="14" width="68" height="18" rx="2" fill="#d35230" />
+              <rect x="94" y="36" width="68" height="18" rx="2" fill="#ee7a4a" />
+              <rect x="14" y="62" width="40" height="22" rx="2" fill="#d35230" />
+              <rect x="62" y="62" width="40" height="22" rx="2" fill="#ee7a4a" />
+              <rect x="110" y="62" width="52" height="22" rx="2" fill="#d35230" />
+            </svg>
+          </span>
+          <span>{COPY.start.newPresentation}</span>
         </button>
       </div>
       {error && <p className="qw-missing-note">{error}</p>}
@@ -118,26 +215,26 @@ export function StartScreen() {
         <>
           <div className="qw-start-tabs" role="tablist">
             <button role="tab" aria-selected={shown === 'recent'} className={shown === 'recent' ? 'is-active' : ''} onClick={() => setTab('recent')}>
-              Recent documents
+              {COPY.start.tabRecent}
             </button>
             <button role="tab" aria-selected={shown === 'new'} className={shown === 'new' ? 'is-active' : ''} onClick={() => setTab('new')}>
-              New from a template
+              {COPY.start.tabTemplates}
             </button>
           </div>
           <KindToggle />
           {shown === 'recent' ? (
             cards && cards.length ? (
               <>
-                {cards.length > 8 && <input className="qw-input qw-start-search" placeholder="Search by title, author, template or file name" value={q} onChange={(e) => setQ(e.target.value)} />}
-                <ul className="qw-dl" aria-label="Recent documents">
+                {cards.length > 8 && <input className="qw-input qw-start-search" placeholder={COPY.start.searchPlaceholder} value={q} onChange={(e) => setQ(e.target.value)} />}
+                <ul className="qw-dl" aria-label={COPY.start.tabRecent}>
                   {filtered.map((d) => (
                     <DocRow key={d.path} d={d} onOpen={() => void open(d.path)} />
                   ))}
                 </ul>
-                {!filtered.length && <p className="qw-muted qw-small">No recent document matches.</p>}
+                {!filtered.length && <p className="qw-muted qw-small">{COPY.start.noRecentMatch}</p>}
               </>
             ) : (
-              <p className="qw-muted qw-small">No recent documents yet.</p>
+              <p className="qw-muted qw-small">{COPY.start.noRecentYet}</p>
             )
           ) : (
             <TemplateCards />

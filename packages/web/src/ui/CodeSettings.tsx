@@ -5,6 +5,12 @@
 import { useEffect, useState } from 'react';
 import type { CodeInfo, CodeLanguage, InterpreterCheck } from '@qwrite/core/types';
 import { api } from '../api';
+import { Store, useStore } from '../state/store';
+import { useAppState } from './context';
+import { openSettings } from './settingsUi';
+
+const codeTick = new Store<{ n: number }>({ n: 0 });
+const bumpCode = () => codeTick.set((s) => ({ n: s.n + 1 }));
 
 const LANG_LABEL: Record<string, string> = { python: 'Python', r: 'R', julia: 'Julia', bash: 'Bash', sql: 'SQL' };
 const langLabel = (l: string) => LANG_LABEL[l] ?? l;
@@ -92,14 +98,16 @@ function InterpreterRow({ language, info, onSaved }: { language: CodeLanguage; i
 export function CodeSettingsForm() {
   const [info, setInfo] = useState<CodeInfo | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const tick = useStore(codeTick, (s) => s.n);
   useEffect(() => {
     api.codeInfo().then(setInfo, (e) => setErr(errText(e)));
-  }, []);
+  }, [tick]);
   if (!info) return <p className="qw-muted">{err ?? 'Loading…'}</p>;
   const patch = async (p: Parameters<typeof api.patchCode>[0]) => {
     setErr(null);
     try {
       setInfo(await api.patchCode(p));
+      bumpCode();
     } catch (e) {
       setErr(errText(e));
     }
@@ -136,6 +144,85 @@ export function CodeSettingsForm() {
         <InterpreterRow language="r" info={info} onSaved={setInfo} />
       </div>
       {err && <p className="qw-error-text">{err}</p>}
+    </div>
+  );
+}
+
+/**
+ * Shown above the page when the open document contains executable code that is not yet trusted on this
+ * computer (safe-by-default: exports and proofs pass `--no-execute` until the user opts in).
+ */
+export function CodeTrustBanner() {
+  const docPath = useAppState((s) => s.payload?.path ?? null);
+  const version = useAppState((s) => s.payload?.version ?? '');
+  const tick = useStore(codeTick, (s) => s.n);
+  const [info, setInfo] = useState<CodeInfo | null>(null);
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!docPath) {
+      setInfo(null);
+      return;
+    }
+    let live = true;
+    void api.codeInfo().then(
+      (i) => {
+        if (live) setInfo(i);
+      },
+      () => {
+        if (live) setInfo(null);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [docPath, version, tick]);
+
+  if (!docPath || !info || dismissed === docPath) return null;
+  const runnable = !!info.engine && !info.disabledByDocument;
+  const needsTrust = runnable && !info.settings.exportRunsCode;
+  const hasFilters = !!info.customFilters?.length;
+  if (!needsTrust && !hasFilters) return null;
+
+  const langs = info.languages.map(langLabel).join(' / ') || 'code';
+  const trust = async () => {
+    setBusy(true);
+    try {
+      setInfo(await api.patchCode({ exportRunsCode: true }));
+      bumpCode();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="qw-banner qw-banner-warn" role="status">
+      <div className="qw-banner-body">
+        {needsTrust && (
+          <span>
+            This document contains runnable <b>{langs}</b> code. Exports and proofs won&apos;t run it until you trust this document on this computer.
+          </span>
+        )}
+        {hasFilters && (
+          <span className={needsTrust ? 'qw-small qw-muted' : undefined}>
+            {needsTrust ? ' ' : ''}Note: front matter defines custom Quarto filter{info.customFilters!.length === 1 ? '' : 's'} ({info.customFilters!.join(', ')}), which run during Quarto renders even when code is off.
+          </span>
+        )}
+      </div>
+      <div className="qw-banner-actions">
+        {needsTrust && (
+          <button className="qw-btn qw-btn-primary qw-btn-sm" disabled={busy} onClick={() => void trust()}>
+            {busy ? 'Enabling…' : 'Trust & run code'}
+          </button>
+        )}
+        <button className="qw-btn qw-btn-sm" onClick={() => openSettings('code')}>
+          Code settings…
+        </button>
+        <button className="qw-btn qw-btn-sm" onClick={() => setDismissed(docPath)}>
+          {needsTrust ? 'Keep off' : 'Dismiss'}
+        </button>
+      </div>
     </div>
   );
 }

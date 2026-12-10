@@ -24,13 +24,21 @@ export interface RunOptions {
   timeoutMs?: number;
 }
 
+const programOverrides = new Map<string, string>();
+
+/** Override the resolved executable for `git` / `quarto` / `pandoc` (used by Quarto auto-discovery). */
+export function setProgramOverride(cmd: 'git' | 'quarto' | 'pandoc', exe: string | null): void {
+  if (exe) programOverrides.set(cmd, exe);
+  else programOverrides.delete(cmd);
+}
+
 /**
  * The program to start for `cmd`: `QWRITE_GIT` / `QWRITE_QUARTO` / `QWRITE_PANDOC` when set (the
- * desktop app points git at its bundled copy), else the name itself, found on PATH.
+ * desktop app points git at its bundled copy), else any discovered override, else the name itself on PATH.
  */
 export function programFor(cmd: string): string {
   const env = { git: 'QWRITE_GIT', quarto: 'QWRITE_QUARTO', pandoc: 'QWRITE_PANDOC' }[cmd];
-  return (env && process.env[env]) || cmd;
+  return (env && process.env[env]) || programOverrides.get(cmd) || cmd;
 }
 
 /** Spawn a program without a shell and collect its output. Never rejects on non-zero exit. */

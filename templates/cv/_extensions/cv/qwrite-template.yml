@@ -1,0 +1,67 @@
+# qwrite template: a CV or cover letter. A4, 2 cm margins, 10.5 pt Calibri, navy headings, no header,
+# footer or title block.
+#
+# Leave `title:` out of the front matter and write the name as the one level-1 heading, so nothing is
+# added above it:
+#
+#   # Dr Jane Citizen
+#   Melbourne VIC | 0400 000 000 | jane@example.com
+#
+#   ---
+#
+#   ## Professional experience
+#
+#   ### Senior Economist [2015 – present]{.right}
+#   *Department of Something*
+#
+# `[text]{.right}` puts text at the right margin (dates, a letter's date line). Use it with
+# `format: { cv-docx: default, cv-typst: default, cv-html: default }`.
+
+name: cv
+title: CV (classic)
+description: A classic CV (or a cover letter to go with it). A4, 2 cm margins, Calibri 10.5 pt, navy headings, no header or footer. The name is the level-1 heading; [text]{.right} for dates.
+
+page:
+  paper: a4
+  orientation: portrait
+  margins: 2cm
+
+fonts:
+  body: Calibri
+  heading: Calibri
+  mono: Consolas
+
+sizes:
+  body: 10.5
+  title: 22
+  subtitle: 13
+  h1: 22          # the name
+  h2: 13          # sections: Profile, Professional experience …
+  h3: 10.5        # a job: title [dates]{.right}; or a run-in subheading
+  h4: 10.5
+  caption: 9.5
+  table: 10
+  footnote: 9
+
+spacing:
+  line: 1.08
+  before: 0
+  after: 4pt
+  indent: 0
+  table-line: 1
+  table-padding: 2pt
+
+justify: false
+
+headings:
+  numbered: false
+  style: [bold, bold, bold, italic]
+  space-before: [0, 10, 6, 4]
+  space-after: [2, 3, 1, 1]
+
+colors:
+  heading: "#1F3864"
+  link: "#1F3864"
+
+header: none
+footer: none

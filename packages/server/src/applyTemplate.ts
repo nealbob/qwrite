@@ -19,6 +19,7 @@ import {
   formatWithTemplate,
   installStyles,
   installTemplate,
+  isSafeTemplateName,
   libraryDir,
   readSpec,
   STARTER_FILE,
@@ -135,6 +136,7 @@ export async function applyTemplate(o: {
   const bundledDir = o.bundledDir ?? BUNDLED_DIR;
   const libDir = o.libDir ?? libraryDir();
   const docDir = path.dirname(o.docPath);
+  if (!isSafeTemplateName(o.name)) throw new HttpError(400, `"${o.name}" is not a valid template name`);
   const src = templateSourceDir(docDir, o.name, bundledDir, libDir);
   if (!src || o.name === STYLES_NAME) throw new HttpError(404, `no template "${o.name}"`);
   const from = o.mode === 'styles' ? null : starterDir(docDir, o.name, bundledDir, libDir);

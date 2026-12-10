@@ -28,4 +28,5 @@ contextBridge.exposeInMainWorld('qwriteDesktop', {
   replaceMisspelling: (word) => ipcRenderer.send('qwrite:replaceMisspelling', word),
   addToDictionary: (word) => ipcRenderer.send('qwrite:addToDictionary', word),
   present: (url) => ipcRenderer.invoke('qwrite:present', url),
+  setTitleBarOverlay: (opts) => ipcRenderer.send('qwrite:titlebar', opts),
 });

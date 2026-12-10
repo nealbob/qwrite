@@ -9,6 +9,7 @@ import type { ApplyTemplateMode, TemplateInfo, TemplatePart } from '@qwrite/core
 import { api } from '../api';
 import { Store, useStore } from '../state/store';
 import { Modal } from '../ui/Dialogs';
+import { isDeck } from '../page/style';
 import { useAppState, useController } from '../ui/context';
 import { stylesReplaced } from '../ui/TemplateEditor';
 import { CardPage, TemplateSource, useTemplates } from './TemplateGallery';
@@ -26,7 +27,10 @@ export function listParts(parts: TemplatePart[]): string {
 
 function Dialog() {
   const c = useController();
-  const { templates, error } = useTemplates();
+  const { templates: all, error } = useTemplates();
+  // A document only takes document templates, a deck only slide ones.
+  const deck = useAppState((s) => isDeck(s.payload?.meta as Record<string, unknown> | undefined));
+  const templates = all?.filter((x) => (x.kind === 'slides') === deck);
   const text = useAppState((s) => s.payload?.text ?? '');
   const has = frontParts(text);
   const [t, setT] = useState<TemplateInfo | null>(null);

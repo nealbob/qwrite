@@ -151,6 +151,7 @@ export interface ProvisionalOptions {
 
 export function provisionalPlugin(opts: ProvisionalOptions): Plugin<ProvState> {
   const authoritative = opts.authoritative ?? reviewRecomputed;
+  let cached: { doc: PMNode; st: ProvState; cls: string; deco: DecorationSet } | null = null;
   return new Plugin<ProvState>({
     key: provisionalKey,
     state: {
@@ -171,7 +172,11 @@ export function provisionalPlugin(opts: ProvisionalOptions): Plugin<ProvState> {
       decorations(state) {
         const st = provisionalKey.getState(state);
         if (!st || isEmptyProv(st) || !opts.active()) return undefined;
-        return provisionalDecorations(state.doc, st, opts.cls());
+        const cls = opts.cls();
+        if (cached && cached.doc === state.doc && cached.st === st && cached.cls === cls) return cached.deco;
+        const deco = provisionalDecorations(state.doc, st, cls);
+        cached = { doc: state.doc, st, cls, deco };
+        return deco;
       },
     },
   });

@@ -3,6 +3,7 @@ import { useEditorState } from '@tiptap/react';
 import type { Editor } from '@tiptap/core';
 import type { CodeInfo, ExportFormat, RecentDoc } from '@qwrite/core/types';
 import { api } from '../api';
+import { COPY } from '../copy';
 import { useAppState, useController } from './context';
 import { CALLOUT_TYPES } from '../editor/nodeviews/BlockViews';
 import { ReviewToolbar } from '../review/ui';
@@ -557,26 +558,30 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
         </div>
         <div className="qw-title-line">
           <span className="qw-docname" title={name}>
-            {name || 'QWrite'}
+            {name || COPY.appName}
           </span>
           {ready && <SaveIndicator />}
         </div>
         <div className="qw-title-right">
-          <button className="qw-tb-btn qw-tb-icon qw-settings-btn" title="Settings" aria-label="Settings" onMouseDown={(e) => e.preventDefault()} onClick={() => openSettings('editor')}>
+          <button className="qw-tb-btn qw-tb-icon qw-settings-btn" title={COPY.toolbar.settingsTitle} aria-label={COPY.toolbar.settingsTitle} onMouseDown={(e) => e.preventDefault()} onClick={() => openSettings('editor')}>
             <Settings aria-hidden />
           </button>
-          <div className="qw-mode-toggle" role="group" aria-label="Editing mode">
-          <button className={mode === 'visual' ? 'is-active' : ''} disabled={!ready} title={mode === 'source' ? `Switch to Visual (${modeKeyHint})` : undefined} onClick={() => void c.setMode('visual')}>
-            Visual editor
-          </button>
-          <button className={mode === 'source' ? 'is-active' : ''} disabled={!ready} title={mode === 'visual' ? `Switch to Source (${modeKeyHint})` : undefined} onClick={() => void c.setMode('source')}>
-            Source editor
-          </button>
-          </div>
-          <ProofToggle disabled={!ready} />
+          {ready && (
+            <>
+              <div className="qw-mode-toggle" role="group" aria-label={COPY.toolbar.modeAria}>
+                <button className={mode === 'visual' ? 'is-active' : ''} disabled={!ready} title={mode === 'source' ? `Switch to Visual (${modeKeyHint})` : undefined} onClick={() => void c.setMode('visual')}>
+                  {COPY.toolbar.visualEditor}
+                </button>
+                <button className={mode === 'source' ? 'is-active' : ''} disabled={!ready} title={mode === 'visual' ? `Switch to Source (${modeKeyHint})` : undefined} onClick={() => void c.setMode('source')}>
+                  {COPY.toolbar.sourceEditor}
+                </button>
+              </div>
+              <ProofToggle disabled={!ready} />
+            </>
+          )}
         </div>
       </div>
-      <div className="qw-formatbar">
+      {ready && <div className="qw-formatbar">
         <ToolbarStrip>
         <div className="qw-tb-group">
           <Btn title="Undo (Ctrl+Z)" disabled={!on || !(source ? sf.canUndo : f?.canUndo)} onClick={() => (source ? c.sourceView?.undo() : chain().undo().run())}>
@@ -704,7 +709,7 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
         <div className={`qw-tb-review${rightOpen ? ' is-over-pane' : ''}`}>
           <ReviewToolbar />
         </div>
-      </div>
+      </div>}
     </div>
   );
 }

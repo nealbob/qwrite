@@ -42,6 +42,21 @@ export function ZoteroSettings() {
     }
   };
 
+  // Load Zotero status if opened from StartScreen (before any document loads it).
+  useEffect(() => {
+    if (z) return;
+    let live = true;
+    void api.zotero().then(
+      (s) => {
+        if (live) c.setZotero(s);
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [c, z]);
+
   // Collections for "save new references into", once saving is possible.
   useEffect(() => {
     if (!z?.connected || !z.canWrite || collections) return;
@@ -51,7 +66,7 @@ export function ZoteroSettings() {
       .catch(() => setCollections([]));
   }, [z?.connected, z?.canWrite, collections]);
 
-  if (!z) return null;
+  if (!z) return <p className="qw-muted qw-small">Checking Zotero…</p>;
   const target = bibFiles.find((f) => /\.(bib|bibtex|biblatex)$/i.test(f));
   const targetName = target ? target.split(/[\\/]/).pop() : 'refs.bib (created when needed)';
 

@@ -86,6 +86,23 @@ export type CommentResult =
   | { ok: true; tr: Transaction; thread: CommentThread; clipped: boolean; point: boolean }
   | { ok: false; error: string };
 
+const OVERLAP = 'Comments cannot overlap. Reply to the existing comment, or select text outside it.';
+
+/** Where a point comment sits, for its card: the section it is in and the words before it. */
+export function pointContext(doc: PMNode, id: string): string {
+  const at = commentAnchors(doc).get(id);
+  if (!at) return '';
+  let section = '';
+  doc.descendants((n, pos) => {
+    if (n.type.name === 'heading' && pos < at.from) section = n.textContent.trim();
+    return pos < at.from;
+  });
+  const words = doc.textBetween(doc.resolve(at.from).start(), at.from, ' ', ' ').split(/\s+/).filter(Boolean);
+  const before = words.length ? `after “${words.length > 5 ? '…' : ''}${words.slice(-5).join(' ')}”` : '';
+  const out = [section && `in “${section}”`, before].filter(Boolean).join(', ') || 'at the start of a paragraph';
+  return out[0].toUpperCase() + out.slice(1);
+}
+
 /**
  * Build the transaction that anchors a new comment at the selection. A
  * selection spanning several blocks is clipped to the part inside the first
@@ -110,6 +127,10 @@ export function addCommentTr(state: EditorState, c: NewComment): CommentResult {
   };
   const tr = state.tr;
   if (empty) {
+    // A point inside another comment's text would split that comment in two.
+    const ids = (n: PMNode | null) => (n?.marks ?? []).filter((m) => m.type === markType).map((m) => commentId(m.attrs.pattr as PandocAttr));
+    const after = ids($from.nodeAfter);
+    if (ids($from.nodeBefore).some((x) => after.includes(x))) return { ok: false, error: OVERLAP };
     if (!parent.type.contentMatch.matchType(schema.nodes.commentPoint) && !parent.canReplaceWith($from.index(), $from.index(), schema.nodes.commentPoint))
       return { ok: false, error: 'Comments cannot be placed here.' };
     tr.insert(from, schema.nodes.commentPoint.create({ pattr }));
@@ -123,6 +144,11 @@ export function addCommentTr(state: EditorState, c: NewComment): CommentResult {
   while (end > start && /\s/.test(state.doc.textBetween(end - 1, end, ' ', ' '))) end--;
   while (start < end && /\s/.test(state.doc.textBetween(start, start + 1, ' ', ' '))) start++;
   if (end <= start) return { ok: false, error: 'Select some text to comment.' };
+  let overlaps = false;
+  state.doc.nodesBetween(start, end, (n) => {
+    if (n.type.name === 'commentPoint' || n.marks.some((m) => m.type === markType)) overlaps = true;
+  });
+  if (overlaps) return { ok: false, error: OVERLAP };
   thread.anchor = state.doc.textBetween(start, end);
   tr.addMark(start, end, markType.create({ pattr }));
   return { ok: true, tr, thread, clipped, point: false };

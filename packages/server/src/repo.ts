@@ -22,6 +22,7 @@ import { referencedImages } from './assets.js';
 import type { DocService } from './doc.js';
 import type { ReviewService } from './review.js';
 import { stripTrailers, trailerKind, type GitService } from './git.js';
+import type { GitAuthService } from './gitAuth.js';
 import { findExtensionDir, formatKeys } from './template.js';
 import { HttpError, Mutex, normalizeEol, run, type RunResult } from './util.js';
 
@@ -53,7 +54,7 @@ export function classifyNetError(r: RunResult, where: string, timeoutMs = NET_TI
   if (AUTH_RE.test(out))
     return {
       code: 'auth',
-      message: `git needs you to sign in to the remote — run \`git push\` once in a terminal in ${where} (git will ask for your credentials and remember them), then try again. qwrite never asks for or stores passwords.`,
+      message: `git needs you to sign in to the remote — add a token in Settings > Connections, or run \`git push\` once in a terminal in ${where} (git will remember your credentials), then try again.`,
     };
   if (NETWORK_RE.test(out)) return { code: 'network', message: `Could not reach the remote: ${firstLine(out)}` };
   return { code: 'git', message: `git failed: ${firstLine(out)}` };
@@ -120,7 +121,7 @@ export class RepoService {
   constructor(
     private doc: DocService,
     private review: ReviewService,
-    opts: { background?: boolean } = {},
+    private opts: { background?: boolean; gitAuth?: GitAuthService } = {},
   ) {
     this.offEvents = doc.onEvent((e) => {
       if (e.type === 'settings-changed') this.ready = this.ready.then(() => this.applySettings(opts.background !== false)).catch(() => {});
@@ -222,7 +223,8 @@ export class RepoService {
 
   private async networkGit(args: string[], timeoutMs = NET_TIMEOUT_MS): Promise<RunResult> {
     const ssh = (await this.git.gitRaw(['config', 'core.sshCommand'])).code === 0;
-    return this.git.gitRaw(args, { env: networkEnv(ssh), timeoutMs });
+    const authEnv = (await this.opts.gitAuth?.netEnv()) ?? {};
+    return this.git.gitRaw(args, { env: { ...networkEnv(ssh), ...authEnv }, timeoutMs });
   }
 
   async operation(): Promise<string | null> {
@@ -849,7 +851,7 @@ export function cloneName(url: string): string {
 }
 
 /** `git clone` into a new folder `parent/name`; refuses a non-empty existing folder. */
-export async function cloneRepo(req: CloneRequest): Promise<{ path: string }> {
+export async function cloneRepo(req: CloneRequest, gitAuth?: GitAuthService): Promise<{ path: string }> {
   const url = await checkCloneUrl(req?.url);
   const parent = req?.parent;
   if (typeof parent !== 'string' || !path.isAbsolute(parent)) throw new HttpError(400, '`parent` must be an absolute folder path');
@@ -869,9 +871,10 @@ export async function cloneRepo(req: CloneRequest): Promise<{ path: string }> {
     if (e instanceof HttpError) throw e;
   }
   const ssh = (await run('git', ['config', 'core.sshCommand'], { cwd: parent })).code === 0;
+  const authEnv = (await gitAuth?.netEnv()) ?? {};
   const r = await run('git', ['clone', '--', url, dest], {
     cwd: parent,
-    env: { ...process.env, ...networkEnv(ssh) },
+    env: { ...process.env, ...networkEnv(ssh), ...authEnv },
     timeoutMs: CLONE_TIMEOUT_MS,
   });
   if (r.code !== 0) {

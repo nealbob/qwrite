@@ -46,6 +46,10 @@ import type {
   MemoryResponse,
   MemoryScope,
   StatsResponse,
+  ToolsStatus,
+  GitRemoteStatus,
+  AiClientId,
+  AiClientsResponse,
 } from '@qwrite/core/types';
 
 export class ApiError extends Error {
@@ -122,6 +126,10 @@ export interface ProfileInfo {
 export const api = {
   getProfile: () => call<ProfileInfo>('GET', '/api/profile'),
   setProfile: (p: { displayName: string | null }) => call<ProfileInfo>('PATCH', '/api/profile', p),
+  getTools: (fresh = false) => call<ToolsStatus>('GET', `/api/tools${fresh ? '?fresh=1' : ''}`),
+  setTools: (p: { quarto: string | null }) => call<ToolsStatus>('PATCH', '/api/tools', p),
+  getAiClients: () => call<AiClientsResponse>('GET', '/api/ai-clients'),
+  connectAiClient: (id: AiClientId) => call<{ status: AiClientsResponse; backupPath: string | null; restartNote?: string }>('POST', '/api/ai-clients/connect', { id }),
   getDoc: () => call<DocPayload>('GET', '/api/doc'),
   stats: () => call<StatsResponse>('GET', '/api/stats'),
   saveStats: (path: string, html: string, overwrite = false) => call<{ path: string }>('POST', '/api/stats/save', { path, html, overwrite }),
@@ -212,6 +220,9 @@ export const api = {
   gitSync: () => call<SyncResult>('POST', '/api/git/sync'),
   gitPublish: (remote?: string) => call<SyncResult>('POST', '/api/git/publish', { remote }),
   gitClone: (req: CloneRequest) => call<{ path: string }>('POST', '/api/git/clone', req),
+  getGitRemote: () => call<GitRemoteStatus>('GET', '/api/git/remote'),
+  connectGitRemote: (p: { token: string; host?: string; username?: string }) => call<GitRemoteStatus>('POST', '/api/git/remote/connect', p),
+  disconnectGitRemote: () => call<GitRemoteStatus>('POST', '/api/git/remote/disconnect'),
   // Writing memory
   memory: () => call<MemoryResponse>('GET', '/api/memory'),
   memoryAccept: (id: string, text?: string) => call<MemoryEntry | null>('POST', '/api/memory/accept', { id, text }),

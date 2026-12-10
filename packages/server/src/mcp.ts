@@ -33,7 +33,7 @@ export interface AppContext {
    * document: its QWrite history then starts empty, so whatever is written next is credited.
    */
   /** Create an empty document (from a template: its folder prepared, and its starter text returned). */
-  createDocument?: (path: string, template?: string) => Promise<{ path: string; starter: string | null }>;
+  createDocument?: (path: string, template?: string) => Promise<{ path: string; starter: string | null; doc?: DocService }>;
 }
 
 type ToolResult = { content: Array<{ type: 'text'; text: string }>; isError?: boolean };
@@ -331,8 +331,25 @@ export class McpClients {
 
 // ---------------------------------------------------------------------------- server
 
+/**
+ * Core co-writing instructions sent to every MCP client on `initialize` (Claude Desktop, Claude Code,
+ * Cursor, Codex, Gemini CLI, etc.), so agents follow QWrite's workflow even without a client-specific skill.
+ */
+export const QWRITE_MCP_INSTRUCTIONS = [
+  'QWrite is a local-first Quarto (.qmd) editor for human + AI co-writing. The .qmd file on disk is the only truth; tracked changes are derived from git and never written into the file.',
+  'Ground rules:',
+  '- Never write CriticMarkup change syntax ({++ ++}, {-- --}, {~~ ~> ~~}). Just edit the text with `propose_edit`.',
+  '- Always start NEW documents with `create_document` (never with your own file-writing tools), so QWrite credits your draft to you as a reviewable tracked change. Pass `template` for reports, briefs, preprints, working papers, CVs, letters, or slide decks.',
+  '- Read writing memory with `get_memory` before drafting or rewording (`get_document` reports how many memories apply). Precedence: project > template > user. Propose lasting preferences via `propose_memory_update`, never edit memory files directly.',
+  '- Make minimal, targeted edits: quote the smallest unique span in `propose_edit`, split unrelated edits into separate calls, and write a specific one-sentence rationale. Preserve the author\'s wrapping, emphasis style, citations ([@key]), cross-refs (@sec-/@fig-/@tbl-/@eq-), callouts, YAML front matter, and code chunks.',
+  '- Never run `git commit`, `git push`, `git pull`, `git rebase`, or modify `refs/qwrite/*` or `.qwrite/`. Committing and syncing are the human\'s decisions.',
+  '- When asked to handle comments, call `list_comments` (with `to: "ai"`), make requested edits via `propose_edit`, reply briefly via `reply_comment`, and do NOT resolve threads (the human resolves them).',
+  '- Never fabricate citations: check `list_references`, then `search_library` (Zotero) or `search_references` (Crossref), and add via `add_reference`.',
+  '- Call `check_render` before finishing to catch broken cross-references, missing citation keys, or syntax errors.',
+].join('\n');
+
 export function createMcpServer(ctx: AppContext, opts: { /** Default author of this request's tool calls (the MCP client's name). */ author?: string } = {}): McpServer {
-  const server = new McpServer({ name: 'qwrite', version: '0.1.0' });
+  const server = new McpServer({ name: 'qwrite', version: '0.1.0' }, { instructions: QWRITE_MCP_INSTRUCTIONS });
   // Resolved per call so a switched or closed document is respected (throws a clear error when none is open).
   const doc = lazy(() => ctx.doc);
   const fallback = opts.author;
@@ -429,10 +446,11 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
         if (!ctx.createDocument) throw new Error('creating documents is not available in this qwrite');
         if (!body && !template) throw new Error('give `text`, or a `template` to start from');
         const made = await ctx.createDocument(file, template || undefined);
+        const targetDoc = made.doc ?? doc;
         const content = body ? (template ? withStyleFormats(body.replace(/\r\n/g, '\n')) : body) : made.starter || '';
-        const res = await doc.writeAs(content.replace(/\r\n/g, '\n'), { actor: actor(who), message: rationale, source: 'mcp' });
+        const res = await targetDoc.writeAs(content.replace(/\r\n/g, '\n'), { actor: targetDoc.aiActor(cleanAuthorName(who) ?? fallback), message: rationale, source: 'mcp' });
         return text(
-          `Created ${made.path}${template ? ` from template "${template}"` : ''} and recorded its text as ${actor(who).name}; it is open in qwrite as a tracked change for the human to review (they can accept it all at once). ` +
+          `Created ${made.path}${template ? ` from template "${template}"` : ''} and recorded its text as ${targetDoc.aiActor(cleanAuthorName(who) ?? fallback).name}; it is open in qwrite as a tracked change for the human to review (they can accept it all at once). ` +
             `Document version ${res.doc.version}. Edit it further with propose_edit.`,
         );
       }),
@@ -749,7 +767,7 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
  * the client that launched this process (its `initialize` clientInfo).
  */
 export async function runStdioForwarder(port: number, opts: { author?: string } = {}): Promise<void> {
-  const server = new Server({ name: 'qwrite', version: '0.1.0' }, { capabilities: { tools: {} } });
+  const server = new Server({ name: 'qwrite', version: '0.1.0' }, { capabilities: { tools: {} }, instructions: QWRITE_MCP_INSTRUCTIONS });
   const who = () => cleanAuthorName(opts.author) ?? clientDisplayName(server.getClientVersion());
   const withAuthor: typeof fetch = (url, init) => {
     const headers = new Headers(init?.headers);

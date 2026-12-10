@@ -169,7 +169,15 @@ export function ProofPane() {
         {!r && !s.busy && <span className="qw-muted">No proof yet.</span>}
       </div>
       <div className="qw-proof-body">
-        {src && <iframe key={src} className="qw-proof-frame" src={src} title={`Proof: ${labels[format]}`} />}
+        {src && (
+          <iframe
+            key={src}
+            className="qw-proof-frame"
+            src={src}
+            title={`Proof: ${labels[format]}`}
+            sandbox={r?.name?.endsWith('.html') ? 'allow-scripts allow-popups allow-forms' : undefined}
+          />
+        )}
         {r && !r.ok && (
           <div className="qw-proof-error">
             <p className="qw-error-text">{r.error}</p>

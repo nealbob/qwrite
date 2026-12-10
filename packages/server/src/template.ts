@@ -67,13 +67,32 @@ export function libraryDir(): string {
   return path.join(process.env.QWRITE_HOME || os.homedir(), '.qwrite', 'templates');
 }
 
+/** Valid template/extension slug (prevents path traversal outside `_extensions/` or template stores). */
+export const TEMPLATE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+export function isSafeTemplateName(name: unknown): name is string {
+  return typeof name === 'string' && TEMPLATE_NAME_RE.test(name);
+}
+
 /** Where template `name` comes from when no project has it: My templates, then the bundled ones. */
 export function sourceTemplateDir(name: string, bundledDir = BUNDLED_DIR, libDir = libraryDir()): string | null {
+  if (!isSafeTemplateName(name)) return null;
   for (const root of [libDir, bundledDir]) {
     const d = path.join(root, name);
     if (fsSync.existsSync(path.join(d, SPEC_FILE))) return d;
   }
   return null;
+}
+
+/** True when `dir` lies strictly inside a known template root (bundled, My templates, or a project `_extensions`). */
+export function isAllowedTemplateDir(dir: string, docDir: string, bundledDir = BUNDLED_DIR, libDir = libraryDir()): boolean {
+  const abs = path.resolve(dir);
+  const cmp = (p: string) => (process.platform === 'win32' ? p.toLowerCase() : p);
+  const within = (root: string) => {
+    const rel = path.relative(cmp(path.resolve(root)), cmp(abs));
+    return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
+  };
+  if (within(bundledDir) || within(libDir)) return true;
+  return searchDirs(docDir).some((d) => within(path.join(d, '_extensions')));
 }
 
 /** Template `name` wherever it can be offered from: My templates, then bundled. */
@@ -611,6 +630,13 @@ export function revealScss(spec: TemplateSpec): string {
   });
   // A slide's title sits at the top of the slide; headings further down keep their space before.
   out.push(`.reveal .slides section > :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }`);
+  // Section divider slides (# headings above slide-level): vertical alignment matching the preview and PowerPoint.
+  const secAlign = sl?.sectionAlign ?? 'middle';
+  const secJustify = secAlign === 'top' ? 'flex-start' : secAlign === 'bottom' ? 'flex-end' : 'center';
+  const secPad = secAlign === 'bottom' ? ` padding-bottom: ${px(spec.page.margins.bottom)};` : '';
+  out.push(
+    `.reveal .slides section.title-slide:not(#title-slide):not([hidden]) { top: 0 !important; height: 100%; display: flex !important; flex-direction: column; justify-content: ${secJustify}; box-sizing: border-box;${secPad} }`,
+  );
   out.push(
     `.reveal p, .reveal li { margin-bottom: ${px(spec.spacing.afterPt)}; }`,
     `.reveal .slides section figcaption, .reveal .slides section .caption { font-size: ${px(s.caption)}; }`,
@@ -957,6 +983,7 @@ async function copySpec(src: string, dir: string): Promise<void> {
 
 /** `_extensions/<name>` or `_extensions/<org>/<name>` holding an extension, nearest folder first. */
 export function findExtensionDir(docDir: string, name: string): { dir: string; hasSpec: boolean } | null {
+  if (!isSafeTemplateName(name)) return null;
   for (const d of searchDirs(docDir)) {
     const root = path.join(d, '_extensions');
     if (!fsSync.existsSync(root)) continue;
@@ -1538,8 +1565,9 @@ export async function createTemplate(
   from: string,
   o: { title?: string; description?: string; bundledDir?: string; base?: Buffer } = {},
 ): Promise<{ dir: string; generated: TemplateGenerateResult }> {
-  if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name))
+  if (!isSafeTemplateName(name))
     throw new HttpError(400, `"${name}" cannot be a template name: use letters, digits, - and _ (it becomes the folder name and the formats ${name}-docx etc.)`);
+  if (!isSafeTemplateName(from)) throw new HttpError(400, `"${from}" is not a valid template name`);
   if (findExtensionDir(docDir, name)) throw new HttpError(409, `there is already a template or extension called "${name}"`);
   const project = findExtensionDir(docDir, from);
   const src = project?.hasSpec ? project.dir : (sourceTemplateDir(from, o.bundledDir ?? BUNDLED_DIR) ?? path.join(o.bundledDir ?? BUNDLED_DIR, from));

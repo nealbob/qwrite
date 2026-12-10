@@ -1,6 +1,45 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type { PandocBlock } from '@qwrite/core';
 import { protectChunks, restoreChunks } from './chunks.js';
-import { HttpError, Queue, normalizeEol, run } from './util.js';
+import { HttpError, Queue, normalizeEol, programFor, run } from './util.js';
+
+/** Locate Quarto's bundled pandoc executable directly to skip Quarto's Deno wrapper on every parse/write. */
+function quartoBundledPandoc(): string | null {
+  const exe = process.platform === 'win32' ? 'pandoc.exe' : 'pandoc';
+  const dirs = new Set<string>();
+  const resolvedQuarto = programFor('quarto');
+  if (resolvedQuarto && resolvedQuarto !== 'quarto' && path.isAbsolute(resolvedQuarto)) dirs.add(path.dirname(resolvedQuarto));
+  if (process.env.QWRITE_QUARTO) dirs.add(path.dirname(process.env.QWRITE_QUARTO));
+  for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
+    if (!dir) continue;
+    if (fs.existsSync(path.join(dir, process.platform === 'win32' ? 'quarto.exe' : 'quarto')) || fs.existsSync(path.join(dir, 'quarto.cmd'))) dirs.add(dir);
+  }
+  if (process.platform === 'win32') {
+    for (const root of [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs')]) {
+      if (root) {
+        dirs.add(path.join(root, 'Quarto', 'bin'));
+        dirs.add(path.join(root, 'RStudio', 'resources', 'app', 'bin', 'quarto', 'bin'));
+        dirs.add(path.join(root, 'Positron', 'resources', 'app', 'quarto', 'bin'));
+      }
+    }
+  } else if (process.platform === 'darwin') {
+    dirs.add('/Applications/quarto/bin');
+    dirs.add('/Applications/RStudio.app/Contents/Resources/app/bin/quarto/bin');
+    dirs.add('/Applications/Positron.app/Contents/Resources/app/quarto/bin');
+  }
+  for (const bin of dirs) {
+    for (const rel of [
+      ['tools', exe],
+      ['tools', 'x86_64', exe],
+      ['tools', 'aarch64', exe],
+    ]) {
+      const p = path.join(bin, ...rel);
+      if (fs.existsSync(p)) return p;
+    }
+  }
+  return null;
+}
 
 export interface PandocDoc {
   'pandoc-api-version': number[];
@@ -21,10 +60,11 @@ export class PandocService {
   private async detect(): Promise<void> {
     if (this.cmd) return;
     this.detecting ??= (async () => {
-      for (const [cmd, prefix] of [
-        ['pandoc', []],
-        ['quarto', ['pandoc']],
-      ] as Array<[string, string[]]>) {
+      const cands: Array<[string, string[]]> = [['pandoc', []]];
+      const bundled = !process.env.QWRITE_PANDOC ? quartoBundledPandoc() : null;
+      if (bundled) cands.push([bundled, []]);
+      cands.push(['quarto', ['pandoc']]);
+      for (const [cmd, prefix] of cands) {
         try {
           const r = await run(cmd, [...prefix, '--version']);
           if (r.code === 0) {

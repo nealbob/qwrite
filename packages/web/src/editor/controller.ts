@@ -63,6 +63,8 @@ export class DocController {
   private tracking: Mapping | null = null;
   /** Server round trips are serialised through this chain. */
   private chain: Promise<unknown> = Promise.resolve();
+  /** Bumped on every document switch so stale in-flight round trips never patch a newly opened document. */
+  private switchEpoch = 0;
   private autoResaves = 0;
 
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -118,6 +120,7 @@ export class DocController {
    * drop everything belonging to the old one and load the new one.
    */
   private async onDocSwitched(path: string | null): Promise<void> {
+    const epoch = ++this.switchEpoch;
     clearTimeout(this.saveTimer);
     this.dirty = false;
     this.sourceDirty = false;
@@ -143,16 +146,19 @@ export class DocController {
     }
     try {
       const payload = await api.getDoc();
+      if (epoch !== this.switchEpoch) return;
       this.sourceText = payload.text;
       this.sourceCursor = 0;
       this.store.set({ payload, threads: payload.threads });
       if (this.editor) this.loadIntoEditor(payload);
       this.editor?.commands.setTextSelection(1);
     } catch (e) {
+      if (epoch !== this.switchEpoch) return;
       this.store.set({ loadError: errMsg(e) });
       return;
     }
     await this.loadBib();
+    if (epoch !== this.switchEpoch) return;
     this.refreshCitations(true);
     // Let the review UI reload tracked changes and comments for the new document.
     this.eventListeners.forEach((l) => l({ type: 'changes-updated' }));
@@ -182,6 +188,10 @@ export class DocController {
     }
     this.disposeWs?.();
     clearTimeout(this.saveTimer);
+    clearTimeout(this.derivedTimer);
+    clearTimeout(this.selTimer);
+    clearTimeout(this.citeTimer);
+    clearTimeout(this.libTimer);
   }
 
   /** Subscribe to raw server events (seam for the review UI). */
@@ -290,11 +300,14 @@ export class DocController {
     }
     this.store.set({ saveState: 'saving' });
     const seq = this.editSeq;
+    const epoch = this.switchEpoch;
     let res: SaveResponse;
     try {
       res = await this.roundTrip(() => api.saveBlocks(req));
+      if (epoch !== this.switchEpoch) return;
       for (const id of Object.keys(this.pendingThreads)) if (res.doc.threads[id]) delete this.pendingThreads[id];
     } catch (e) {
+      if (epoch !== this.switchEpoch) return;
       this.store.set({ saveState: 'error', saveError: errMsg(e) });
       this.scheduleSave(5000);
       throw e;
@@ -336,15 +349,17 @@ export class DocController {
   private async roundTrip<R extends SaveResponse | DocPayload>(req: () => Promise<R>): Promise<R> {
     const editor = this.editor;
     const sentDoc = editor?.state.doc;
+    const epoch = this.switchEpoch;
     this.tracking = new Mapping();
     let res: R;
     let mapping: Mapping;
     try {
       res = await req();
     } finally {
-      mapping = this.tracking!;
-      this.tracking = null;
+      mapping = this.tracking ?? new Mapping();
+      if (epoch === this.switchEpoch) this.tracking = null;
     }
+    if (epoch !== this.switchEpoch) return res;
     const doc = 'doc' in res ? (res as SaveResponse).doc : (res as DocPayload);
     if (editor && sentDoc) this.applyPayload(doc, sentDoc, mapping);
     else this.store.set({ payload: doc, threads: doc.threads });
@@ -473,9 +488,11 @@ export class DocController {
       if (!this.sourceDirty || !payload) return;
       const text = this.sourceText;
       const seq = this.sourceSeq;
+      const epoch = this.switchEpoch;
       this.store.set({ saveState: 'saving' });
       try {
         const res = await api.saveText({ baseVersion: payload.version, text });
+        if (epoch !== this.switchEpoch) return;
         this.sourceDirty = this.sourceSeq !== seq;
         this.store.set({ payload: res.doc, threads: res.doc.threads, saveError: null, saveState: this.sourceDirty ? 'unsaved' : 'saved' });
         if (!this.sourceDirty && res.doc.text !== text) {
@@ -485,6 +502,7 @@ export class DocController {
         if (res.merged) this.toast('Merged with an outside edit');
         if (this.sourceDirty) this.scheduleSave();
       } catch (e) {
+        if (epoch !== this.switchEpoch) return;
         this.store.set({ saveState: 'error', saveError: errMsg(e) });
         this.scheduleSave(5000);
         throw e;

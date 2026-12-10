@@ -1,21 +1,34 @@
 /** A comment box that offers names after `@`, and the display of those mentions. */
 import { useRef, useState } from 'react';
-import { useAppState } from '../ui/context';
+import { OUTSIDE_EDIT_AUTHOR, PRE_HISTORY_AUTHOR, isTemplateAuthor } from '@qwrite/core/types';
+import { useAppState, useController } from '../ui/context';
+import { useStore } from '../state/store';
 import { handleOf } from './comments';
 import { splitMentions, typedMention } from './mentions';
 
-/** Who can be mentioned: the document's authors, whoever has written or changed something here, and Claude. */
+const DEFAULT_AI_MENTIONS: Array<[string, string]> = [
+  ['ai', 'Any AI'],
+  ['claude', 'Claude (AI)'],
+  ['gemini', 'Gemini (AI)'],
+  ['chatgpt', 'ChatGPT (AI)'],
+];
+
+/** Who can be mentioned: default AI handles, document authors, and contributors (changes or comments). */
 function usePeople(): Array<{ handle: string; name: string }> {
   const threads = useAppState((s) => s.threads);
   const meta = useAppState((s) => s.payload?.meta) as Record<string, unknown> | undefined;
   const user = useAppState((s) => s.payload?.user ?? '');
-  const people = new Map<string, string>([['claude', 'Claude (AI)']]);
+  const authors = useStore(useController().review.store, (s) => s.authors);
+  const people = new Map<string, string>(DEFAULT_AI_MENTIONS);
   const add = (name: unknown) => {
     if (typeof name !== 'string' || !name.trim()) return;
     const h = handleOf(name);
-    if (h !== handleOf(user) && h !== 'unknown' && h !== 'ai' && !people.has(h)) people.set(h, name.trim());
+    if (h !== handleOf(user) && h !== 'unknown' && !people.has(h)) people.set(h, name.trim());
   };
   for (const a of [meta?.author].flat()) add(typeof a === 'string' ? a : (a as { name?: unknown } | null | undefined)?.name);
+  for (const a of authors) {
+    if (!a.self && a.name !== OUTSIDE_EDIT_AUTHOR && a.name !== PRE_HISTORY_AUTHOR && !isTemplateAuthor(a.name)) add(a.name);
+  }
   for (const t of Object.values(threads)) for (const e of t.entries) add(e.author);
   return [...people].map(([handle, name]) => ({ handle, name }));
 }

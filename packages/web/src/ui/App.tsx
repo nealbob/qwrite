@@ -27,6 +27,8 @@ import { ReviewOverlays, StatusBar, reviewTabs } from '../review/ui';
 import { TableOverlays } from '../table/TableUI';
 import { GitDialogs } from '../git/GitUI';
 import { SettingsDialog } from './SettingsDialog';
+import { ThemeTweaker } from './ThemeTweaker';
+import { CodeTrustBanner } from './CodeSettings';
 import { StatsDialog } from '../stats/StatsDialog';
 import { initGit } from '../git/store';
 import { initMemory } from '../memory/store';
@@ -51,6 +53,7 @@ function Desk({ editor }: { editor: ReturnType<typeof useEditor> }) {
         </div>
       )}
       {!loaded && !loadError && !noDocument && <div className="qw-banner">Loading…</div>}
+      {loaded && <CodeTrustBanner />}
       {noDocument && <StartScreen />}
       <PageSheet editor={editor} visible={mode === 'visual' && loaded} />
       {sourceOpened.current && (
@@ -151,6 +154,7 @@ export function App({ controller, extraTabs }: { controller: DocController; extr
         <Toast />
         <ReviewOverlays editor={editor} />
         <TableOverlays editor={editor} />
+        {import.meta.env.DEV && <ThemeTweaker />}
       </div>
     </ControllerContext.Provider>
   );
