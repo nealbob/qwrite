@@ -1,0 +1,89 @@
+---
+title: Land Use and Regional Outlook
+subtitle: Annual briefing on production trends and resilience
+author: National Research Institute
+date: December 2026
+date-format: "MMMM YYYY"
+format:
+  talk-field-revealjs: default
+---
+
+::: {.cover align="left"}
+![](assets/logo-light.png){width="115px"}
+
+[{{< meta title >}}]{.cover-title}
+
+[{{< meta subtitle >}}]{.cover-subtitle}
+
+[{{< meta author >}} · {{< meta date >}}]{.cover-note}
+:::
+
+# Context and scope {background-image="assets/section-bg.png"}
+
+## Why this matters now
+
+Regional land systems face simultaneous shifts in climate variability, input costs and market demand.
+
+- Production has grown strongly in high-rainfall zones
+- Land-use diversification is accelerating across mixed regions
+- Timely regional evidence helps target infrastructure and policy
+
+::: notes
+Open by framing the practical decision facing the audience. Keep this slide to under a minute before moving into the findings.
+:::
+
+## Three headline findings
+
+::: {.incremental}
+- **Productivity rose 14%** over the decade despite drier seasons.
+- **Regional divergence widened** between coastal and inland zones.
+- **Diversified enterprises** absorbed price swings more effectively.
+:::
+
+::: notes
+Walk through each point in one sentence. The following section provides the supporting numbers.
+:::
+
+# Key findings {background-image="assets/section-bg.png"}
+
+## Regional performance compared
+
+| Zone | Output growth | Area change | Volatility |
+|:-----|--------------:|------------:|-----------:|
+| High rainfall | +18% | +3% | Low |
+| Mixed farming | +12% | +1% | Moderate |
+| Semi-arid | +4% | -5% | High |
+
+::: notes
+Highlight the contrast between output growth and area change: productivity gains rather than expansion did most of the work.
+:::
+
+## Drivers of resilience
+
+:::: {.columns}
+::: {.column width="54%"}
+- Earlier adoption of precision inputs and soil moisture monitoring
+- Deeper regional transport and storage networks
+- Flexible enterprise mix across seasons
+:::
+
+::: {.column width="46%"}
+> Productivity gains accounted for more than three-quarters of total output growth since 2016.
+:::
+::::
+
+::: notes
+Use the quote on the right as the takeaway sentence for this section.
+:::
+
+# Looking ahead {background-image="assets/section-bg.png"}
+
+## Priorities for the next five years
+
+- Expand high-resolution regional monitoring datasets
+- Evaluate adaptation investments under multi-year drought scenarios
+- Publish annual regional benchmarks ahead of each season
+
+## Thank you
+
+Questions and further information: **info@example.org**

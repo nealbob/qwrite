@@ -3,8 +3,8 @@
   paper: $if(papersize)$"$papersize$"$else$"a4"$endif$,
   margin: $if(margin)$($for(margin/pairs)$$margin.key$: $margin.value$,$endfor$)$else$(top: 2.2cm, right: 2.2cm, bottom: 2.2cm, left: 2.2cm)$endif$,
   numbering: $if(page-numbering)$"$page-numbering$"$else$none$endif$,
-  header: { set text(size: 8.5pt); align(left)[$if(title)$$title$$endif$] },
-$if(page-numbering)$$else$  footer: { set text(size: 8.5pt); align(right)[#context counter(page).display()] },$endif$
+  header: { set text(size: 8.5pt); context if query(<qw-quiet>).any((q) => q.location().page() == here().page()) { none } else { align(left)[$if(title)$$title$$endif$] } },
+$if(page-numbering)$$else$  footer: { set text(size: 8.5pt); context if query(<qw-quiet>).any((q) => q.location().page() == here().page()) { none } else { align(right)[#context counter(page).display("1")] } },$endif$
 )
 $if(logo)$
 #set page(background: align($logo.location$, box(inset: $logo.inset$, image("$logo.path$", width: $logo.width$$if(logo.alt)$, alt: "$logo.alt$"$endif$))))

@@ -1,0 +1,184 @@
+---
+title: "Regional Land and Resource Model: Technical Documentation (v1 December 2026)"
+subtitle: Research by the National Research Institute
+author: Alex Morgan, Jamie Chen, Taylor Brooks and Sam Patel
+report-type: Technical report
+date: December 2026
+date-format: "MMMM YYYY"
+year: 2026
+organisation: National Research Institute (NRI)
+department: Department of Land, Water and Primary Industries
+address: GPO Box 100, Capital City 2600
+phone: "1800 000 000"
+web: www.example-nri.org
+issn: "1839-0000"
+doi: "10.1000/nri.2026.001"
+toc-title: Contents
+bibliography: assets/references.bib
+citeproc: true
+format:
+  official-report-docx: default
+  official-report-typst: default
+  official-report-html: default
+---
+
+::: {.cover}
+![](assets/cover-logos.png){width="74%"}
+
+[{{< meta title >}}]{.cover-title}
+
+[**{{< meta author >}}**]{.cover-subtitle}
+
+[{{< meta subtitle >}}]{.cover-note}
+
+[{{< meta report-type >}}\
+{{< meta date >}}]{.cover-note}
+
+![](assets/cover-photo.jpg){width="100%"}
+:::
+
+::: {.imprint}
+© {{< meta organisation >}} {{< meta year >}}
+
+**Ownership of intellectual property rights**
+
+Unless otherwise noted, copyright (and any other intellectual property rights) in this publication is owned by the {{< meta organisation >}}.
+
+**Creative Commons licence**
+
+All material in this publication is licensed under a [Creative Commons Attribution 4.0 International Licence](https://creativecommons.org/licenses/by/4.0/) except content supplied by third parties and institutional logos.
+
+**Cataloguing data**
+
+This publication (and any material sourced from it) should be attributed as: Morgan, A, Chen, J, Brooks, T & Patel, S {{< meta year >}}, *{{< meta title >}}*, {{< meta organisation >}} {{< meta report-type >}}, Capital City, DOI: {{< meta doi >}}. CC BY 4.0.
+
+ISSN {{< meta issn >}}
+
+{{< meta organisation >}}\
+{{< meta address >}}\
+Telephone {{< meta phone >}}\
+Web {{< meta web >}}
+
+**Disclaimer**
+
+The {{< meta department >}}, represented by the {{< meta organisation >}}, has exercised due care and skill in preparing and compiling the information and data in this publication. Notwithstanding, the organisation, its employees and advisers disclaim all liability, including liability for negligence and for any loss, damage, injury, expense or cost incurred by any person as a result of accessing, using or relying on any of the information or data in this publication to the maximum extent permitted by law.
+
+**Professional independence**
+
+The views and analysis presented in {{< meta organisation >}} publications reflect professionally independent findings, based on scientific and economic concepts, principles, information and data.
+
+**Acknowledgements**
+
+We thank colleagues, external reviewers and data contributors for their feedback on earlier drafts of this documentation.
+:::
+
+{{< pagebreak >}}
+
+::: {.toc-here}
+:::
+
+{{< pagebreak >}}
+
+# Executive summary {#sec-summary}
+
+*This technical documentation covers version 1 of the model and is current as of {{< meta date >}}. Updates will be published as new datasets and modules are incorporated.*
+
+This report documents the structure, equations, datasets and calibration procedures of the Regional Land and Resource Model. The model represents regional production and land allocation across representative spatial units, allowing analysts to evaluate long-term economic and environmental trade-offs under alternative policy settings [@institute2025].
+
+The framework solves an intertemporal optimisation problem in which decision makers choose the timing and extent of land-use transitions to maximise discounted net returns. Key inputs include regional land values, biophysical yield trajectories, project establishment costs and market price paths.
+
+## Key features of the framework
+
+The model incorporates three features that distinguish it from static accounting approaches:
+
+- **Non-linear land costs.** Partial land-use transitions account for within-unit heterogeneity and complementary on-farm benefits [@example2021].
+- **Forward-looking dynamics.** Decision makers choose the optimal period to transition given expected future price and cost trajectories.
+- **Risk-adjusted discounting.** Future cash flows are discounted at sector-specific real rates reflecting differences in market maturity and policy uncertainty.
+
+{{< pagebreak >}}
+
+# Analytical framework {#sec-framework}
+
+This section sets out the core equations of the model. Parameter estimation and underlying data sources are covered in @sec-data.
+
+## Decision problem {#sec-decision}
+
+For each spatial unit $i$, the decision maker chooses the final share of land allocated to activity $m$, denoted $x_i$, and the transition period $t_i \in \{0, \dots, T\}$ to maximise the present value of net returns:
+
+$$
+(x_i^*, m_i^*, t_i^*) = \arg\max_{x_i, m_i, t_i} \left\{ \pi_i(x_i, m_i, t_i; X_{0,i}) \right\} \qquad \forall\, i
+$$ {#eq-opt}
+
+subject to $X_{0,i} \le x_i \le X^{\max}_{i,m}$, where:
+
+- $X_{0,i}$ is the initial share of land in activity $m$,
+- $X^{\max}_{i,m}$ is the maximum feasible share after biophysical and regulatory exclusions, and
+- $\pi_i(\cdot)$ is the discounted net present value of transition in period $t_i$.
+
+### Net present value decomposition
+
+The objective function in @eq-opt is decomposed into revenue, direct project costs and opportunity costs of land:
+
+$$
+\pi_i(x_i, m_i, t_i) = R_i(x_i, m_i, t_i) - C_i(x_i, m_i, t_i) - L_i(x_i, m_i, t_i)
+$$ {#eq-npv}
+
+#### Opportunity cost of land {.unnumbered}
+
+Land opportunity costs reflect forgone baseline production over the full planning horizon, adjusted for changes in real productivity and relative prices.^[Baseline returns are calibrated from multi-year regional survey averages and indexed to real market prices.]
+
+> **Box 1 Key caveats and modelling assumptions**
+>
+> Results depend on assumed real discount rates, future commodity price paths and regional cost parameters. Because the model treats international commodity prices as exogenous, economy-wide price feedbacks are not captured inside the partial-equilibrium solution.
+
+{{< pagebreak >}}
+
+# Data and results {#sec-data}
+
+Spatial and economic datasets are harmonised to a common regional grid prior to calibration. Where cell-level observations are unavailable, national or broad-zone benchmarks are applied.
+
+## Baseline parameters
+
+@tbl-parameters summarises the core financial and operational parameters used in the baseline calibration.
+
+| Parameter | Unit | Low | Central | High |
+|:----------|:-----|----:|--------:|-----:|
+| Baseline real discount rate | % per year | 6.5 | 8.5 | 10.5 |
+| Project real discount rate | % per year | 8.0 | 10.5 | 12.5 |
+| Establishment cost | \$/ha | 1,450 | 2,100 | 3,200 |
+| Ongoing administration | \$/unit/yr | 650 | 1,100 | 1,650 |
+
+: Summary of baseline financial parameters {#tbl-parameters}
+
+::: {.table-note}
+Notes: Values are expressed in constant 2026 dollars. Central estimates are used in the primary scenario.\
+Source: National Research Institute regional survey dataset [@institute2025].
+:::
+
+## Scenario projections
+
+@fig-trend illustrates projected regional output under the baseline and policy scenarios from 2025 to 2050. Under the policy scenario, sustained productivity gains lift the index approximately 17 per cent above the baseline by 2050.
+
+![Projected index of regional output by scenario, 2025 to 2050](assets/figure-trend.png){#fig-trend width="88%"}
+
+::: {.table-note}
+Note: Index normalised to 2025 = 100 across all modelled regions.\
+Source: National Research Institute model projections.
+:::
+
+> **Box 2 Interpreting scenario projections**
+>
+> Scenario projections are illustrative benchmarks rather than unconditional forecasts. Regional outcomes may diverge significantly from national averages depending on local seasonal conditions and infrastructure capacity.
+
+{{< pagebreak >}}
+
+# Appendix A: Technical notes {.unnumbered}
+
+For each candidate transition period and activity, the first-order condition of @eq-opt is linear in $x_i$ and admits a closed-form interior candidate. The optimal solution is selected by comparing the interior candidate against the boundary points $X_{0,i}$ and $X^{\max}_{i,m}$.
+
+{{< pagebreak >}}
+
+# References {.unnumbered}
+
+::: {#refs}
+:::

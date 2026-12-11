@@ -12,19 +12,15 @@ toc: false
 ---
 
 ::: {.cover}
+![](assets/banner.jpg)
 
-![](assets/cover_alt.jpg){width="88%"}
-\
-\
 [{{< meta title >}}]{.cover-title}
 
 [{{< meta subtitle >}}]{.cover-subtitle}
 
 [{{< meta series >}} · {{< meta date >}}]{.cover-note}
 
-
 Three options for sharing water when allocations fall, what each would cost, and who would gain.
-
 :::
 
 

@@ -624,7 +624,7 @@ export function typstCoverDefs(spec: TemplateSpec): string {
     `#let qw-abstract(body) = block(width: 100%, inset: (x: 2em), above: 1.4em, below: 1.4em, { set text(size: ${ptStr(spec.sizes.abstract)}); set align(left); set par(first-line-indent: 0pt, justify: true, spacing: 0.9em); body })`,
     '#let qw-abstract-title(body) = align(center, text(weight: "bold", body))',
     // The imprint sits at the foot of its page (the space above it fills the rest of the page).
-    `#let qw-imprint(body) = { v(1fr); set text(size: ${ptStr(spec.sizes.footnote)}); set par(first-line-indent: 0pt, justify: false); body }`,
+    `#let qw-imprint(body) = { v(1fr); [#metadata(none) <qw-quiet>]; set text(size: ${ptStr(spec.sizes.footnote)}); set par(first-line-indent: 0pt, justify: false); body }`,
   ];
   return lines.join('\n') + '\n';
 }
@@ -979,6 +979,58 @@ export function titlePageXml(xml: string): string | null {
   const at = m[1].search(/<w:(?:textDirection|bidi|rtlGutter|docGrid|printerSettings|sectPrChange)\b/);
   const inner = at < 0 ? `${m[1]}<w:titlePg />` : `${m[1].slice(0, at)}<w:titlePg />${m[1].slice(at)}`;
   return xml.slice(0, m.index) + m[0].replace(m[1], () => inner) + xml.slice(m.index + m[0].length);
+}
+
+/** Does the markdown have an `::: {.imprint}` div? */
+export function usesImprint(md: string): boolean {
+  return /^[ \t]*:{3,}[ \t]*\{[^}\n]*\.imprint\b[^}\n]*\}/m.test(md);
+}
+
+/**
+ * A Word file whose imprint page (and the cover before it) has no header or footer, as in Typst and the page
+ * view: the pages up to the end of the imprint become a section of their own with none. Only an imprint at the
+ * front (nothing but the cover before it). Null when there is nothing to do.
+ */
+export function imprintSectionDocx(docx: Buffer): Buffer | null {
+  const entries = readZip(docx);
+  const doc = entries.find((e) => e.name === 'word/document.xml');
+  if (!doc) return null;
+  const next = imprintSectionXml(doc.data().toString('utf8'));
+  if (!next) return null;
+  doc.replace(Buffer.from(next, 'utf8'));
+  return writeZip(entries);
+}
+
+/** document.xml with a section break after a front imprint (see imprintSectionDocx); null when there is none. */
+export function imprintSectionXml(xml: string): string | null {
+  const IMPRINT = /<w:pStyle w:val="Imprint"\s*\/>/g;
+  const first = xml.search(IMPRINT);
+  if (first < 0) return null;
+  const body = xml.indexOf('<w:body>');
+  if (body < 0 || body > first) return null;
+  // Only the cover before it: no other paragraph style (body text, headings, a title block).
+  const before = xml.slice(body, first);
+  for (const m of before.matchAll(/<w:pStyle w:val="([^"]*)"/g)) if (!/^(Cover|Imprint|Figure|CaptionedFigure|ImageCaption)/.test(m[1])) return null;
+  if (/<w:sectPr\b/.test(before)) return null;
+  let last = first;
+  for (let m = IMPRINT.exec(xml); m; m = IMPRINT.exec(xml)) last = m.index;
+  const end = xml.indexOf('</w:p>', last);
+  if (end < 0) return null;
+  const at = end + '</w:p>'.length;
+  const from = xml.lastIndexOf('<w:sectPr');
+  const final = from < at ? null : /^<w:sectPr\b[^>]*>([\s\S]*?)<\/w:sectPr>/.exec(xml.slice(from));
+  if (!final) return null;
+  final.index = from;
+  const keep = ['pgSz', 'pgMar', 'cols'].map((k) => new RegExp(`<w:${k}\\b[^>]*?(?:/>|>[\\s\\S]*?</w:${k}>)`).exec(final[1])?.[0] ?? '').join('');
+  // No header or footer references: the first section of a document then has none.
+  const sect = `<w:p><w:pPr><w:sectPr>${keep}</w:sectPr></w:pPr></w:p>`;
+  // The page break after the imprint becomes the section break (else it would leave an empty page).
+  const pb = /^\s*<w:p>\s*<w:r>\s*<w:br w:type="page"\s*\/>\s*<\/w:r>\s*<\/w:p>/.exec(xml.slice(at));
+  const tailFrom = pb ? at + pb[0].length : at;
+  // The cover is in that section now: the body's own first page shows its header and footer again.
+  const finalSect = final[0].replace(/<w:titlePg\b[^>]*\/>/, '');
+  const rest = xml.slice(tailFrom, final.index) + finalSect + xml.slice(final.index + final[0].length);
+  return xml.slice(0, at) + sect + rest;
 }
 
 /** Does the markdown have a `::: {.title-block}` div (a title block written in the document)? */

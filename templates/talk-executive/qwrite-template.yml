@@ -1,0 +1,49 @@
+# qwrite template: a sleek dark 16:9 executive keynote with geometric title and section backgrounds,
+# luminous cyan/amber accents, corner emblem logo and subtle footer.
+#
+# Replace assets/logo.png, assets/title-bg.png and assets/section-bg.png with your own brand graphics.
+
+name: talk-executive
+title: Keynote (visual)
+description: A dark 16:9 keynote deck with geometric cover and section graphics, luminous sky-blue and gold accents, corner logo and footer. Segoe UI, slide transitions.
+kind: slides
+
+slides:
+  aspect: "16:9"
+  slide-number: true
+  footer: "{{< meta title >}}"
+  logo: assets/logo.png
+  transition: slide
+  background: "#0F172A"
+  color: "#E2E8F0"
+  section-align: middle
+  title-slide:
+    background: "#0B1526"
+    color: "#FFFFFF"
+    image: assets/title-bg.png
+
+page:
+  margins: {top: 36pt, right: 54pt, bottom: 44pt, left: 54pt}
+
+fonts:
+  body: Segoe UI
+  heading: Segoe UI
+  mono: Consolas
+
+sizes:
+  body: 25
+  title: 52
+  subtitle: 26
+  h1: 48
+  h2: 36
+  h3: 28
+  table: 20
+  caption: 18
+  header-footer: 14
+
+colors:
+  heading: "#60C5F1"
+  link: "#F5B942"
+
+memory:
+  genre: [talk]

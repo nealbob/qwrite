@@ -1,0 +1,70 @@
+# qwrite template: an institutional / official technical report. A4 portrait, 2.5 cm margins, Calibri
+# typography, black headings (regular-weight large level-1 chapters, bold subheadings), numbered sections,
+# white cover with top agency lockup, bold title and rounded-corner hero photo, followed by an imprint page,
+# table of contents, booktabs tables, figures with captions above, callout boxes, equations and references.
+#
+# To customise for your own organisation, replace assets/cover-logos.png and assets/cover-photo.jpg and
+# update the footer text and front-matter metadata.
+
+name: official-report
+title: Official report
+description: A formal technical report with a white cover (agency logo lockup, bold title, authors and hero photo), imprint page, contents, numbered sections, captions above tables and figures, and running headers/footers. A4, Calibri 10.5 pt.
+
+page:
+  paper: a4
+  margins: {top: 2.5cm, right: 2.5cm, bottom: 2.5cm, left: 2.5cm}
+
+fonts:
+  body: Calibri
+  heading: Calibri
+  mono: Consolas
+
+sizes:
+  body: 10.5
+  title: 23
+  subtitle: 13
+  h1: 22
+  h2: 15
+  h3: 12
+  h4: 10.5
+  caption: 10
+  table: 9.5
+  footnote: 8.5
+  table-note: 8.5
+  header-footer: 9
+
+spacing:
+  line: 1.15
+  before: 0
+  after: 6pt
+  indent: 0
+  table-line: 1.05
+  table-padding: 3pt
+
+justify: false
+
+headings:
+  numbered: true
+  style: [normal, bold, bold, bold]
+  space-before: [24, 16, 12, 10]
+  space-after: [10, 6, 4, 3]
+
+captions:
+  table: above
+  figure: above
+  label: bold
+
+colors:
+  heading: "#000000"
+  link: "#0563C1"
+
+header:
+  center: "{title}"
+footer:
+  center: "NRI          {page}"
+
+cover:
+  image: full-width
+  align: left
+  top: 2cm
+  note: 10.5

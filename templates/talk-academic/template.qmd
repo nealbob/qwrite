@@ -1,0 +1,116 @@
+---
+title: Prices, Weather and Land Allocation
+subtitle: Evidence from a Longitudinal Farm Panel
+author: Ada Example and Ben Sample
+institute: Department of Economics, Example University
+date: December 2026
+date-format: "MMMM YYYY"
+bibliography: assets/references.bib
+citeproc: true
+format:
+  talk-academic-revealjs: default
+---
+
+::: {.cover}
+[{{< meta title >}}]{.cover-title}
+
+[{{< meta subtitle >}}]{.cover-subtitle}
+
+[{{< meta author >}}]{.cover-note}
+
+[{{< meta institute >}}]{.cover-note}
+
+[{{< meta date >}}]{.cover-note}
+:::
+
+## Outline
+
+1. Motivation and research question
+2. Theoretical framework and identification
+3. Data and empirical specification
+4. Main results and robustness
+5. Conclusion
+
+# Motivation
+
+## Research question
+
+How strongly does land allocation respond to expected relative prices when seasonal rainfall is uncertain?
+
+- Existing literature largely assumes static adjustments [@example2020]
+- Adjustment costs and rotation constraints create persistent dynamics
+- Using a 25-year farm-level panel, we separate **short-run** from **long-run** elasticities [@smith2023]
+
+::: notes
+Keep motivation tight: state the gap in the literature and preview the headline elasticity before moving to the model.
+:::
+
+# Model
+
+## Dynamic land allocation problem
+
+Each landholder $i$ chooses land share $x_{it} \in [0, 1]$ to maximise expected discounted profits:
+
+$$
+V_i(x_{i,t-1}, s_t) = \max_{x_{it}} \left\{ \pi_i(x_{it}, s_t) - \frac{\phi}{2}(x_{it} - x_{i,t-1})^2 + \beta\,\mathbb{E}_t\left[V_i(x_{it}, s_{t+1})\right] \right\}
+$$
+
+where $s_t = (p_t, w_t)$ denotes expected prices and weather, and $\phi > 0$ captures adjustment costs.
+
+::: {.callout-note title="Proposition 1 (Partial adjustment)" icon="false"}
+Under quadratic adjustment costs $\phi > 0$, the optimal response to a temporary price shock is strictly smaller than the response to a permanent shock of equal magnitude.
+:::
+
+::: notes
+Point out that setting $\phi = 0$ collapses the Euler equation to the standard static first-order condition.
+:::
+
+# Empirical results
+
+## Main estimates
+
+| Variable | (1) Pooled OLS | (2) Farm FE | (3) Dynamic FE |
+|:---------|---------------:|------------:|---------------:|
+| Log expected price ($\ln p_t$) | 0.412\*\*\* | 0.348\*\*\* | 0.219\*\*\* |
+| | (0.051) | (0.044) | (0.039) |
+| Lagged share ($x_{i,t-1}$) | — | — | 0.461\*\*\* |
+| | | | (0.032) |
+| Long-run elasticity | 0.412 | 0.348 | 0.406 |
+| Observations | 9,840 | 9,840 | 9,120 |
+
+::: notes
+Emphasise that while the impact elasticity drops to 0.22 once dynamics are included, the implied long-run elasticity is 0.41 — close to the static estimate.
+:::
+
+## Heterogeneity across regions
+
+:::: {.columns}
+::: {.column width="50%"}
+### High-rainfall zones
+
+- Impact elasticity: **0.28**
+- Faster adjustment ($\hat{\rho} = 0.38$)
+- Wider crop-switching margin
+:::
+
+::: {.column width="50%"}
+### Semi-arid zones
+
+- Impact elasticity: **0.14**
+- Slower adjustment ($\hat{\rho} = 0.56$)
+- Tighter agronomic constraints
+:::
+::::
+
+# Conclusion
+
+## Summary
+
+- Short-run supply response is roughly half the long-run elasticity
+- Adjustment dynamics explain substantial persistence after price shocks
+- Accounting for regional heterogeneity improves aggregate policy forecasts
+
+## References
+
+::: {#refs}
+:::

@@ -6,7 +6,7 @@ format:
 phone: 0400 000 000
 url: linkedin.com/in/ada-example
 email: ada.example@email.com
-address: sometown, someplace
+address: Sometown, Someplace
 ---
 
 # Dr Ada Example

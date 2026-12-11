@@ -15,7 +15,7 @@ format:
 ---
 
 ::: {.cover}
-![](assets/cover_alt.jpg)
+![](assets/cover.jpg)
 
 [{{< meta title >}}]{.cover-title}
 
@@ -35,7 +35,7 @@ Cite this report as: {{< meta author >}} ({{< meta year >}}), *{{< meta title >}
 {{< meta address >}}\
 {{< meta email >}}
 
-Cover picture: generated landscape (assets/cover_alt.png). Replace it with your own.
+Cover picture: assets/cover.jpg. Replace it with your own.
 :::
 
 {{< pagebreak >}}

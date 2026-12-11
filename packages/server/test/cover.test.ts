@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import YAML from 'yaml';
 import { normalizeTemplateSpec } from '@qwrite/core';
 import { spawnSync } from 'node:child_process';
-import { applyDocxCover, COVER_FILTER, coverCss, coverDivAttrs, coverDocumentXml, coverStylesXml, docxCoverStyles, quietIndexedMetaWarnings, solidPng, titlePageXml, typstCoverDefs, usesCover, usesTitleBlock } from '../src/cover.js';
+import { applyDocxCover, COVER_FILTER, coverCss, coverDivAttrs, coverDocumentXml, coverStylesXml, docxCoverStyles, imprintSectionXml, quietIndexedMetaWarnings, solidPng, titlePageXml, typstCoverDefs, usesCover, usesImprint, usesTitleBlock } from '../src/cover.js';
 import { extensionYml, hideTitleBlockStyles, listTemplates, makeTemplateThumbnail, newDocumentFromTemplate, patchDocumentXml, patchStylesXml, STARTER_FILE, typstPagePartial } from '../src/template.js';
 import { authorNames } from '../src/gallery.js';
 import { readZip, writeZip, zipEntry } from '../src/tableNote.js';
@@ -72,6 +72,25 @@ describe('cover generators', () => {
     const cover = titlePageXml('<w:body><w:sectPr><w:cols w:space="708" /><w:docGrid /></w:sectPr></w:body>')!;
     expect(cover).toContain('<w:titlePg /><w:docGrid />');
     expect(titlePageXml(cover)).toBeNull();
+  });
+
+  it('imprint page: no header or footer (Word section, Typst marker)', () => {
+    expect(usesImprint('::: {.imprint}\ntext\n:::')).toBe(true);
+    expect(usesImprint('::: {.cover}\n:::')).toBe(false);
+    const fin = '<w:sectPr><w:headerReference r:id="rId9" w:type="default" /><w:pgSz w:h="16838" w:w="11906" /><w:pgMar w:top="1417" /><w:cols w:space="708" /><w:titlePg /></w:sectPr>';
+    const pb = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+    const cover = '<w:p><w:pPr><w:pStyle w:val="CoverTitle" /></w:pPr><w:r><w:t>T</w:t></w:r></w:p>';
+    const imp = '<w:p><w:pPr><w:pStyle w:val="Imprint" /></w:pPr><w:r><w:t>(c)</w:t></w:r></w:p>';
+    const body = '<w:p><w:pPr><w:pStyle w:val="Heading1" /></w:pPr><w:r><w:t>H</w:t></w:r></w:p>';
+    const out = imprintSectionXml(`<w:document><w:body>${cover}${pb}${imp}${imp}\n    ${pb}${body}${fin}</w:body></w:document>`)!;
+    // The page break after the imprint becomes a section break with the page set-up and no header or footer.
+    expect(out).toContain(`${imp}${imp}<w:p><w:pPr><w:sectPr><w:pgSz w:h="16838" w:w="11906" /><w:pgMar w:top="1417" /><w:cols w:space="708" /></w:sectPr></w:pPr></w:p>${body}`);
+    // The body's section keeps its header and loses the cover's "different first page".
+    expect(out).toContain('<w:headerReference r:id="rId9" w:type="default" />');
+    expect(out).not.toContain('titlePg');
+    // An imprint after the text (a colophon) is left alone in Word.
+    expect(imprintSectionXml(`<w:document><w:body>${body}${imp}${fin}</w:body></w:document>`)).toBeNull();
+    expect(typstCoverDefs(s)).toContain('#let qw-imprint(body) = { v(1fr); [#metadata(none) <qw-quiet>];');
   });
 
   it('HTML: hides the title block and styles the cover', () => {
@@ -299,7 +318,22 @@ describe('starter documents', () => {
   it('the bundled templates with a starter are listed as such', async () => {
     const list = await listTemplates(tmp);
     const starters = list.filter((t) => t.starter).map((t) => t.name).sort();
-    expect(starters).toEqual(['brief', 'cv', 'cv-modern', 'letter', 'letter-modern', 'preprint', 'report', 'talk', 'talk-dark', 'working-paper']);
+    expect(starters).toEqual([
+      'brief',
+      'cv',
+      'cv-modern',
+      'letter',
+      'letter-modern',
+      'official-report',
+      'preprint',
+      'report',
+      'talk',
+      'talk-academic',
+      'talk-dark',
+      'talk-executive',
+      'talk-field',
+      'working-paper',
+    ]);
     expect(list.find((t) => t.name === 'report')!.card).toMatchObject({ widthMm: 210, heightMm: 297, cover: { image: 'full-bleed' } });
     for (const t of starters) {
       const text = await fs.readFile(path.join(BUNDLED_DIR, t, STARTER_FILE), 'utf8');
@@ -319,7 +353,7 @@ describe('starter documents', () => {
       zipEntry('word/_rels/document.xml.rels', Buffer.from('<Relationships></Relationships>')),
     ]);
     const r = await newDocumentFromTemplate(doc, 'report', BUNDLED_DIR, fake);
-    expect(r.copiedAssets).toEqual([path.join('assets', 'cover.png')]);
+    expect(r.copiedAssets).toEqual([path.join('assets', 'cover.jpg')]);
     expect(await fs.readFile(doc, 'utf8')).toContain('::: {.cover}');
     expect(fsSync.existsSync(path.join(tmp, '_extensions', 'qwrite', 'qwrite-cover.lua'))).toBe(true);
     await expect(newDocumentFromTemplate(doc, 'report', BUNDLED_DIR, fake)).rejects.toThrow(/already exists/);

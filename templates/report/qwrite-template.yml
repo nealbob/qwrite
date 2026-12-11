@@ -4,7 +4,7 @@
 # The cover is ordinary content at the top of the document (see template.qmd):
 #
 #   ::: {.cover}
-#   ![](assets/cover.png)
+#   ![](assets/cover.jpg)
 #
 #   [{{< meta title >}}]{.cover-title}
 #
@@ -14,7 +14,7 @@
 #   :::
 #
 # and `::: {.toc-here}` / `:::` puts the table of contents where it stands. Change the picture by
-# replacing assets/cover.png (any picture: it is cropped to fill the page).
+# replacing assets/cover.jpg (any picture: it is cropped to fill the page).
 
 name: report
 title: Report

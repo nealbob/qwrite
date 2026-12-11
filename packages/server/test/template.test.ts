@@ -260,7 +260,7 @@ describe('Typst, HTML and _extension.yml generators', () => {
     expect(t).toContain('(top: 2cm, right: 2cm, bottom: 2cm, left: 2cm)');
     // Literal text is a Typst string, `$` doubled for the Pandoc template; {title} is the template variable.
     expect(t).toContain('#"Cost $$5 \\"quoted\\" #tag "$if(title)$$title$$endif$');
-    expect(t).toContain('$if(page-numbering)$$else$  footer: { set text(size: 9pt); align(center)[#context counter(page).display()] },$endif$');
+    expect(t).toContain('$if(page-numbering)$$else$  footer: { set text(size: 9pt); context if query(<qw-quiet>).any((q) => q.location().page() == here().page()) { none } else { align(center)[#context counter(page).display("1")] } },$endif$');
     expect(t).toMatch(/#set par\(leading: [\d.]+pt, spacing: [\d.]+pt \+ 4pt, first-line-indent: 12pt\)/);
     expect(t).toContain('#show heading.where(level: 1): set text(size: 16pt, weight: "bold", style: "normal")');
     expect(t).toContain('#show heading: set text(font: ("Inter",)');
@@ -288,8 +288,8 @@ describe('Typst, HTML and _extension.yml generators', () => {
       filters: ['qwrite-typst.lua', 'qwrite-tables.lua', 'qwrite-right.lua', cover],
     });
     expect(f.typst.margin).toEqual({ top: '2cm', right: '2cm', bottom: '2cm', left: '2cm' });
-    // A footer (the default page number): Quarto's own page numbering is left alone.
-    expect(f.typst).not.toHaveProperty('page-numbering');
+    // Quarto's default page numbering is off, so the template's own footer (with its {page}) is drawn.
+    expect(f.typst['page-numbering']).toBe(false);
     expect(f.html).toEqual({ css: ['qwrite-template.css'], filters: ['qwrite-right.lua', cover] });
   });
 
@@ -404,7 +404,24 @@ describe('templates on disk', () => {
 
 describe('bundled templates', () => {
   it('have generated files that match their spec (run `qwrite template templates/<name>` after editing)', async () => {
-    const names = ['jqas', 'article', 'cv', 'cv-modern', 'letter', 'letter-modern', 'report', 'brief', 'preprint', 'working-paper', 'talk', 'talk-dark'];
+    const names = [
+      'article',
+      'brief',
+      'cv',
+      'cv-modern',
+      'letter',
+      'letter-modern',
+      'official-report',
+      'preprint',
+      'report',
+      'slides',
+      'talk',
+      'talk-academic',
+      'talk-dark',
+      'talk-executive',
+      'talk-field',
+      'working-paper',
+    ];
     for (const name of names) {
       const dir = path.join(BUNDLED_DIR, name);
       const text = await fs.readFile(path.join(dir, SPEC_FILE), 'utf8');
@@ -730,6 +747,20 @@ describe('slides (kind: slides)', () => {
       expect(text).not.toMatch(/talk-revealjs/);
       const ext = await fs.readFile(path.join(dir, '_extensions', 'qwrite', '_extension.yml'), 'utf8');
       expect(ext).toContain('revealjs:');
+    } finally {
+      await rmDir(dir);
+    }
+  });
+
+  it('a new document from the blank slides template is a blank Reveal.js deck', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'qwrite-blank-deck-'));
+    try {
+      await newDocumentFromTemplate(path.join(dir, 'deck.qmd'), 'slides', BUNDLED_DIR, fakeBase());
+      const text = await fs.readFile(path.join(dir, 'deck.qmd'), 'utf8');
+      expect(text).toMatch(/qwrite-revealjs: default/);
+      expect(text).not.toMatch(/qwrite-docx/);
+      const body = text.replace(/\r\n/g, '\n').replace(/^---\n[\s\S]*?\n---\n/, '');
+      expect(body.trim()).toBe('');
     } finally {
       await rmDir(dir);
     }

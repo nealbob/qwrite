@@ -21,7 +21,7 @@ import { addDefaultTableRules, unwrapDocxFloatTables } from './docxFloats.js';
 import { referenceDocPath } from './refdoc.js';
 import { TABLE_HEADER_FILTER, wantsTableHeaderFilter } from './tableHeader.js';
 import { formatKeys, hideTitleBlockStyles, OUTPUTS, refreshUsedTemplates, templateProvidesFilters, templateSpecFor } from './template.js';
-import { applyDocxCover, coverDivAttrs, coverFirstPage, quietIndexedMetaWarnings, usesCover, usesTitleBlock } from './cover.js';
+import { applyDocxCover, coverDivAttrs, coverFirstPage, imprintSectionDocx, quietIndexedMetaWarnings, usesCover, usesImprint, usesTitleBlock } from './cover.js';
 import { RIGHT_ALIGN_FILTER, usesAlignment } from './rightAlign.js';
 import { COLUMNS_FILTER, usesColumns } from './columns.js';
 import { CodeService, hasRunnableCode, pinKernel, quartoEnv } from './code.js';
@@ -407,6 +407,15 @@ ${source}`;
         }
       } catch (e) {
         notes.push(`QWrite: could not draw the cover picture and background in the Word file (${(e as Error).message}); the cover is as Quarto wrote it.`);
+      }
+    }
+    if (ok && ext === 'docx' && usesImprint(source)) {
+      // No header or footer on the imprint page (nor the cover before it), as in the PDF and the page view.
+      try {
+        const next = imprintSectionDocx(await fs.readFile(outPath));
+        if (next) await fs.writeFile(outPath, next);
+      } catch (e) {
+        notes.push(`QWrite: could not take the header and footer off the imprint page in the Word file (${(e as Error).message}).`);
       }
     }
     if (ok && ext === 'docx' && (usesTitleBlock(source) || usesCover(source))) {

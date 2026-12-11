@@ -1,0 +1,55 @@
+# qwrite template: an academic seminar presentation modelled on LaTeX Beamer defaults.
+# Classic 4:3 aspect ratio, white slides, Beamer royal-blue (#3333B3) titles and structure colour,
+# sans-serif text paired with serif mathematics, compact academic type sizes, footer and slide numbers.
+
+name: talk-academic
+title: Academic (Beamer)
+description: A 4:3 academic seminar deck modelled on LaTeX Beamer defaults. White slides, classic Beamer royal-blue headings, compact type, equations, tables and citations.
+kind: slides
+
+slides:
+  aspect: "4:3"
+  slide-number: true
+  footer: "{{< meta author >}} · {{< meta title >}}"
+  transition: none
+  background: "#FFFFFF"
+  color: "#111111"
+  section-align: middle
+  title-slide:
+    background: "#FFFFFF"
+
+page:
+  margins: {top: 26pt, right: 36pt, bottom: 32pt, left: 36pt}
+
+fonts:
+  body: Arial
+  heading: Arial
+  mono: Consolas
+
+sizes:
+  body: 20
+  title: 34
+  subtitle: 21
+  h1: 30
+  h2: 26
+  h3: 20
+  table: 16
+  caption: 15
+  footnote: 13
+  header-footer: 13
+
+spacing:
+  line: 1.15
+  after: 8pt
+
+headings:
+  style: [normal, normal, bold]
+  space-before: [0, 0, 10]
+  space-after: [10, 14, 6]
+
+colors:
+  heading: "#3333B3"
+  link: "#3333B3"
+
+memory:
+  genre: [talk]

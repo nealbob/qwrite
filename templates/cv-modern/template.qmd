@@ -3,7 +3,7 @@ format:
   cv-modern-docx: default
   cv-modern-typst: default
   cv-modern-html: default
-address: someplace, sometown
+address: Sometown, Someplace
 phone: 0400 000 000
 email: ada.example@email.com
 url: www.adaexample.com
@@ -11,7 +11,7 @@ url: www.adaexample.com
 
 ::::: columns
 ::: {.column width="32%"}
-![](assets/AI_headshot.png)
+![](assets/headshot.jpg)
 
 ## Profile
 
@@ -61,9 +61,3 @@ Data scientist who turns messy operational data into models people use. Five yea
 **Open bus timetable** (2024): a small open-source library for reading timetable data, used by two councils.
 :::
 :::::
-
-#
-
-##
-
-##

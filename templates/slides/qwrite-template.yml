@@ -1,0 +1,40 @@
+# qwrite template: a blank slide deck (16:9). Clean white slides, dark text, Arial, slide numbers.
+# Every new blank presentation starts here, matching "Blank document" for documents.
+
+name: slides
+title: Blank presentation
+description: An empty 16:9 slide deck in plain styles. White slides, Arial, slide numbers.
+kind: slides
+
+slides:
+  aspect: "16:9"
+  slide-number: true
+  transition: none
+  background: "#FFFFFF"
+  color: "#222222"
+  title-slide:
+    background: "#FFFFFF"
+    color: "#111111"
+
+page:
+  margins: {top: 36pt, right: 54pt, bottom: 36pt, left: 54pt}
+
+fonts:
+  body: Arial
+  heading: Arial
+  mono: Consolas
+
+sizes:
+  body: 26
+  title: 48
+  subtitle: 26
+  h1: 42
+  h2: 36
+  h3: 28
+
+colors:
+  heading: "#111111"
+  link: "#1F5A8A"
+
+memory:
+  genre: [talk]

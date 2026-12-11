@@ -166,7 +166,7 @@ describe('file dialog API', () => {
     const r = await call('POST', '/api/fs/save-as', { path: path.join(dir, 'annual 2027') });
     expect(r.json.path).toBe(path.join(dir, 'annual 2027', 'annual 2027.qmd'));
     const at = (...p: string[]) => fsSync.existsSync(path.join(dir, 'annual 2027', ...p));
-    expect(at('assets', 'cover.png') && at('_extensions', 'qwrite', 'qwrite-template.yml')).toBe(true);
+    expect(at('assets', 'cover.jpg') && at('_extensions', 'qwrite', 'qwrite-template.yml')).toBe(true);
     expect(at('annual.qmd')).toBe(false);
     expect(await fs.readFile(r.json.path, 'utf8')).toBe(await fs.readFile(first, 'utf8'));
   });
@@ -293,7 +293,7 @@ describe('new documents and text that predates the history', () => {
     const text = await fs.readFile(path.join(dir, 'annual', 'annual.qmd'), 'utf8');
     expect(text).toContain('qwrite-docx: default');
     expect(text).toContain('::: {.cover}');
-    expect(fsSync.existsSync(path.join(dir, 'annual', 'assets', 'cover.png'))).toBe(true);
+    expect(fsSync.existsSync(path.join(dir, 'annual', 'assets', 'cover.jpg'))).toBe(true);
     expect(fsSync.existsSync(path.join(dir, 'annual', '_extensions', 'qwrite', 'qwrite-template.yml'))).toBe(true);
     // Neither text nor template: refused.
     const none = await mcp('tools/call', { name: 'create_document', arguments: { path: path.join(dir, 'x.qmd'), rationale: 'nothing' } });

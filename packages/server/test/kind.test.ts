@@ -15,9 +15,11 @@ afterAll(async () => {
 describe('document and slide deck kinds', () => {
   it('lists bundled templates with their kind', async () => {
     const list = await listTemplates(await dir());
-    expect(list.find((t) => t.name === 'talk')?.kind).toBe('slides');
-    expect(list.find((t) => t.name === 'talk-dark')?.kind).toBe('slides');
+    expect(list[0]?.name).toBe('article');
+    expect(list[1]?.name).toBe('slides');
+    for (const s of ['slides', 'talk', 'talk-dark', 'talk-field', 'talk-executive', 'talk-academic']) expect(list.find((t) => t.name === s)?.kind, s).toBe('slides');
     expect(list.find((t) => t.name === 'report')?.kind).toBe('document');
+    expect(list.find((t) => t.name === 'official-report')?.kind).toBe('document');
   });
 
   it('marks a recent document a deck by its first format or its template', async () => {

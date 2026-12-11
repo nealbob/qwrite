@@ -30,4 +30,4 @@
 #let qw-tb-note(body) = text(size: 10pt, body)
 #let qw-abstract(body) = block(width: 100%, inset: (x: 2em), above: 1.4em, below: 1.4em, { set text(size: 10pt); set align(left); set par(first-line-indent: 0pt, justify: true, spacing: 0.9em); body })
 #let qw-abstract-title(body) = align(center, text(weight: "bold", body))
-#let qw-imprint(body) = { v(1fr); set text(size: 9pt); set par(first-line-indent: 0pt, justify: false); body }
+#let qw-imprint(body) = { v(1fr); [#metadata(none) <qw-quiet>]; set text(size: 9pt); set par(first-line-indent: 0pt, justify: false); body }

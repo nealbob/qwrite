@@ -1,0 +1,95 @@
+---
+title: Strategy and Systems Review
+subtitle: Quarterly briefing on performance, risk and delivery
+author: Strategy & Analytics Group
+date: December 2026
+date-format: "MMMM YYYY"
+format:
+  talk-executive-revealjs: default
+---
+
+::: {.cover align="left"}
+![](assets/logo.png){width="92px"}
+
+[{{< meta title >}}]{.cover-title}
+
+[{{< meta subtitle >}}]{.cover-subtitle}
+
+[{{< meta author >}} · {{< meta date >}}]{.cover-note}
+:::
+
+# Strategic context {background-image="assets/section-bg.png"}
+
+## Where we stand
+
+Delivery velocity improved across core programmes while operating costs remained within target.
+
+- Three flagship milestones delivered ahead of schedule
+- Automated reporting cut turnaround time by 60%
+- Capacity bottlenecks are now concentrated in two shared platforms
+
+::: notes
+Set the tone cleanly: strong execution overall, with two focused operational risks that need a decision today.
+:::
+
+## Core priorities
+
+::: {.incremental}
+- **Consolidate** fragmented data pipelines into a single platform.
+- **Standardise** quarterly forecasting and risk review workflows.
+- **Invest** in regional capability ahead of next year's rollout.
+:::
+
+::: notes
+Give one concrete example for each priority before moving into the metrics.
+:::
+
+# Performance overview {background-image="assets/section-bg.png"}
+
+## Programme metrics
+
+| Stream | Target | Actual | Status |
+|:-------|-------:|-------:|:-------|
+| Platform uptime | 99.5% | 99.8% | On track |
+| Cycle time (days) | 10.0 | 6.4 | Ahead |
+| Cost variance | 0.0% | -1.8% | Under budget |
+
+::: notes
+Point out that cycle time improvement came primarily from removing manual handoffs between teams.
+:::
+
+## Two paths for next quarter
+
+:::: {.columns}
+::: {.column width="50%"}
+### Option A: Incremental
+
+- Lower near-term disruption
+- Keeps legacy connectors until Q4
+- Moderate operational savings
+:::
+
+::: {.column width="50%"}
+### Option B: Unified cutover
+
+- Higher short-term coordination effort
+- Retires legacy tooling in Q2
+- Full efficiency gains this year
+:::
+::::
+
+::: notes
+Recommendation is Option B, provided the migration window is scheduled outside the mid-year reporting peak.
+:::
+
+# Decisions and next steps {background-image="assets/section-bg.png"}
+
+## Decisions requested today
+
+- Approve Option B migration schedule for Q2
+- Confirm resourcing for the shared data platform team
+- Set checkpoint review for 15 March
+
+## Questions
+
+Contact: **strategy@example.org**

@@ -1,7 +1,7 @@
 # qwrite template: a short policy brief. The cover page is a solid colour with a picture across the text
 # width and the title in white below it; then the contents and short, unnumbered sections in a sans-serif
 # face. The cover is ordinary content at the top of the document (see template.qmd); replace
-# assets/banner.png with any wide picture.
+# assets/banner.jpg with any wide picture.
 
 name: brief
 title: Policy brief
