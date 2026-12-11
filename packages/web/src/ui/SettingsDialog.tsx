@@ -2,7 +2,7 @@
  * Settings (the gear, or File > Settings…): two-column sidebar dialog with Editor preferences,
  * AI & tool Connections, Repository settings, Code execution, and Writing memory.
  */
-import { BookOpen, Code2, GitBranch, Plug, SlidersHorizontal, X } from 'lucide-react';
+import { BookOpen, Code2, FileText, GitBranch, Plug, X } from 'lucide-react';
 import { useEffect, useState, type ComponentType } from 'react';
 import { api, type ProfileInfo } from '../api';
 import { COPY } from '../copy';
@@ -18,7 +18,7 @@ import { SCHEMES } from '../source/themes';
 import { ZOOMS, setPagePrefs, usePagePrefs, type Zoom } from '../page/prefs';
 
 const TABS: Array<{ id: SettingsTab; label: string; Icon: ComponentType<{ 'aria-hidden'?: boolean }> }> = [
-  { id: 'editor', label: COPY.settings.tabs.editor, Icon: SlidersHorizontal },
+  { id: 'editor', label: COPY.settings.tabs.editor, Icon: FileText },
   { id: 'ai', label: COPY.settings.tabs.ai, Icon: Plug },
   { id: 'repository', label: COPY.settings.tabs.repository, Icon: GitBranch },
   { id: 'code', label: COPY.settings.tabs.code, Icon: Code2 },
@@ -136,6 +136,8 @@ function EditorSettings() {
   const numbers = useSourcePrefs((p) => p.lineNumbers);
   const wrap = useSourcePrefs((p) => p.wrap);
   const vim = useSourcePrefs((p) => p.vim);
+  const spell = useSourcePrefs((p) => p.spellcheck);
+  const hideComments = useSourcePrefs((p) => p.hideComments);
   const fontSize = useSourcePrefs((p) => p.fontSize);
   const path = useAppState((s) => s.payload?.path ?? '');
   const page = usePagePrefs(path);
@@ -173,6 +175,12 @@ function EditorSettings() {
           </SettingRow>
           <SettingRow label={COPY.settings.source.vim} description={COPY.settings.source.vimDesc}>
             <SettingSwitch label={COPY.settings.source.vim} checked={vim} onChange={(v) => setSourcePrefs({ vim: v })} />
+          </SettingRow>
+          <SettingRow label={COPY.settings.source.spellcheck} description={COPY.settings.source.spellcheckDesc}>
+            <SettingSwitch label={COPY.settings.source.spellcheck} checked={spell} onChange={(v) => setSourcePrefs({ spellcheck: v })} />
+          </SettingRow>
+          <SettingRow label={COPY.settings.source.hideComments} description={COPY.settings.source.hideCommentsDesc}>
+            <SettingSwitch label={COPY.settings.source.hideComments} checked={hideComments} onChange={(v) => setSourcePrefs({ hideComments: v })} />
           </SettingRow>
         </div>
       </div>

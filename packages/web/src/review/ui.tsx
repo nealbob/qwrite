@@ -8,7 +8,7 @@ import { desktop } from '../desktop';
 import { isDeck } from '../page/style';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/core';
-import { isSelf, type Change, type CommentThread } from '@qwrite/core/types';
+import { OUTSIDE_EDIT_AUTHOR, isSelf, type Change, type CommentThread } from '@qwrite/core/types';
 import { diffTokens, tokenize } from '@qwrite/core';
 import { COPY } from '../copy';
 import { api, type ResolvedComment } from '../api';
@@ -21,7 +21,7 @@ import { pointContext } from './comments';
 import { MentionInput, Mentions } from './MentionInput';
 import { mentionsAi } from './mentions';
 import { dateTime, rationale, relTime,showMine, threadForAi, threadIsAi, waitingForAi, type ReviewState, type ReviewView } from './review';
-import { byFilter, countsByAuthor, type AuthorBook } from './authors';
+import { byFilter, commentAuthors, countsByAuthor, threadMatchesFilter, type AuthorBook } from './authors';
 import { PageStatus } from '../ui/Page';
 import { ContextMenu } from '../ui/ContextMenu';
 import './review.css';
@@ -38,6 +38,37 @@ function useBook(): AuthorBook {
   useAppState((s) => s.payload?.user);
   return c.review.book();
 }
+
+/** The side panel's scrolling box around `el`, and the top edge below its sticky bar (if any). */
+function paneBox(el: HTMLElement): { box: HTMLElement; top: number } | null {
+  const box = el.closest('.qw-side-body') as HTMLElement | null;
+  if (!box) return null;
+  let top = box.getBoundingClientRect().top;
+  const bar = box.querySelector('.qw-sticky-bar') as HTMLElement | null;
+  if (bar) top = Math.max(top, bar.getBoundingClientRect().bottom);
+  return { box, top };
+}
+
+const CARD_GAP = 8;
+
+/**
+ * Scroll a card into the side panel so its start shows: a card that is cut off (above, below or
+ * under the sticky bar) is brought in with its top just below the bar, or with its bottom at the
+ * bottom edge when it fits and was below. `block: 'nearest'` left tall cards with their top hidden.
+ */
+export function revealCard(el: HTMLElement) {
+  const p = paneBox(el);
+  if (!p) return el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  const bottom = p.box.getBoundingClientRect().bottom;
+  const r = el.getBoundingClientRect();
+  if (r.top >= p.top && r.bottom <= bottom) return;
+  const room = bottom - p.top - 2 * CARD_GAP;
+  const delta = r.top < p.top || r.height > room ? r.top - (p.top + CARD_GAP) : r.bottom - bottom + CARD_GAP;
+  p.box.scrollBy({ top: delta, behavior: 'smooth' });
+}
+
+/** Last time a comment was activated (click in the page or pane): the pane does not follow the page scroll right after. */
+let lastActivated = 0;
 
 /** `cls` (AuthorBook classes) overrides the plain human/AI colour. */
 function AuthorChip({ name, ai, cls }: { name: string; ai: boolean; cls?: string }) {
@@ -168,14 +199,14 @@ function ChangeActions({ id, compact, ch }: { id: string; compact?: boolean; ch?
           <X aria-hidden />
           Reject
         </button>
-        {ch && (
+        {ch && ch.author === OUTSIDE_EDIT_AUTHOR && (
           <button
             className="qw-btn qw-btn-sm qw-btn-link"
             disabled={busy}
-            title="Credit this change to someone else (git history is not rewritten)"
+            title="Say who made this edit (it was made outside QWrite; git history is not rewritten)"
             onClick={(e) => (e.stopPropagation(), setAttr(!attr))}
           >
-            Change author…
+            Who made this?…
           </button>
         )}
       </div>
@@ -190,7 +221,9 @@ function ChangeCard({ ch, text }: { ch: Change; text: string }) {
   const hidden = useReview((s) => s.hidden[ch.id]);
   const ref = useRef<HTMLLIElement>(null);
   useEffect(() => {
-    if (active) ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (!active) return;
+    const id = requestAnimationFrame(() => ref.current && revealCard(ref.current));
+    return () => cancelAnimationFrame(id);
   }, [active]);
   const why = rationale(ch);
   return (
@@ -236,36 +269,62 @@ export function TrackSwitch() {
   );
 }
 
+/**
+ * Author filter shared by the Changes and Comments tabs: All / Mine / one entry per other author with
+ * pending changes or comments. It also limits which changes and comments are marked up in the page.
+ */
+function AuthorFilterBar() {
+  const c = useController();
+  const changes = useReview((s) => s.changes);
+  useReview((s) => s.filter);
+  useReview((s) => s.trackHuman);
+  useReview((s) => s.pendingTick);
+  const threads = useAppState((s) => s.threads);
+  const book = useBook();
+  const all = Object.values({ ...c.pendingThreads, ...threads });
+  const shown = c.review.effectiveFilter();
+  const mine = shown === 'human' || showMine(c.review.store.get().trackHuman, changes) || all.some((t) => threadMatchesFilter(t.entries, 'human', book));
+  const per: Array<{ name: string; cls: string }> = countsByAuthor(changes, book).map(({ name, cls }) => ({ name, cls }));
+  for (const a of commentAuthors(all, book)) if (!per.some((p) => p.name === a.name)) per.push(a);
+  const named = shown.startsWith('by:') ? shown.slice(3) : null;
+  if (named && !per.some((p) => p.name === named)) per.push({ name: named, cls: book.cls(named, 'ai') });
+  const opts: Array<[ReviewState['filter'], string, string?]> = [
+    ['all', 'All'],
+    ...(mine ? [['human', 'Mine', 'qw-by-human'] as [ReviewState['filter'], string, string]] : []),
+    ...per.map((p) => [byFilter(p.name), p.name, p.cls] as [ReviewState['filter'], string, string]),
+  ];
+  const cur = shown === 'ai' ? 'all' : shown;
+  return (
+    <div className="qw-seg qw-seg-authors" role="group" aria-label="Filter changes and comments by author">
+      {opts.map(([k, l, cls]) => (
+        <button
+          key={k}
+          className={cur === k ? 'is-active' : ''}
+          onClick={() => c.review.setFilter(k)}
+          title={k === 'all' ? 'All changes and comments' : `Only changes and comments by ${l === 'Mine' ? 'you' : l} (here and in the page)`}
+        >
+          {cls && <span className={`qw-dot ${cls}`} />}
+          {l}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function ChangesTab() {
   const c = useController();
   const changes = useReview((s) => s.changes);
-  const filter = useReview((s) => s.filter);
+  useReview((s) => s.filter);
   const confirm = useReview((s) => s.confirm);
   const busy = useReview((s) => s.busy);
   const selected = useReview((s) => s.selected.length);
-  const trackHuman = useReview((s) => s.trackHuman);
   const text = useAppState((s) => s.payload?.text ?? '');
-  const book = useBook();
-  const mine = showMine(trackHuman, changes);
-  // All / Mine / one entry per other author with pending changes (or the one filtered on).
-  const per = countsByAuthor(changes, book);
-  const named = filter.startsWith('by:') ? filter.slice(3) : null;
-  if (named && !per.some((p) => p.name === named)) per.push({ name: named, n: 0, cls: book.cls(named, 'ai') });
-  const shown = (mine || filter !== 'human') && filter !== 'ai' ? filter : 'all';
   const list = c.review.visibleChanges();
   const set = (p: Partial<ReviewState>) => c.review.store.set(p);
-  const opts: Array<[ReviewState['filter'], string, string?]> = [['all', 'All'], ...(mine ? [['human', 'Mine', 'qw-by-human'] as [ReviewState['filter'], string, string]] : []), ...per.map((p) => [byFilter(p.name), p.name, p.cls] as [ReviewState['filter'], string, string])];
   return (
     <div className="qw-review-tab">
       <div className="qw-review-bar">
-        <div className="qw-seg qw-seg-authors" role="group" aria-label="Filter by author">
-          {opts.map(([k, l, cls]) => (
-            <button key={k} className={shown === k ? 'is-active' : ''} onClick={() => set({ filter: k })} title={k === 'all' ? 'All changes' : `Changes by ${l === 'Mine' ? 'you' : l}`}>
-              {cls && <span className={`qw-dot ${cls}`} />}
-              {l}
-            </button>
-          ))}
-        </div>
+        <AuthorFilterBar />
         <div className="qw-nav">
           <button className="qw-btn qw-btn-sm qw-btn-icon" title="Previous change (Alt+[)" aria-label="Previous change" disabled={!list.length} onClick={() => c.review.step(-1)}>
             <ChevronUp aria-hidden />
@@ -359,7 +418,11 @@ function ThreadCard({ t, pending }: { t: CommentThread; pending: boolean }) {
   const [reply, setReply] = useState('');
   const ref = useRef<HTMLLIElement>(null);
   useEffect(() => {
-    if (active) ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (!active) return;
+    lastActivated = Date.now();
+    // After the reply box has rendered, so the card's full height is known.
+    const id = requestAnimationFrame(() => ref.current && revealCard(ref.current));
+    return () => cancelAnimationFrame(id);
   }, [active]);
   const anchor = t.anchor ? cleanMarkdown(t.anchor) : '';
   const doc = c.editor?.state.doc;
@@ -378,6 +441,7 @@ function ThreadCard({ t, pending }: { t: CommentThread; pending: boolean }) {
   return (
     <li
       ref={ref}
+      data-thread={t.id}
       className={`qw-card qw-thread-card ${firstCls}${active ? ' is-active' : ''}`}
       onClick={() => c.review.activateThread(t.id)}
     >
@@ -421,14 +485,74 @@ function ThreadCard({ t, pending }: { t: CommentThread; pending: boolean }) {
   );
 }
 
+/**
+ * Keep the Comments pane in step with the page: as the page scrolls, the first comment whose anchor
+ * is visible in the page is brought to the top of the pane. Paused while the pointer is over the
+ * pane, while typing in it, and just after a comment was activated (which scrolls on its own).
+ */
+function useFollowPage(listRef: { current: HTMLUListElement | null }, ids: string[]) {
+  const c = useController();
+  const key = ids.join('|');
+  const idsRef = useRef(ids);
+  idsRef.current = ids;
+  const mode = useAppState((s) => s.mode);
+  useEffect(() => {
+    if (mode !== 'visual') return;
+    const view = c.editor?.view;
+    const desk = view?.dom.closest('.qw-desk') as HTMLElement | null;
+    if (!view || !desk) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let last: string | null = null;
+    const follow = () => {
+      const list = listRef.current;
+      if (!list || view.isDestroyed) return;
+      const p = paneBox(list);
+      if (!p || p.box.matches(':hover') || p.box.contains(document.activeElement)) return;
+      if (Date.now() - lastActivated < 1200) return;
+      const top = desk.getBoundingClientRect().top;
+      const bottom = desk.getBoundingClientRect().bottom;
+      const inView = (id: string) => {
+        const el = view.dom.querySelector(`[data-cid="${CSS.escape(id)}"]`) as HTMLElement | null;
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        return r.bottom > top && r.top < bottom;
+      };
+      // The open comment stays in the pane while its text is in view; otherwise the first comment in view.
+      const active = c.store.get().activeThread;
+      let first: string | null = active && idsRef.current.includes(active) && inView(active) ? active : null;
+      if (!first) first = idsRef.current.find(inView) ?? null;
+      if (!first || first === last) return;
+      last = first;
+      const card = list.querySelector(`[data-thread="${CSS.escape(first)}"]`) as HTMLElement | null;
+      if (!card) return;
+      if (first === active) return revealCard(card);
+      const delta = card.getBoundingClientRect().top - (p.top + CARD_GAP);
+      if (Math.abs(delta) > 2) p.box.scrollBy({ top: delta, behavior: 'smooth' });
+    };
+    const onScroll = () => {
+      clearTimeout(timer);
+      timer = setTimeout(follow, 120);
+    };
+    desk.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      clearTimeout(timer);
+      desk.removeEventListener('scroll', onScroll);
+    };
+  }, [c, mode, key, listRef]);
+}
+
 export function CommentsTab() {
   const c = useController();
   useAppState((s) => s.threads);
   useAppState((s) => s.derived);
   useReview((s) => s.pendingTick);
   useReview((s) => s.unread);
-  const rows = c.review.orderedThreads();
+  useReview((s) => s.filter);
+  const all = c.review.orderedThreads();
+  const rows = all.filter((r) => c.review.threadVisible(r.thread));
   const nThreads = useAppState((s) => Object.keys(s.threads).length);
+  const listRef = useRef<HTMLUListElement>(null);
+  useFollowPage(listRef, rows.map((r) => r.thread.id));
   const [showResolved, setShowResolved] = useState(false);
   const [resolved, setResolved] = useState<ResolvedComment[]>([]);
   // The resolved history lives on the server; reload it when shown and when a thread is added or resolved.
@@ -454,8 +578,11 @@ export function CommentsTab() {
           <input type="checkbox" checked={showResolved} onChange={(e) => setShowResolved(e.target.checked)} /> Show resolved
         </label>
       </div>
-      {!rows.length && <p className="qw-muted">No open comments. Select text and press Ctrl+Alt+M to add one.</p>}
-      <ul className="qw-cards">
+      <div className="qw-review-bar">
+        <AuthorFilterBar />
+      </div>
+      {!rows.length && <p className="qw-muted">{all.length ? 'No comments by this author.' : 'No open comments. Select text and press Ctrl+Alt+M to add one.'}</p>}
+      <ul className="qw-cards" ref={listRef}>
         {rows.map((r) => (
           <ThreadCard key={r.thread.id} t={r.thread} pending={r.pending} />
         ))}
@@ -749,8 +876,18 @@ function ReviewStyles() {
   const active = useReview((s) => s.activeChange);
   const thread = useAppState((s) => s.activeThread);
   const flash = useReview((s) => s.flash);
+  const c = useController();
+  useReview((s) => s.filter);
+  useReview((s) => s.pendingTick);
+  useAppState((s) => s.threads);
   const esc = (s: string) => s.replace(/["\\]/g, '\\$&');
   let css = '';
+  // Comments filtered out by author: no highlight in the page.
+  for (const r of c.review.orderedThreads())
+    if (!c.review.threadVisible(r.thread)) {
+      const id = esc(r.thread.id);
+      css += `.qw-doc .qw-comment[data-cid="${id}"]{background:none;border-bottom-color:transparent;cursor:text}.qw-doc .qw-comment-point[data-cid="${id}"]{display:none}`;
+    }
   if (active) css += `.qw-doc [data-change="${esc(active)}"]{outline:2px solid rgba(60,90,140,.45);outline-offset:1px;border-radius:2px}`;
   if (thread) css += `.qw-doc .qw-comment[data-cid="${esc(thread)}"]{background:#f7dd77}.qw-doc .qw-comment-point[data-cid="${esc(thread)}"]{background:#c9a21c}`;
   if (flash) {
@@ -912,7 +1049,7 @@ export function StatusBar({ editor }: { editor: Editor | null }) {
     return names;
   }, [authorship]);
   const go = (tab: string, filter?: ReviewState['filter']) => {
-    if (filter) c.review.store.set({ filter });
+    if (filter) c.review.setFilter(filter);
     c.store.set({ sideTab: tab });
     setPanes({ right: true });
   };

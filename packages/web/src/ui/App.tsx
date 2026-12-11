@@ -75,7 +75,8 @@ export function App({ controller, extraTabs }: { controller: DocController; extr
     extensions,
     immediatelyRender: true,
     shouldRerenderOnTransaction: false,
-    editorProps: { attributes: { class: 'qw-doc', spellcheck: 'true' } },
+    // Spelling: QWrite's own checker (spell/pm.ts), not Chromium's.
+    editorProps: { attributes: { class: 'qw-doc', spellcheck: 'false' } },
   });
 
   useEffect(() => {

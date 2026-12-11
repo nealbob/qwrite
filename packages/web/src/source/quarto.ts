@@ -4,7 +4,9 @@
  * CriticMarkup comments and math. Regex based, applied to the visible ranges
  * only, and skipped inside code.
  */
-import { RangeSetBuilder, StateField } from '@codemirror/state';
+import { RangeSetBuilder, StateEffect, StateField } from '@codemirror/state';
+import { isCorrect, spellState } from '../spell/checker';
+import { SQUIGGLE, words } from '../spell/words';
 import { findMathRanges, type Range } from './mathRanges';
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
@@ -74,9 +76,150 @@ function build(view: EditorView): DecorationSet {
   }
   items.sort((x, y) => x.from - y.from || x.to - y.to);
   const b = new RangeSetBuilder<Decoration>();
-  for (const it of items) b.add(it.from, it.to, Decoration.mark({ class: it.cls }));
+  for (const it of items) b.add(it.from, it.to, PROSE.has(it.cls) ? proseMark(it.cls) : markFor(it.cls));
   return b.finish();
 }
+
+/** Marks for markup the spell checker should skip (citations, cross-references, math, shortcodes, div fences). */
+const marks = new Map<string, Decoration>();
+function markFor(cls: string): Decoration {
+  let m = marks.get(cls);
+  if (!m) marks.set(cls, (m = Decoration.mark({ class: cls, attributes: { spellcheck: 'false' } })));
+  return m;
+}
+/** Comment text and commented (anchored) text are prose: spell-checked. */
+const PROSE = new Set(['cm-qw-comment', 'cm-qw-anchor']);
+const proseMarks = new Map<string, Decoration>();
+function proseMark(cls: string): Decoration {
+  let m = proseMarks.get(cls);
+  if (!m) proseMarks.set(cls, (m = Decoration.mark({ class: cls })));
+  return m;
+}
+
+/** Syntax the spell checker skips: code, front matter, URLs, HTML, link targets, Pandoc attributes. */
+const NO_SPELL_NODE = /^(FencedCode|CodeBlock|InlineCode|CodeText|Frontmatter|FrontMatter|YAMLFrontMatter|URL|HTMLTag|HTMLBlock|Comment|CommentBlock|LinkLabel|Autolink)$/;
+const NO_SPELL_RE = [/\{[#.][^}\n]*\}/g, /\{[A-Za-z_-]+=[^}\n]*\}/g, /<!--[\s\S]*?-->/g, /^---$/gm, /\[\^[^\]\s]*\]/g];
+
+/** Ranges in [start, end) that are not prose: the syntax above, plus citations, cross-references, math, shortcodes and div fences. */
+function skipRanges(view: EditorView, start: number, end: number): Array<[number, number]> {
+  const items: Array<[number, number]> = [];
+  syntaxTree(view.state).iterate({
+    from: start,
+    to: end,
+    enter: (n) => {
+      if (NO_SPELL_NODE.test(n.name)) {
+        items.push([n.from, n.to]);
+        return false;
+      }
+    },
+  });
+  const text = view.state.sliceDoc(start, end);
+  for (const re of NO_SPELL_RE) {
+    re.lastIndex = 0;
+    for (let m: RegExpExecArray | null; (m = re.exec(text)); ) if (m[0]) items.push([start + m.index, start + m.index + m[0].length]);
+  }
+  for (const rule of RULES) {
+    if (PROSE.has(rule.cls)) continue;
+    rule.re.lastIndex = 0;
+    for (let m: RegExpExecArray | null; (m = rule.re.exec(text)); ) {
+      if (!m[0]) rule.re.lastIndex++;
+      else items.push([start + m.index, start + m.index + m[0].length]);
+    }
+  }
+  for (const r of view.state.field(mathField)) if (r.to > start && r.from < end) items.push([r.from, r.to]);
+  // The YAML front matter block at the very top (whatever the grammar calls it).
+  const fm = /^---\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(view.state.sliceDoc(0, Math.min(view.state.doc.length, 20000)));
+  if (fm && start < fm[0].length) items.push([0, fm[0].length]);
+  return items;
+}
+
+const misspelt = Decoration.mark({ class: 'cm-qw-misspelt' });
+const spellRefresh = StateEffect.define<null>();
+
+/** Underlines for misspelt words on screen, except the word being typed at `typing`. */
+function buildSpell(view: EditorView, typing: number | null): DecorationSet {
+  const b = new RangeSetBuilder<Decoration>();
+  const doc = view.state.doc;
+  let last = 0;
+  for (const { from, to } of view.visibleRanges) {
+    const start = Math.max(doc.lineAt(from).from, last);
+    const end = doc.lineAt(to).to;
+    if (start >= end) continue;
+    last = end;
+    let text = view.state.sliceDoc(start, end);
+    for (const [f, t] of skipRanges(view, start, end)) {
+      const a = Math.max(f, start) - start;
+      const z = Math.min(t, end) - start;
+      if (a < z) text = text.slice(0, a) + ' '.repeat(z - a) + text.slice(z);
+    }
+    for (const w of words(text)) {
+      const f = start + w.from;
+      const t = start + w.to;
+      if (typing !== null && f < typing && typing <= t) continue;
+      if (!isCorrect(w.word)) b.add(f, t, misspelt);
+    }
+  }
+  return b.finish();
+}
+
+const spellPlugin = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    typing: number | null = null;
+    off: () => void;
+    constructor(view: EditorView) {
+      this.decorations = buildSpell(view, null);
+      this.off = spellState.subscribe(() => queueMicrotask(() => view.dispatch({ effects: spellRefresh.of(null) })));
+    }
+    update(u: ViewUpdate) {
+      const sel = u.state.selection.main;
+      // The word under a caret that is typing stays clean until the caret leaves it.
+      const typing =
+        u.docChanged && sel.empty && u.transactions.some((tr) => tr.isUserEvent('input.type') || tr.isUserEvent('delete'))
+          ? sel.head
+          : u.docChanged || u.selectionSet
+            ? null
+            : this.typing;
+      const refresh = u.transactions.some((tr) => tr.effects.some((e) => e.is(spellRefresh)));
+      if (refresh || typing !== this.typing || u.docChanged || u.viewportChanged || syntaxTree(u.startState) !== syntaxTree(u.state)) {
+        this.typing = typing;
+        this.decorations = buildSpell(u.view, typing);
+      }
+    }
+    destroy() {
+      this.off();
+    }
+  },
+  { decorations: (v) => v.decorations },
+);
+
+/** The underlined misspelling at `pos`, if any. */
+export function misspeltAt(view: EditorView, pos: number): { from: number; to: number; word: string } | null {
+  let hit: { from: number; to: number; word: string } | null = null;
+  view.plugin(spellPlugin)?.decorations.between(pos, pos, (from, to) => {
+    hit = { from, to, word: view.state.sliceDoc(from, to).replace(/’/g, "'") };
+    return false;
+  });
+  return hit;
+}
+
+/**
+ * Spell checking in the source editor: QWrite's own checker on prose (Chromium's is switched off:
+ * it only checks the paragraph being typed in, so pasted, loaded or edited-in-place words go unchecked).
+ */
+export function sourceSpellcheck(on: boolean) {
+  return on ? [EditorView.contentAttributes.of({ spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off' }), spellPlugin, spellTheme] : [EditorView.contentAttributes.of({ spellcheck: 'false' })];
+}
+
+const spellTheme = EditorView.baseTheme({
+  '.cm-qw-misspelt': {
+    backgroundImage: SQUIGGLE,
+    backgroundRepeat: 'repeat-x',
+    backgroundPosition: 'left bottom',
+    backgroundSize: '6px 3px',
+    paddingBottom: '1px',
+  },
+});
 
 const quartoPlugin = ViewPlugin.fromClass(
   class {

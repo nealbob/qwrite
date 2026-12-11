@@ -47,8 +47,10 @@
     "@uiw/codemirror-theme-github": "^4.25.12",
     "@uiw/codemirror-theme-solarized": "^4.25.12",
     "codemirror": "^6.0.1",
+    "dictionary-en-au": "^3.0.0",
     "katex": "^0.16.11",
     "lucide-react": "^1.79.0",
+    "nspell": "^2.1.5",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

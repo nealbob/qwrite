@@ -420,6 +420,7 @@ describe('bundled templates', () => {
       'talk-dark',
       'talk-executive',
       'talk-field',
+      'talk-studio',
       'working-paper',
     ];
     for (const name of names) {
@@ -708,6 +709,7 @@ describe('slides (kind: slides)', () => {
     expect(scss).toContain('.reveal h2 { font-size: 38px;');
     expect(scss).toContain('$presentation-heading-color: #1F3A5F;');
     expect(scss).toMatch(/#title-slide[^{]*\{ color: #FFFFFF; \}/);
+    expect(scss).toContain('.reveal:has(.slides section.present:is(#title-slide, .qw-cover-slide, .title-slide)) .footer');
   });
 
   it("renames slide formats with the template, and exports a deck's HTML as its slides", () => {

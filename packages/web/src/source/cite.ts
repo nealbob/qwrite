@@ -181,9 +181,13 @@ function missingDecorations(view: EditorView): DecorationSet {
   const b = new RangeSetBuilder<Decoration>();
   if (!ctx.loaded || !ctx.ids.size) return b.finish();
   const mark = Decoration.mark({ class: 'cm-qw-cite-missing' });
+  let last = 0;
   for (const { from, to } of view.visibleRanges) {
-    const start = view.state.doc.lineAt(from).from;
+    // Visible ranges widened to whole lines can share a line (a fold): don't add its keys twice.
+    const start = Math.max(view.state.doc.lineAt(from).from, last);
     const end = view.state.doc.lineAt(to).to;
+    if (start >= end) continue;
+    last = end;
     for (const k of findKeys(view.state.sliceDoc(start, end), start)) {
       if (XREF_LABEL.test(k.key) || ctx.ids.has(k.key) || inCode(view.state, k.from)) continue;
       b.add(k.from, k.to, mark);

@@ -9,6 +9,10 @@ export interface SourcePrefs {
   vim: boolean;
   /** Editor font size in px (Ctrl+= / Ctrl+- in source mode). */
   fontSize: number;
+  /** Check spelling (prose only: code, YAML, citations, math and markup are skipped). */
+  spellcheck: boolean;
+  /** Collapse CriticMarkup comments to markers (right-click > Hide comments). */
+  hideComments: boolean;
 }
 
 /** The source font sizes offered, and stepped through by the zoom keys. */
@@ -23,7 +27,7 @@ export function stepSourceFontSize(size: number, dir: 1 | -1): number {
 }
 
 const KEY = 'qwrite.source.prefs';
-const DEFAULTS: SourcePrefs = { scheme: DEFAULT_SCHEME, lineNumbers: true, wrap: true, vim: false, fontSize: DEFAULT_SOURCE_FONT_SIZE };
+const DEFAULTS: SourcePrefs = { scheme: DEFAULT_SCHEME, lineNumbers: true, wrap: true, vim: false, fontSize: DEFAULT_SOURCE_FONT_SIZE, spellcheck: true, hideComments: false };
 
 function load(): SourcePrefs {
   try {
@@ -34,6 +38,8 @@ function load(): SourcePrefs {
       wrap: typeof j.wrap === 'boolean' ? j.wrap : DEFAULTS.wrap,
       vim: typeof j.vim === 'boolean' ? j.vim : DEFAULTS.vim,
       fontSize: SOURCE_FONT_SIZES.includes(j.fontSize) ? j.fontSize : DEFAULTS.fontSize,
+      spellcheck: typeof j.spellcheck === 'boolean' ? j.spellcheck : DEFAULTS.spellcheck,
+      hideComments: typeof j.hideComments === 'boolean' ? j.hideComments : DEFAULTS.hideComments,
     };
   } catch {
     return { ...DEFAULTS };

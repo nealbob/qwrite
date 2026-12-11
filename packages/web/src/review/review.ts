@@ -17,7 +17,7 @@ import { Store } from '../state/store';
 import type { DocController } from '../editor/controller';
 import { addCommentTr, commentAnchors, commentMarkupRanges, isAiHandle, isCommentOnlyChange } from './comments';
 import { reviewKey, requestRecompute } from './plugin';
-import { AuthorBook, matchesFilter, type AuthorFilter } from './authors';
+import { AuthorBook, matchesFilter, threadMatchesFilter, type AuthorFilter } from './authors';
 
 export type ReviewView = 'markup' | 'none' | 'authorship';
 export type { AuthorFilter };
@@ -354,7 +354,7 @@ export class ReviewController {
     this.doc.toast(`${who} made ${fresh.length} change${fresh.length > 1 ? 's' : ''}`, {
       label: 'Review',
       run: () => {
-        this.store.set({ filter: 'all' });
+        this.setFilter('all');
         this.doc.store.set({ sideTab: 'changes' });
         this.focusChange(fresh[0].id);
       },
@@ -523,10 +523,28 @@ export class ReviewController {
   // ---------------------------------------------------------------- navigation
 
   visibleChanges(): Change[] {
-    const { changes, filter, trackHuman } = this.store.get();
-    // The "Mine" filter is hidden while the human is untracked and has nothing pending.
-    const f = filter === 'human' && !showMine(trackHuman, changes) ? 'all' : filter;
+    const { changes } = this.store.get();
+    const f = this.effectiveFilter();
     return f === 'all' ? changes : changes.filter((c) => matchesFilter(c, f));
+  }
+
+  /** The author filter as applied ("Mine" falls back to All while it is hidden: untracked with nothing pending and no comments of yours). */
+  effectiveFilter(): AuthorFilter {
+    const { changes, filter, trackHuman } = this.store.get();
+    if (filter !== 'human' || showMine(trackHuman, changes)) return filter;
+    const threads = Object.values({ ...this.doc.pendingThreads, ...this.doc.store.get().threads });
+    return threads.some((t) => threadMatchesFilter(t.entries, 'human', this.book())) ? filter : 'all';
+  }
+
+  /** Does a comment thread pass the author filter (shared by the Changes and Comments tabs and the page)? */
+  threadVisible(t: CommentThread): boolean {
+    return threadMatchesFilter(t.entries, this.effectiveFilter(), this.book());
+  }
+
+  /** Filter changes and comments by author, in the side panel and in the page. */
+  setFilter(filter: AuthorFilter) {
+    this.store.set({ filter });
+    this.recompute();
   }
 
   // ---------------------------------------------------------------- authors
@@ -634,6 +652,9 @@ export class ReviewController {
   activateThread(id: string | null, scroll = true) {
     this.doc.store.set({ activeThread: id });
     if (!id) return;
+    // A comment hidden by the author filter is opened anyway: show everything again.
+    const t = this.doc.pendingThreads[id] ?? this.doc.store.get().threads[id];
+    if (t && !this.threadVisible(t)) this.setFilter('all');
     if (this.store.get().unread[id]) {
       const unread = { ...this.store.get().unread };
       delete unread[id];

@@ -1,11 +1,11 @@
-# qwrite template: a short policy brief. The cover page is a solid colour with a picture across the text
-# width and the title in white below it; then the contents and short, unnumbered sections in a sans-serif
-# face. The cover is ordinary content at the top of the document (see template.qmd); replace
-# assets/banner.jpg with any wide picture.
+# qwrite template: a short policy brief. The cover page is a solid colour with an edge-to-edge picture
+# spanning the full page width and the title in white below it; then the contents and short, unnumbered
+# sections in a sans-serif face. The cover is ordinary content at the top of the document (see template.qmd);
+# replace assets/banner.jpg with any wide picture.
 
 name: brief
 title: Policy brief
-description: A short policy brief. A coloured cover page with a wide picture above a white title, then the contents and unnumbered sections. A4, Arial 10.5 pt, teal headings.
+description: A short policy brief. A coloured cover page with a full-page-width picture above a white title, then unnumbered sections. A4, Arial 10.5 pt, teal headings.
 
 page:
   paper: a4
@@ -60,9 +60,9 @@ footer:
   right: "{page}"
 
 cover:
-  image: full-width       # the picture spans the text width, above the title
+  image: page-width       # the picture spans the page from edge to edge, above the title
   background: "#0F4C5C"
   color: "#FFFFFF"
   align: left
-  top: 3.2cm
+  top: 2.6cm
   note: 10.5

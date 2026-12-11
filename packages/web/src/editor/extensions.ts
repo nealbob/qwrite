@@ -35,6 +35,7 @@ import { codeBlockView, codeHighlightPlugin } from './codeBlock';
 import { findPlugin } from '../find/pmFind';
 import { selectAllTitlePlugin } from '../find/metaFind';
 import { columnsPlugin } from './columns';
+import { spellPlugin } from '../spell/pm';
 
 type ViewComponent = Parameters<typeof ReactNodeViewRenderer>[0];
 
@@ -162,6 +163,7 @@ export function editorExtensions(c: DocController): AnyExtension[] {
     },
     addProseMirrorPlugins() {
       return [
+        spellPlugin(),
         suggestPlugin({
           onChange: (m, view) => c.onSuggestChange(m, view),
           onKeyDown: (e) => c.onSuggestKey(e),

@@ -22,7 +22,7 @@
  */
 import { parseFontSize, parseLength } from './lengths';
 import { paperSize, type Paper } from './paper';
-import type { ReferenceDocStyle, SectionAlign, TemplateCover, TemplateSpec } from '@qwrite/core/types';
+import type { ReferenceDocStyle, SectionAlign, TemplateCover, TemplateHeaderFooter, TemplateSpec } from '@qwrite/core/types';
 import { defaultCover, isSlideFormat, splitExtensionFormat } from '@qwrite/core';
 
 export type PreviewTarget = 'pdf' | 'docx' | 'html';
@@ -90,6 +90,11 @@ export interface PageStyle {
   cover?: TemplateCover | null;
   /** A deck (docs/SLIDES_PLAN.md): the sheet is one slide, slides start at headings and `---`. Null for a document. */
   slides?: SlideView | null;
+  /**
+   * A template's header and footer (text with `{page}` etc.) and their size, drawn in the page margins as Word and
+   * Typst print them. Undefined / null: only a page number at the foot (no template).
+   */
+  running?: { header: TemplateHeaderFooter; footer: TemplateHeaderFooter; sizePt: number } | null;
 }
 
 export interface SlideView {
@@ -388,9 +393,16 @@ export function derivePageStyle(
     // A `reference-doc:` in the front matter replaces the template's (as in Quarto).
     const ref = refDoc ?? (spec ? templateReferenceStyle(spec) : null);
     const out = ref ? applyReferenceDoc(style, ref) : style;
-    return { ...(spec && !has(s, 'number-sections') ? { ...out, sectionNumbers: { ...out.sectionNumbers, enabled: spec.headings.numbered } } : out), cover };
+    // The template's header and footer are in its reference.docx; a reference-doc of the front matter has its own.
+    const running = spec && !refDoc ? { header: spec.header, footer: spec.footer, sizePt: spec.sizes.headerFooter } : null;
+    return { ...(spec && !has(s, 'number-sections') ? { ...out, sectionNumbers: { ...out.sectionNumbers, enabled: spec.headings.numbered } } : out), cover, running };
   }
-  return { ...(spec && (engine === 'typst' || engine === 'html') ? applyTemplate(style, spec, s) : style), cover };
+  // Typst: a `page-numbering` in the front matter replaces the template's footer with Quarto's page number.
+  const running =
+    spec && engine === 'typst'
+      ? { header: spec.header, footer: !has(s, 'page-numbering') ? spec.footer : [false, 'false', null, ''].includes(opt(s, 'page-numbering') as never) ? { left: '', center: '', right: '' } : { left: '', center: '{page}', right: '' }, sizePt: spec.sizes.headerFooter }
+      : null;
+  return { ...(spec && (engine === 'typst' || engine === 'html') ? applyTemplate(style, spec, s) : style), cover, running };
 }
 
 const has = (s: Scope, name: string) => opt(s, name) != null;

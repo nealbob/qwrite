@@ -27,6 +27,7 @@ $presentation-line-height: 1.8;
 .reveal table { font-size: 11px; }
 .reveal .footnotes, .reveal .aside-footnotes { font-size: 10px; }
 .reveal .footer { font-size: 11px; }
+.reveal:has(.slides section.present:is(#title-slide, .qw-cover-slide, .title-slide)) .footer, .reveal .pdf-page:has(section:is(#title-slide, .qw-cover-slide, .title-slide)) .footer { display: none; }
 .reveal .slide-number { font-size: 11px; }
 #title-slide .title { font-size: 18px; }
 #title-slide .subtitle { font-size: 13px; }

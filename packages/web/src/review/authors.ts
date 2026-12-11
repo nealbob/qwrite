@@ -107,3 +107,25 @@ export function countsByAuthor(changes: Change[], book: AuthorBook): Array<{ nam
     })
     .map(([name, n]) => ({ name, n, cls: book.cls(name, 'ai') }));
 }
+
+/** Does a comment thread match an author filter? Matches when anyone in the thread (opener or a reply) is that author. */
+export function threadMatchesFilter(entries: Array<{ author?: string }>, f: AuthorFilter, book: AuthorBook): boolean {
+  if (f === 'all') return true;
+  return entries.some((e) => {
+    const h = book.handle(e.author);
+    if (f === 'human') return h.human;
+    if (f === 'ai') return !h.human;
+    return !h.human && h.name === f.slice(3);
+  });
+}
+
+/** Non-self authors of comment threads, in first-seen order, with their colour classes. */
+export function commentAuthors(threads: Array<{ entries: Array<{ author?: string }> }>, book: AuthorBook): Array<{ name: string; cls: string }> {
+  const out = new Map<string, string>();
+  for (const t of threads)
+    for (const e of t.entries) {
+      const h = book.handle(e.author);
+      if (!h.human && !out.has(h.name)) out.set(h.name, h.cls);
+    }
+  return [...out].map(([name, cls]) => ({ name, cls }));
+}

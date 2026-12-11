@@ -17,7 +17,7 @@ describe('document and slide deck kinds', () => {
     const list = await listTemplates(await dir());
     expect(list[0]?.name).toBe('article');
     expect(list[1]?.name).toBe('slides');
-    for (const s of ['slides', 'talk', 'talk-dark', 'talk-field', 'talk-executive', 'talk-academic']) expect(list.find((t) => t.name === s)?.kind, s).toBe('slides');
+    for (const s of ['slides', 'talk', 'talk-dark', 'talk-field', 'talk-executive', 'talk-academic', 'talk-studio']) expect(list.find((t) => t.name === s)?.kind, s).toBe('slides');
     expect(list.find((t) => t.name === 'report')?.kind).toBe('document');
     expect(list.find((t) => t.name === 'official-report')?.kind).toBe('document');
   });

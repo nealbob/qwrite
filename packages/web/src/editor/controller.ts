@@ -41,6 +41,10 @@ export interface SourceView {
   selectionText(): string;
   /** Put the cursor at offset `pos` and scroll it to the top. */
   goTo(pos: number): void;
+  /** The underlined misspelling at a screen point, if any. */
+  misspeltAt(x: number, y: number): { from: number; to: number; word: string } | null;
+  /** Replace [from, to) with `text` (a spelling correction). */
+  replace(from: number, to: number, text: string): void;
 }
 
 export class DocController {

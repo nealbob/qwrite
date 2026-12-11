@@ -9,7 +9,8 @@ import { useStore } from '../state/store';
 import { derivePageStyle, deriveSlideStyle, isDeck, pageTarget } from '../page/style';
 import { sheetGeometry, styleToVars } from '../page/css';
 import { fitScale, getPagePrefs, setPagePrefs, stepZoom, usePagePrefs } from '../page/prefs';
-import { pageAt, pageConfig, pageLayout } from '../page/plugin';
+import { fillRunning, pageAt, pageConfig, pageLayout, refreshRunning, type Running } from '../page/plugin';
+import { RunningEditor } from './RunningEditor';
 import { installLinkClicks } from './links';
 import { api } from '../api';
 import type { PandocBlock, ReferenceDocStyle } from '@qwrite/core/types';
@@ -17,7 +18,7 @@ import { stringify } from '../pandoc/text';
 import { resolveMetaFields } from '../pandoc/shortcode';
 import { rectOf } from '../editor/nodeviews/common';
 import { fileUrl } from '../editor/schema';
-import { useTemplateSpecs } from './templateStatus';
+import { useTemplateSpecs, useTemplateStatus } from './templateStatus';
 import { isMac } from './modeKey';
 import { setPanes } from './panes';
 import { installSingleSlide } from '../page/singleSlide';
@@ -562,16 +563,30 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
   const incremental = !!style.slides?.incremental;
   const sectionAlign = style.slides?.sectionAlign ?? 'middle';
   const pages = useStore(pageLayout, (l) => l.pages);
+  const quietKey = useStore(pageLayout, (l) => (l.quiet ?? []).join());
   const wrapRef = useRef<HTMLDivElement>(null);
   const articleRef = useRef<HTMLElement>(null);
+  // A template's header and footer, with the values of their {title} and {author} fields.
+  const editableStyles = !!useTemplateStatus()?.used[0];
+  const runningKey = style.running && !style.slides ? JSON.stringify([style.running.header, style.running.footer, metaString(meta?.title), metaAuthors(meta?.author).join(', '), editableStyles]) : '';
+  const running = useMemo<Running | null>(() => {
+    if (!runningKey) return null;
+    const [header, footer, title, author, editable] = JSON.parse(runningKey);
+    return { header, footer, title, author, editable };
+  }, [runningKey]);
   const [fit, setFit] = useState(1);
   const single = !!style.slides && paging && prefs.slideView === 'single';
 
   useEffect(() => installLinkClicks(), []);
 
   useEffect(() => {
-    pageConfig.set({ paging, contentHpx: geo.contentHpx, secDepth, slideLevel, slideNumbers, slideFooter, slideLogo, incremental, sectionAlign });
-  }, [paging, geo.contentHpx, secDepth, slideLevel, slideNumbers, slideFooter, slideLogo, incremental, sectionAlign]);
+    pageConfig.set({ paging, contentHpx: geo.contentHpx, secDepth, slideLevel, slideNumbers, slideFooter, slideLogo, incremental, sectionAlign, running });
+  }, [paging, geo.contentHpx, secDepth, slideLevel, slideNumbers, slideFooter, slideLogo, incremental, sectionAlign, running]);
+  // The header and footer text, a field's value or the page count changed: draw them again on every page.
+  useEffect(() => {
+    const article = articleRef.current;
+    if (article) refreshRunning(article);
+  }, [running, pages, paging, quietKey]);
 
   // "Fit width": scale so the sheet fills the desk, never above 100%. A deck: "Fit slide", the whole slide in the
   // desk (as large as it fits, also above 100%).
@@ -674,14 +689,26 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
         <EditorContent editor={editor} />
         <ReferencesSection />
         <FootnotesSection editor={editor} />
+        {paging && !style.slides && running && <RunningSlot which="header" page={1} className="qw-hf-first" />}
         {paging && !style.slides && (
           <div className="qw-pgb-last" contentEditable={false}>
-            <span className="qw-pgb-num">{pages}</span>
+            <RunningSlot which="footer" page={pages} />
           </div>
         )}
       </article>
+      {paging && running?.editable && <RunningEditor article={articleRef} />}
     </div>
   );
+}
+
+/** The first page's header or the last page's footer: filled in as the ones in the page breaks (page/plugin.ts). */
+function RunningSlot({ which, page, className }: { which: 'header' | 'footer'; page: number; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const running = useStore(pageConfig, (c) => c.running);
+  useEffect(() => {
+    if (ref.current) fillRunning(ref.current);
+  }, [which, page, className, running]);
+  return <div ref={ref} data-hf={which} data-page={page} data-extra={className} contentEditable={false} />;
 }
 
 /** "Page X of Y" for the cursor, in the status bar. */

@@ -6,7 +6,8 @@ import { search, searchKeymap, highlightSelectionMatches } from '@codemirror/sea
 import { vim, Vim } from '@replit/codemirror-vim';
 import { useController } from './context';
 import { sourceLanguage } from '../source/language';
-import { quartoDecorations, quartoTheme } from '../source/quarto';
+import { misspeltAt, quartoDecorations, quartoTheme, sourceSpellcheck } from '../source/quarto';
+import { commentClick, hiddenComments } from '../source/hideComments';
 import { schemeById } from '../source/themes';
 import { sourcePrefs } from '../source/prefs';
 import { headingLevel, insertLink, sourceAlign, sourceStyle, wrapInline, type SourceCommand } from '../source/commands';
@@ -58,11 +59,20 @@ export function SourceEditor({ active = true }: { active?: boolean }) {
     const numbers = new Compartment();
     const wrap = new Compartment();
     const vimC = new Compartment();
+    const spell = new Compartment();
+    const hide = new Compartment();
     // :w saves now (otherwise autosave only)
     Vim.defineEx('write', 'w', () => void c.flush().catch(() => {}));
     const prefsExt = () => {
       const p = sourcePrefs.get();
-      return { scheme: schemeById(p.scheme).extension, numbers: p.lineNumbers ? lineNumbers() : [], wrap: p.wrap ? EditorView.lineWrapping : [], vim: p.vim ? vim() : [] };
+      return {
+        scheme: schemeById(p.scheme).extension,
+        numbers: p.lineNumbers ? lineNumbers() : [],
+        wrap: p.wrap ? EditorView.lineWrapping : [],
+        vim: p.vim ? vim() : [],
+        spell: sourceSpellcheck(p.spellcheck),
+        hide: hiddenComments(p.hideComments),
+      };
     };
     const run = (view: EditorView, cmd: SourceCommand) => {
       const spec = cmd(view.state);
@@ -95,6 +105,12 @@ export function SourceEditor({ active = true }: { active?: boolean }) {
           scheme.of(first.scheme),
           quartoTheme,
           quartoDecorations,
+          spell.of(first.spell),
+          hide.of(first.hide),
+          commentClick.of((id) => {
+            c.store.set({ sideTab: 'comments' });
+            c.review.activateThread(id, false);
+          }),
           citeExtensions(citeContextOf(c)),
           wrap.of(first.wrap),
           keymap.of([
@@ -123,7 +139,7 @@ export function SourceEditor({ active = true }: { active?: boolean }) {
     const offPrefs = sourcePrefs.subscribe(() => {
       const p = prefsExt();
       setFontSize();
-      view.dispatch({ effects: [scheme.reconfigure(p.scheme), numbers.reconfigure(p.numbers), wrap.reconfigure(p.wrap), vimC.reconfigure(p.vim)] });
+      view.dispatch({ effects: [scheme.reconfigure(p.scheme), numbers.reconfigure(p.numbers), wrap.reconfigure(p.wrap), vimC.reconfigure(p.vim), spell.reconfigure(p.spell), hide.reconfigure(p.hide)] });
       view.requestMeasure();
     });
     // The bibliography or the labels changed: completions, hover cards and missing-key marks follow.
@@ -158,6 +174,14 @@ export function SourceEditor({ active = true }: { active?: boolean }) {
       goTo: (pos) => {
         const at = Math.min(pos, view.state.doc.length);
         view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'start', yMargin: 60 }) });
+        view.focus();
+      },
+      misspeltAt: (x, y) => {
+        const pos = view.posAtCoords({ x, y }, false);
+        return misspeltAt(view, pos);
+      },
+      replace: (from, to, text) => {
+        view.dispatch({ changes: { from, to, insert: text }, selection: { anchor: from + text.length }, userEvent: 'input.spell' });
         view.focus();
       },
     };

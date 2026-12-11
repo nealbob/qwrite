@@ -22,7 +22,7 @@ import type { DocController } from '../editor/controller';
 import { Store, useStore } from '../state/store';
 import { useAppState, useController } from './context';
 import { dragPaneWidth, endPaneResize, panes, setPanes } from './panes';
-import { refreshTemplates, setTemplateDraft, useTemplateStatus } from './templateStatus';
+import { refreshTemplates, setTemplateDraft, templateStatusNow, useTemplateStatus } from './templateStatus';
 import { Modal } from './Dialogs';
 import { CurrentSlideSettings, addPicture } from './SlidesTab';
 import {
@@ -154,6 +154,37 @@ async function resetToTemplate() {
   } catch (e) {
     editor.set({ msg: { text: (e as Error).message, error: true } });
   }
+}
+
+/**
+ * Set one part of the header or footer from the page (a click on it in the page margin), as the Styles tab's
+ * Header / Footer fields do: saved to the document's styles, which every page (and the exports) take.
+ * Returns an error to show, or null.
+ */
+export async function editHeaderFooter(which: 'header' | 'footer', slot: Slot, text: string): Promise<string | null> {
+  if (!templateStatusNow()) await refreshTemplates();
+  const used = templateStatusNow()?.used[0];
+  if (!used) return 'This document has no styles of its own to keep a header or footer in.';
+  if (used.sharedWith.length && !sharedOk.has(used.dir)) {
+    const n = used.sharedWith.length;
+    if (!window.confirm(`These styles are shared with ${n} other document${n > 1 ? 's' : ''}; the ${which} will change there too. Go ahead?`)) return null;
+    sharedOk.add(used.dir);
+  }
+  if (editor.get().dir !== used.dir || !editor.get().file) await load(used.dir, used.name);
+  const s = editor.get();
+  const raw = s.draft ?? rawOf(s.file);
+  if (!raw || !s.name) return s.msg?.text ?? 'The styles could not be read.';
+  const spec = normalizeTemplateSpec({ ...raw, name: s.name }, s.name).spec;
+  if (spec[which][slot] === text) return null;
+  const next = setHeaderFooter(raw, which, slot, text, spec);
+  change(next);
+  // Shown on the page at once (the Styles tab does this itself when it is open).
+  setTemplateDraft({ name: s.name, spec: normalizeTemplateSpec({ ...next, name: s.name }, s.name).spec });
+  await flushStyles();
+  const after = editor.get();
+  if (after.msg?.error) return after.msg.text;
+  if (!after.draft) setTemplateDraft(null);
+  return null;
 }
 
 /** Show the Styles tab (widening the left pane if it is narrow). */

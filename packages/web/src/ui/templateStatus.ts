@@ -42,6 +42,11 @@ export function refreshTemplates(): Promise<void> {
   return inflight;
 }
 
+/** The last template status fetched (null before the first, or when it failed). */
+export function templateStatusNow(): TemplateResponse | null {
+  return status;
+}
+
 export function useTemplateStatus(): TemplateResponse | null {
   return useSyncExternalStore(
     (l) => {

@@ -37,9 +37,88 @@ export interface PageConfig {
   incremental: boolean;
   /** Vertical position of section-divider slides (`#` headings above `slide-level`). */
   sectionAlign: SectionAlign;
+  /** A template's header and footer, drawn in every page's margins; null: just the page number. */
+  running: Running | null;
 }
 
-export const pageConfig = new Store<PageConfig>({ paging: false, contentHpx: 0, secDepth: 0, slideLevel: 0, slideNumbers: false, slideFooter: '', slideLogo: null, incremental: false, sectionAlign: 'middle' });
+/** Header and footer text as the template gives it (with `{page}` etc.), and the values of its fields. */
+export interface Running {
+  header: { left: string; center: string; right: string };
+  footer: { left: string; center: string; right: string };
+  title: string;
+  author: string;
+  /** May the user edit them here (the document uses a QWrite template)? */
+  editable: boolean;
+}
+
+export type RunningSlot = 'left' | 'center' | 'right';
+const SLOTS: RunningSlot[] = ['left', 'center', 'right'];
+const SLOT_LABEL: Record<RunningSlot, string> = { left: 'Left', center: 'Centre', right: 'Right' };
+
+/** `{page}`, `{pages}`, `{title}`, `{author}` filled in (other braces stay as typed). */
+export function resolveRunning(text: string, r: Pick<Running, 'title' | 'author'>, page: number, pages: number): string {
+  return text.replace(/\{(page|pages|title|author)\}/g, (_m, f: string) => (f === 'page' ? String(page) : f === 'pages' ? String(pages) : f === 'title' ? r.title : r.author));
+}
+
+/**
+ * Draw (again) the header or footer placeholder `el` (`data-hf` header|footer, `data-page`): its three slots with
+ * the fields filled in, or just the page number when the document has no template header/footer.
+ */
+export function fillRunning(el: HTMLElement): void {
+  const r = pageConfig.get().running;
+  const which = el.dataset.hf as 'header' | 'footer';
+  const page = Number(el.dataset.page) || 1;
+  const pages = Math.max(page, pageLayout.get().pages);
+  const quiet = !!r && !!pageLayout.get().quiet?.includes(page);
+  const sig = r ? JSON.stringify([r[which], r.title, r.author, r.editable, page, pages, quiet]) : `n${page}`;
+  if (el.dataset.sig === sig) return;
+  el.dataset.sig = sig;
+  el.replaceChildren();
+  const extra = el.dataset.extra ? ` ${el.dataset.extra}` : '';
+  // The cover page and the imprint page have none (as exported).
+  if (quiet) {
+    el.className = `qw-hf qw-hf-${which} is-quiet${extra}`;
+    return;
+  }
+  if (!r) {
+    el.className = `qw-hf qw-hf-plain${extra}`;
+    if (which === 'footer') {
+      const num = document.createElement('span');
+      num.className = 'qw-pgb-num';
+      num.textContent = String(page);
+      el.appendChild(num);
+    }
+    return;
+  }
+  const has = SLOTS.some((k) => r[which][k]);
+  el.className = `qw-hf qw-hf-${which}${has ? '' : ' is-empty'}${r.editable ? ' is-editable' : ''}${extra}`;
+  for (const k of SLOTS) {
+    const span = document.createElement('span');
+    span.className = `qw-hf-slot qw-hf-${k}`;
+    span.dataset.hf = which;
+    span.dataset.slot = k;
+    span.dataset.label = `${which === 'header' ? 'Header' : 'Footer'} · ${SLOT_LABEL[k]}`;
+    span.textContent = resolveRunning(r[which][k], r, page, pages);
+    if (r.editable) span.title = `${span.dataset.label}: click to edit (the document's styles; every page)`;
+    el.appendChild(span);
+  }
+}
+
+/** A header or footer placeholder for page `page`, filled in now. */
+export function runningDom(which: 'header' | 'footer', page: number): HTMLElement {
+  const el = document.createElement('div');
+  el.dataset.hf = which;
+  el.dataset.page = String(page);
+  fillRunning(el);
+  return el;
+}
+
+/** Fill in every header and footer under `root` again (the text, a field or the page count changed). */
+export function refreshRunning(root: ParentNode): void {
+  root.querySelectorAll<HTMLElement>('div[data-hf]').forEach(fillRunning);
+}
+
+export const pageConfig = new Store<PageConfig>({ paging: false, contentHpx: 0, secDepth: 0, slideLevel: 0, slideNumbers: false, slideFooter: '', slideLogo: null, incremental: false, sectionAlign: 'middle', running: null });
 
 const classesOf = (n: PMNode): string[] => (((n.attrs.pattr as [string, string[], unknown] | undefined)?.[1] ?? []) as string[]);
 
@@ -78,6 +157,8 @@ export interface PageLayout {
   over?: number[];
   /** Document positions where every page after the first starts: a block's start, or a position inside a split paragraph. */
   starts: number[];
+  /** Pages (1-based) drawn with no header or footer: the cover's and the imprint's. */
+  quiet?: number[];
 }
 
 export const pageLayout = new Store<PageLayout>({ pages: 1, starts: [] });
@@ -134,14 +215,12 @@ export function breakDom(page: number, fill: number): HTMLElement {
   el.style.setProperty('--gap', `${SHEET_GAP_PX}px`);
   const end = document.createElement('div');
   end.className = 'qw-pgb-end';
-  const num = document.createElement('span');
-  num.className = 'qw-pgb-num';
-  num.textContent = String(page);
-  end.appendChild(num);
+  end.appendChild(runningDom('footer', page));
   const gap = document.createElement('div');
   gap.className = 'qw-pgb-gap';
   const top = document.createElement('div');
   top.className = 'qw-pgb-top';
+  top.appendChild(runningDom('header', page + 1));
   el.append(end, gap, top);
   return el;
 }
@@ -512,8 +591,17 @@ export function pagePlugin(c: DocController): Plugin<PState> {
         const trailVal = `${pg.trail.toFixed(1)}px`;
         if ((article as HTMLElement).style.getPropertyValue('--pv-trail') !== trailVal) (article as HTMLElement).style.setProperty('--pv-trail', trailVal);
         const starts = pmBreaks.map(offsetOf);
+        // Pages with no header or footer: the cover's and the imprint's (as in the exports).
+        const quiet: number[] = [];
+        doc.forEach((node, offset) => {
+          if (node.type.name !== 'div') return;
+          const cls = classesOf(node);
+          if (!cls.includes('cover') && !cls.includes('imprint')) return;
+          const p = pageAt({ pages: pg.pages, starts }, offset);
+          if (!quiet.includes(p)) quiet.push(p);
+        });
         const prev = pageLayout.get();
-        if (prev.pages !== pg.pages || prev.starts.join() !== starts.join()) pageLayout.set({ pages: pg.pages, starts });
+        if (prev.pages !== pg.pages || prev.starts.join() !== starts.join() || (prev.quiet ?? []).join() !== quiet.join()) pageLayout.set({ pages: pg.pages, starts, quiet });
         lastSize = article.getBoundingClientRect().height;
       };
 
@@ -560,10 +648,13 @@ export function pagePlugin(c: DocController): Plugin<PState> {
         const widget = (pos: number, part: 'both' | 'end' | 'start', sl: Slide | null, num: number, side = -1, topFill = 0) => {
           const fill = sl?.fill ?? 0;
           const over = sl?.over ?? 0;
-          const key = `sl${part}${num}:${Math.round(fill)}:${Math.round(over)}:${Math.round(topFill)}:${cfg.slideNumbers ? 1 : 0}:${cfg.slideFooter}:${cfg.slideLogo ?? ''}`;
+          const isTitle = (title || coverFirst) && num === 1;
+          const isSection = !!sl && sl.first >= 0 && !!blocks[sl.first]?.section;
+          const footer = isTitle || isSection ? '' : cfg.slideFooter;
+          const key = `sl${part}${num}:${Math.round(fill)}:${Math.round(over)}:${Math.round(topFill)}:${cfg.slideNumbers ? 1 : 0}:${footer}:${cfg.slideLogo ?? ''}`;
           sigParts.push(`${pos}:${key}`);
-          const marks = { footer: cfg.slideFooter, logo: cfg.slideLogo };
-          decos.push(Decoration.widget(pos, () => slideBreakDom(part, num, fill, over, cfg.slideNumbers && !((title || coverFirst) && num === 1), marks, topFill), { side, key, ignoreSelection: true, stopEvent: () => true }));
+          const marks = { footer, logo: cfg.slideLogo };
+          decos.push(Decoration.widget(pos, () => slideBreakDom(part, num, fill, over, cfg.slideNumbers && !isTitle, marks, topFill), { side, key, ignoreSelection: true, stopEvent: () => true }));
         };
         slides.forEach((sl, k) => {
           const next = slides[k + 1];

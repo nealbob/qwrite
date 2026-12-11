@@ -1,14 +1,17 @@
 /**
  * The right-click menu.
  *
+ * Spelling in both editors comes from QWrite's own checker (spell/), so its corrections lead the
+ * menu on an underlined word, in the browser and the desktop app alike.
+ *
  * Desktop app: shown on every right-click. Electron draws no menu of its own and passes the page
- * the spelling suggestions (desktop.onContextMenu), so this menu carries them. In the visual editor
+ * what only it knows (edit flags; spelling in other text fields) via desktop.onContextMenu. In the visual editor
  * it fits what was clicked (spelling, a citation, link, figure, equation, footnote, tracked change
  * or comment, then the clipboard, then Insert / Paragraph style); anywhere else that takes text
  * (source mode, a comment box, a field) it is a short Cut / Copy / Paste menu.
  *
- * Browser: a page cannot add to the browser's menu, nor read its spelling suggestions, so this menu
- * appears only when it adds something (inside a selection, or on one of the things above) and the
+ * Browser: a page cannot add to the browser's menu, so this menu appears only when it adds
+ * something (a misspelling, inside a selection, or on one of the things above) and the
  * browser's own menu opens everywhere else. Shift+right-click always gets the browser menu.
  *
  * Left-click on an object still opens its editor directly; here that same action comes first ("Edit
@@ -22,12 +25,14 @@ import { ChevronRight } from 'lucide-react';
 import { useAppState, useController } from './context';
 import { desktop, type DesktopContextMenu } from '../desktop';
 import { citeData, isXrefCite } from '../editor/derived';
-import { wordRange } from '../editor/spelling';
+import { misspeltAtPM } from '../spell/pm';
+import { addWord, suggestions } from '../spell/checker';
 import { headingPos } from '../editor/xrefLinks';
 import { applyStyle, styleLabel } from '../editor/paraStyle';
 import { openInsertTable } from '../table/TableUI';
 import { setPanes } from './panes';
 import { isMac } from './modeKey';
+import { setSourcePrefs, sourcePrefs } from '../source/prefs';
 import { inCover } from '../editor/cover';
 import { lookupMeta, metaKeys } from '../pandoc/shortcode';
 import { openCoverSettings } from '../editor/nodeviews/CoverView';
@@ -128,27 +133,30 @@ const rectOf = (el: Element): PopoverTarget['rect'] => {
 };
 
 /** The menu for a right-click in the visual editor. */
-export function editorItems(c: DocController, editor: Editor, hit: EditorHit, spell: { word: string; suggestions: string[] } | null): MenuItem[] {
+type Misspelt = { from: number; to: number; word: string };
+
+/** Corrections for a misspelt word (QWrite's own checker), then Add to dictionary. */
+function spellItems(m: Misspelt, replace: (text: string) => void): MenuItem[] {
+  const list = suggestions(m.word, 5);
+  const out: MenuItem[] = list.map((s) => ({ label: s, strong: true, run: () => replace(s) }));
+  if (!list.length) out.push({ label: 'No spelling suggestions', disabled: true });
+  out.push({ label: 'Add to dictionary', run: () => addWord(m.word) });
+  return out;
+}
+
+export function editorItems(c: DocController, editor: Editor, hit: EditorHit, spell: Misspelt | null): MenuItem[] {
   const view = editor.view;
   const out: MenuItem[] = [];
   const sep = () => out.length && out[out.length - 1] !== 'sep' && out.push('sep');
   const focus = () => view.focus();
 
-  if (spell?.word) {
-    const range = wordRange(view.state.doc, hit.pos, spell.word);
-    for (const s of spell.suggestions.slice(0, 5))
-      out.push({
-        label: s,
-        strong: true,
-        disabled: !range,
-        run: () => {
-          if (!range) return;
-          view.dispatch(view.state.tr.insertText(s, range.from, range.to));
-          focus();
-        },
-      });
-    if (!spell.suggestions.length) out.push({ label: 'No spelling suggestions', disabled: true });
-    if (desktop?.addToDictionary) out.push({ label: 'Add to dictionary', run: () => desktop?.addToDictionary?.(spell.word) });
+  if (spell) {
+    out.push(
+      ...spellItems(spell, (text) => {
+        view.dispatch(view.state.tr.insertText(text, spell.from, spell.to));
+        focus();
+      }),
+    );
     sep();
   }
 
@@ -344,6 +352,12 @@ function fieldItems(p: DesktopContextMenu): MenuItem[] {
   return out;
 }
 
+/** Source-mode extras: show or hide comment markup. */
+function sourceItems(): MenuItem[] {
+  const hidden = sourcePrefs.get().hideComments;
+  return [{ label: hidden ? 'Show comments' : 'Hide comments', run: () => setSourcePrefs({ hideComments: !hidden }) }];
+}
+
 /** Puts the caret where the right-click landed when it was outside the selection (an object gets selected). */
 function moveSelection(editor: Editor, hit: EditorHit) {
   if (hit.inSelection) return;
@@ -378,6 +392,26 @@ export function ContextMenu({ editor }: { editor: Editor | null }) {
       if (e.defaultPrevented) return; // the table menu, or our own menu
       if (e.shiftKey && !desktop) return; // the browser's menu
       const target = e.target as HTMLElement;
+      // Source editor: the text-field menu (spelling, clipboard) plus Hide / Show comments.
+      if (c.store.get().mode === 'source' && target.closest?.('.qw-source .cm-content')) {
+        const sv = c.sourceView;
+        const sp = sv?.misspeltAt(e.clientX, e.clientY) ?? null;
+        const spell: MenuItem[] = sp && sv ? [...spellItems(sp, (text) => sv.replace(sp.from, sp.to, text)), 'sep'] : [];
+        const build = (p: DesktopContextMenu | null): Open => ({
+          x: e.clientX,
+          y: e.clientY,
+          items: [...spell, ...(p ? fieldItems(p) : []), 'sep' as const, ...sourceItems()].filter((it, i, a) => it !== 'sep' || (i > 0 && a[i - 1] !== 'sep')),
+          foot: desktop?.onContextMenu ? undefined : 'Shift+right-click for the browser menu',
+        });
+        if (desktop?.onContextMenu) {
+          if (pending) clearTimeout(pending.timer);
+          pending = { x: e.clientX, y: e.clientY, build, timer: setTimeout(() => show(null), 400) };
+          return;
+        }
+        e.preventDefault();
+        setMenu(build(null));
+        return;
+      }
       const inEditor = !!editor && c.store.get().mode === 'visual' && editor.view.dom.contains(target);
       if (!inEditor) {
         // Desktop: Electron's message follows; it alone says whether this is a text field.
@@ -387,10 +421,8 @@ export function ContextMenu({ editor }: { editor: Editor | null }) {
       }
       const hit = hitAt(editor, e);
       if (!hit) return;
-      const build = (p: DesktopContextMenu | null): Open => {
-        const spell = p?.misspelledWord ? { word: p.misspelledWord, suggestions: p.suggestions } : null;
-        return { x: e.clientX, y: e.clientY, items: editorItems(c, editor, hit, spell), foot: desktop?.onContextMenu ? undefined : 'Shift+right-click for the browser menu (spelling)' };
-      };
+      const spell = misspeltAtPM(editor.state, hit.pos);
+      const build = (): Open => ({ x: e.clientX, y: e.clientY, items: editorItems(c, editor, hit, spell), foot: desktop?.onContextMenu ? undefined : 'Shift+right-click for the browser menu' });
       if (desktop?.onContextMenu) {
         moveSelection(editor, hit);
         if (pending) clearTimeout(pending.timer);
@@ -399,10 +431,10 @@ export function ContextMenu({ editor }: { editor: Editor | null }) {
         return;
       }
       // Browser: only where this menu adds something; elsewhere the browser's (with spelling).
-      if (!hit.inSelection && !hit.node && !hit.link && !hit.changeId && !hit.threadId) return;
+      if (!spell && !hit.inSelection && !hit.node && !hit.link && !hit.changeId && !hit.threadId) return;
       e.preventDefault();
       moveSelection(editor, hit);
-      setMenu(build(null));
+      setMenu(build());
     };
     window.addEventListener('contextmenu', onMenu);
     const off = desktop?.onContextMenu?.((p) => show(p));

@@ -332,6 +332,7 @@ describe('starter documents', () => {
       'talk-dark',
       'talk-executive',
       'talk-field',
+      'talk-studio',
       'working-paper',
     ]);
     expect(list.find((t) => t.name === 'report')!.card).toMatchObject({ widthMm: 210, heightMm: 297, cover: { image: 'full-bleed' } });

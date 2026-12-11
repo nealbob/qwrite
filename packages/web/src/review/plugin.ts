@@ -186,7 +186,10 @@ function compute(c: DocController, state: EditorState): ReviewPluginState | null
   let decos: Decoration[] = [];
   if (rv.view === 'markup') {
     const byId = new Map(rv.changes.map((x) => [x.id, x]));
-    decos = changeDecorations(state.doc, plan.specs, byId, (a, k) => c.review.authorClass(a, k));
+    // The author filter (side panel) also limits which changes are marked up in the page.
+    const shown = new Set(c.review.visibleChanges().map((x) => x.id));
+    const specs = shown.size === rv.changes.length ? plan.specs : plan.specs.filter((s) => shown.has(s.change));
+    decos = changeDecorations(state.doc, specs, byId, (a, k) => c.review.authorClass(a, k));
   } else if (rv.view === 'authorship') {
     decos = planAuthorship(map, res.authorship).map((s) =>
       Decoration.inline(s.from, s.to, { class: `qw-auth ${c.review.authorClass(s.author, s.kind)}`, title: s.author }),

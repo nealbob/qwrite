@@ -114,6 +114,14 @@
 .qw-meta-wrap { position: relative; }
 .qw-meta-wrap:hover > .qw-title-remove { opacity: 1; }
 .qw-title-field.is-multiline { white-space: pre-wrap; }
+/* The field's name while it is edited (it is saved to the front matter), as a label at its top right. */
+.qw-pv [data-key]:has(> .qw-title-field:focus)::after {
+  content: attr(data-key); position: absolute; right: 0; top: -19px; z-index: 5; padding: 0 6px;
+  border: 1px solid var(--qw-accent-line, #6ea0d6); border-radius: 9px; background: #fff; color: var(--qw-accent, #2f6fdb);
+  font: 11px/16px var(--qw-mono); font-style: normal; font-weight: normal; letter-spacing: 0; text-transform: none;
+  white-space: nowrap; pointer-events: none; text-indent: 0; text-align: left;
+}
+.qw-pv .qw-title-wrap:has(> .qw-title-field:focus)::after { right: -1.8em; top: -21px; }
 .qw-tb-author .qw-meta-wrap { display: inline-block; min-width: 3em; }
 .qw-title-remove:hover { color: #b42318; background: rgba(180, 35, 24, 0.08); }
 /* No title: a faint "Add title" in the top margin, on hover only (zero height in the flow). */
@@ -149,6 +157,33 @@
   font: 11px var(--qw-sans); color: #8a8f96; line-height: 1;
 }
 .qw-pgb-last { position: absolute; left: 0; right: 0; bottom: 0; height: var(--pv-mb); pointer-events: none; }
+.qw-pgb-top { position: relative; }
+
+/* A template's header and footer (page/plugin.ts fillRunning): left / centre / right in the margins, in the body
+   font at the template's header-footer size, as Typst and Word place them (30% of the margin from the text). */
+.qw-hf { position: absolute; left: var(--pv-ml); right: var(--pv-mr); display: grid; grid-template-columns: 1fr auto 1fr; gap: 0.6em; z-index: 2;
+  font-size: var(--pv-hf-size, 10pt); line-height: 1.2; color: inherit; text-indent: 0; letter-spacing: normal; font-weight: normal; font-style: normal; }
+.qw-hf-plain { display: block; left: 0; right: 0; top: 0; bottom: 0; position: absolute; pointer-events: none; }
+.qw-pgb-end > .qw-hf-footer { top: calc(var(--fill) + var(--pv-mb) * 0.3); }
+.qw-pgb-top > .qw-hf-header, .qw-hf-first.qw-hf-header { bottom: calc(var(--pv-mt) * 0.3); }
+.qw-hf-first { top: auto; height: auto; }
+.qw-hf-first.qw-hf-header { position: absolute; top: calc(var(--pv-mt) * 0.7 - 1.2em); bottom: auto; }
+.qw-pgb-last > .qw-hf-footer { top: calc(var(--pv-mb) * 0.3); }
+.qw-hf-slot { min-height: 1.2em; min-width: 2em; white-space: pre; overflow: hidden; text-overflow: ellipsis; border-radius: 2px; }
+.qw-hf-left { text-align: left; }
+.qw-hf-center { text-align: center; }
+.qw-hf-right { text-align: right; }
+.qw-hf.is-editable .qw-hf-slot { pointer-events: auto; cursor: text; position: relative; }
+/* Hovering the band shows where each part is (also the empty ones, so text can be added there). */
+.qw-hf.is-editable:hover .qw-hf-slot { box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.18); }
+.qw-hf.is-editable .qw-hf-slot:hover { background: rgba(37, 99, 235, 0.07); box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.35); }
+.qw-hf.is-editable .qw-hf-slot:hover::after {
+  content: attr(data-label); position: absolute; right: 0; top: -19px; padding: 0 6px; border: 1px solid var(--qw-line); border-radius: 9px;
+  background: #fff; color: var(--qw-muted); font: 11px/16px var(--qw-mono); white-space: nowrap; pointer-events: none;
+}
+.qw-pgb-end > .qw-hf-footer .qw-hf-slot:hover::after, .qw-pgb-last .qw-hf-slot:hover::after { top: auto; bottom: -19px; }
+.qw-hf-slot.is-editing { visibility: hidden; }
+@media print { .qw-hf-first { display: none; } }
 .qw-pv .qw-pgbreak + * { margin-top: 0 !important; }
 .qw-pv-html .qw-pgb-last { display: none; }
 
@@ -221,7 +256,9 @@
 .qw-pv.qw-cover-on .qw-cover[data-image="full-bleed"] .qw-cover-body .qw-resize { display: none; }
 /* The page break after the cover: its bottom margin shows the cover, with no page number (as exported). */
 .qw-pv.qw-cover-on .react-renderer:has(> .qw-cover) + .qw-pgbreak .qw-pgb-end { background: transparent; }
-.qw-pv.qw-cover-on .react-renderer:has(> .qw-cover) + .qw-pgbreak .qw-pgb-num { visibility: hidden; }
+.qw-pv.qw-cover-on .react-renderer:has(> .qw-cover) + .qw-pgbreak .qw-pgb-end .qw-hf { visibility: hidden; }
+/* The cover page has no header (nor footer, above), as in the exports. */
+.qw-pv.qw-cover-on:has(.qw-doc > .react-renderer:first-child > .qw-cover) > .qw-hf-first { visibility: hidden; }
 .qw-pv.qw-cover-bleed .qw-cover:not([data-image]) .qw-cover-body img:not(.ProseMirror-separator),
 .qw-pv.qw-cover-on .qw-cover[data-image="full-bleed"] .qw-cover-body img:not(.ProseMirror-separator) {
   position: absolute; z-index: 0; margin: 0;
@@ -399,3 +436,24 @@
 .qw-pv .qw-build:hover, .qw-pv .is-sel-in > .qw-build, .qw-pv .qw-build.is-sel-in { border-left-color: #c9bdf0; }
 .qw-build:hover > .qw-build-label, .is-sel-in > .qw-build > .qw-build-label, .qw-build.is-sel-in > .qw-build-label { opacity: 0.75; }
 .qw-build-more { text-transform: none; font-weight: 400; }
+
+/* Editing a header or footer part in place (ui/RunningEditor.tsx). */
+.qw-hf-editor { position: fixed; z-index: 60; display: flex; flex-direction: column; }
+.qw-hf-editor.is-footer { flex-direction: column; }
+.qw-hf-editor-input {
+  box-sizing: border-box; width: 100%; margin: 0; padding: 0 2px; border: 0; border-radius: 2px; color: inherit; background: #fff;
+  outline: 2px solid var(--qw-accent-line, #6ea0d6); outline-offset: 1px;
+}
+.qw-hf-editor-label {
+  position: absolute; right: 0; top: -21px; padding: 0 6px; border: 1px solid var(--qw-accent-line, #6ea0d6); border-radius: 9px;
+  background: #fff; color: var(--qw-accent, #2f6fdb); font: 11px/16px var(--qw-mono); white-space: nowrap; pointer-events: none;
+}
+.qw-hf-editor-fields {
+  display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 6px; padding: 4px 6px; width: max-content; max-width: 320px;
+  background: var(--qw-chrome, #fff); border: 1px solid var(--qw-line); border-radius: 6px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  font: 11px var(--qw-sans); color: var(--qw-muted);
+}
+.qw-hf-editor.is-footer .qw-hf-editor-fields { order: -1; margin: 0 0 6px; }
+.qw-hf-editor.is-footer .qw-hf-editor-label { top: auto; bottom: -21px; }
+.qw-hf-editor-fields button { padding: 1px 6px; border: 1px solid var(--qw-line); border-radius: 4px; background: #fff; font: inherit; color: var(--qw-ink, #222); cursor: pointer; }
+.qw-hf-editor-fields button:hover { border-color: var(--qw-accent); color: var(--qw-accent); }
