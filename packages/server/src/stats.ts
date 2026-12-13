@@ -20,6 +20,7 @@ import {
 import { handleOf, type DocService } from './doc.js';
 import type { ReviewService } from './review.js';
 import { OUTSIDE_IDENTITY } from './git.js';
+import { verifyReviewLog } from './history.js';
 
 const PROSE_KINDS = new Set(['heading', 'paragraph', 'list', 'blockquote', 'div', 'table', 'footnote-def', 'other']);
 
@@ -133,6 +134,12 @@ export class StatsService {
     }
 
     const threads = parseComments(text);
+    const [reviewLog, inputTel] = await Promise.all([
+      verifyReviewLog(this.review.logPath).catch(() => ({ total: 0, hashed: 0, legacy: 0, valid: true, brokenAt: [] })),
+      git.inputTelemetry().catch(() => ({ charsTyped: 0, charsPasted: 0, pasteCount: 0 })),
+    ]);
+    const outsideEdits = authors.find((a) => a.name === OUTSIDE_IDENTITY.name)?.edits ?? 0;
+    const overrideCommits = Object.keys(overrides).length;
     const value: Omit<StatsResponse, 'generatedAt'> = {
       name: payload.name,
       path: payload.path,
@@ -161,6 +168,12 @@ export class StatsService {
       openComments: threads.length,
       resolvedComments: (await this.doc.resolvedComments()).length,
       origin: await this.origin().then((o) => ({ sha: o.sha, words: o.words, author: o.author })),
+      integrity: {
+        reviewLog,
+        ...inputTel,
+        overrideCommits,
+        outsideEdits,
+      },
     };
     this.cache = { key, value };
     return { ...value, generatedAt: new Date().toISOString() };

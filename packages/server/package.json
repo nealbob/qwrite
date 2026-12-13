@@ -6,7 +6,7 @@
   "bin": { "qwrite": "./dist/cli.js" },
   "main": "./dist/index.js",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node ../../scripts/write-build-config.mjs",
     "dev": "tsx watch src/cli.ts",
     "test": "vitest run"
   },

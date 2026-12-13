@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Settings } from 'lucide-react';
-import type { AiClientsResponse, GitRemoteStatus, RecentCard, ToolsStatus } from '@qwrite/core/types';
+import type { GitRemoteStatus, RecentCard, ToolsStatus } from '@qwrite/core/types';
 import { COPY } from '../copy';
 import { api } from '../api';
 import { useAppState, useController } from '../ui/context';
 import { openSettings, useSettingsUi } from '../ui/settingsUi';
+import { refreshAiConfig, useAiUi } from '../ai/store';
 import { openFileDialog, openPath } from './store';
 import { KindToggle, matchesKind, TemplateCards, useKindFilter, whilePending } from './TemplateGallery';
 
@@ -55,22 +56,19 @@ export function StartScreen() {
   const [kind, setKind] = useKindFilter();
   const [error, setError] = useState<string | null>(null);
   const [tools, setTools] = useState<ToolsStatus | null>(null);
-  const [ai, setAi] = useState<AiClientsResponse | null>(null);
   const [gitRemote, setGitRemote] = useState<GitRemoteStatus | null>(null);
+  const aiConfig = useAiUi((s) => s.config);
+  const aiRunners = useAiUi((s) => s.runners);
+  const aiChecks = useAiUi((s) => s.connectionChecks);
   const zotero = useAppState((s) => s.zotero);
   const settingsOpen = useSettingsUi((s) => s.open);
   useEffect(() => {
     if (settingsOpen) return;
     let live = true;
+    void refreshAiConfig();
     void api.getTools().then(
       (t) => {
         if (live) setTools(t);
-      },
-      () => {},
-    );
-    void api.getAiClients().then(
-      (a) => {
-        if (live) setAi(a);
       },
       () => {},
     );
@@ -112,7 +110,11 @@ export function StartScreen() {
     return ofKind.filter((d) => [d.title, d.subtitle, d.author, d.templateTitle, d.name, d.path].some((x) => x?.toLowerCase().includes(t)));
   }, [cards, q, kind]);
   const open = (p: string) => openPath(c, p).catch((e) => setError(e instanceof Error ? e.message : String(e)));
-  const connectedAi = ai?.clients.filter((x) => x.connected) ?? [];
+  const defaultRunner = aiRunners.find((r) => r.id === (aiConfig?.defaultRunner ?? aiRunners[0]?.id ?? 'claude-code')) ?? aiRunners[0];
+  const defaultCheck = defaultRunner ? aiChecks[defaultRunner.id] : undefined;
+  const aiConnected = !!(defaultRunner && defaultRunner.available && defaultRunner.mcpConnected && defaultCheck?.ok !== false);
+  const aiIsApi = defaultRunner?.kind === 'api';
+  const gitLabel = gitRemote?.connected ? (gitRemote.host === 'github.com' ? 'GitHub' : gitRemote.host) : 'GitHub';
   return (
     <div className="qw-start">
       <h1 className="qw-start-brand">{COPY.appName}</h1>
@@ -124,37 +126,59 @@ export function StartScreen() {
         {COPY.start.taglineAfterLink}
       </p>
       <div className="qw-start-conn" aria-label={COPY.start.connectionsAria}>
-        {connectedAi.map((client) => (
-          <span key={client.id} className="qw-start-conn-item">
-            <Check size={12} strokeWidth={2.5} className="qw-conn-ok" aria-hidden />
-            {client.name}
-          </span>
-        ))}
-        {tools && (
-          <>
-            <span className={`qw-start-conn-item${tools.quarto.found ? '' : ' is-off'}`}>
-              {tools.quarto.found ? <Check size={12} strokeWidth={2.5} className="qw-conn-ok" aria-hidden /> : <span className="qw-conn-off" aria-hidden />}
-              Quarto
+        {defaultRunner && (
+          <button
+            type="button"
+            className="qw-start-conn-pill"
+            onClick={() => openSettings('agents')}
+            title={defaultCheck ? defaultCheck.message : `Default AI agent: ${defaultRunner.name}. Click to manage AI Agents.`}
+          >
+            <span>{defaultRunner.name}</span>
+            {aiConnected ? (
+              <span className="qw-ai-conn is-ok">
+                <Check size={11} strokeWidth={2.6} aria-hidden />
+                {defaultCheck?.ok ? 'Verified' : aiIsApi ? 'Ready' : 'Connected'}
+              </span>
+            ) : (
+              <span className="qw-ai-conn is-off">
+                {aiIsApi ? (defaultCheck?.ok === false ? 'Check failed' : 'Add API key') : defaultRunner.available ? 'Connect MCP' : 'Not found'}
+              </span>
+            )}
+          </button>
+        )}
+        <button
+          type="button"
+          className="qw-start-conn-pill"
+          onClick={() => openSettings('ai')}
+          title="Git remote credentials"
+        >
+          <span>{gitLabel}</span>
+          {gitRemote?.connected ? (
+            <span className="qw-ai-conn is-ok">
+              <Check size={11} strokeWidth={2.6} aria-hidden />
+              Connected
             </span>
-            <span className={`qw-start-conn-item${tools.git.found ? '' : ' is-off'}`}>
-              {tools.git.found ? <Check size={12} strokeWidth={2.5} className="qw-conn-ok" aria-hidden /> : <span className="qw-conn-off" aria-hidden />}
-              Git
+          ) : (
+            <span className="qw-ai-conn is-off">Not connected</span>
+          )}
+        </button>
+        <button
+          type="button"
+          className="qw-start-conn-pill"
+          onClick={() => openSettings('zotero')}
+          title="Zotero citation library"
+        >
+          <span>Zotero</span>
+          {zotero?.connected ? (
+            <span className="qw-ai-conn is-ok">
+              <Check size={11} strokeWidth={2.6} aria-hidden />
+              Connected
             </span>
-          </>
-        )}
-        {gitRemote?.connected && (
-          <span className="qw-start-conn-item">
-            <Check size={12} strokeWidth={2.5} className="qw-conn-ok" aria-hidden />
-            {gitRemote.host === 'github.com' ? 'GitHub' : gitRemote.host}
-          </span>
-        )}
-        {zotero && (
-          <span className={`qw-start-conn-item${zotero.connected ? '' : ' is-off'}`}>
-            {zotero.connected ? <Check size={12} strokeWidth={2.5} className="qw-conn-ok" aria-hidden /> : <span className="qw-conn-off" aria-hidden />}
-            Zotero
-          </span>
-        )}
-        <button type="button" className="qw-icon-btn qw-icon-sm qw-start-conn-btn" onClick={() => openSettings('ai')} title={COPY.start.connectionsButtonTitle} aria-label={COPY.start.connectionsButtonTitle}>
+          ) : (
+            <span className="qw-ai-conn is-off">Not connected</span>
+          )}
+        </button>
+        <button type="button" className="qw-icon-btn qw-icon-sm qw-start-conn-btn" onClick={() => openSettings('agents')} title={COPY.start.connectionsButtonTitle} aria-label={COPY.start.connectionsButtonTitle}>
           <Settings size={14} aria-hidden />
         </button>
       </div>

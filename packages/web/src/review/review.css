@@ -44,3 +44,16 @@
 .qw-mention-list li { padding: 3px 8px; border-radius: 4px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qw-mention-list li:hover, .qw-mention-list li[aria-selected="true"] { background: var(--qw-accent-soft); }
 .qw-mention-name { color: var(--qw-accent); font-weight: 600; }
+
+/* Reject reason picker on change cards & popovers */
+.qw-reject-split { display: inline-flex; align-items: stretch; }
+.qw-reject-split > .qw-btn:first-child:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.qw-reject-more { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 0; padding: 0 5px; }
+.qw-reject-more.is-open { background: var(--qw-accent-soft); }
+.qw-reject-menu { margin-top: 6px; padding: 6px 8px; border: 1px solid var(--qw-line-soft); border-radius: var(--qw-r); background: var(--qw-surface, var(--qw-chrome)); display: flex; flex-direction: column; gap: 6px; }
+.qw-reject-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.qw-reject-chip { font-size: var(--qw-fs-sm); }
+
+/* Author filter dropdown when >3 authors are present */
+.qw-author-select-wrap { display: inline-flex; align-items: center; gap: 6px; flex: 1; min-width: 0; max-width: 210px; }
+.qw-author-select { flex: 1; min-width: 0; font-size: var(--qw-fs-sm); padding: 3px 8px; height: var(--qw-control-h-sm); }

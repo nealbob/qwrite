@@ -7,9 +7,13 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   merge3,
   splitExtensionFormat,
+  stripComments,
+  type CleanPublishRequest,
+  type CleanPublishResult,
   type CloneRequest,
   type CommitDraft,
   type CommitResult,
@@ -790,6 +794,144 @@ export class RepoService {
       } catch (e) {
         if (e instanceof SyncFailure) return this.result({ ok: false, code: e.code, message: e.message, details: e.details });
         return this.result({ ok: false, code: 'git', message: (e as Error).message });
+      }
+    });
+  }
+
+  /**
+   * Publish a clean release commit (Option A, docs/AI_PLAN.md Phase 5): document with CriticMarkup
+   * comments stripped, bibliography, referenced assets, and styles — never `.qwrite/`, never review
+   * logs or side history — on its own `publish` branch pushed to a separate public remote or URL.
+   */
+  publishClean(req: CleanPublishRequest): Promise<CleanPublishResult> {
+    return this.op.run(async () => {
+      const g = this.git;
+      const rawTarget = typeof req?.target === 'string' ? req.target.trim() : '';
+      const branch = (typeof req?.branch === 'string' && req.branch.trim() ? req.branch.trim() : 'publish').replace(/^refs\/heads\//, '');
+      if (!rawTarget) return { ok: false, branch, target: '', files: [], message: 'Enter a remote name (e.g. "public") or repository URL.' };
+      if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(branch) || branch.includes('..') || branch.endsWith('/')) {
+        return { ok: false, branch, target: rawTarget, files: [], message: `Invalid branch name: ${branch}` };
+      }
+
+      const st = await this.status();
+      let target = rawTarget;
+      if (!st.remotes.includes(rawTarget)) {
+        try {
+          target = await checkCloneUrl(rawTarget);
+        } catch (e) {
+          return { ok: false, branch, target: rawTarget, files: [], message: (e as Error).message };
+        }
+      }
+
+      try {
+        const text = await this.doc.currentText();
+        const meta = await this.doc.getMeta();
+        const cleanDoc = stripComments(text);
+        const docDir = this.doc.dir;
+
+        // Collect clean files: { relPath (posix, relative to docDir), content: Buffer }
+        const fileMap = new Map<string, Buffer>();
+        fileMap.set(this.doc.name, Buffer.from(cleanDoc, 'utf8'));
+
+        const addRelFile = async (rel: string) => {
+          const abs = path.resolve(docDir, rel);
+          const r = path.relative(docDir, abs);
+          if (!r || r.startsWith('..') || path.isAbsolute(r)) return;
+          const posix = r.split(path.sep).join('/');
+          if (posix.split('/').some((seg) => seg.startsWith('.') || seg === 'proposed')) return;
+          if (fileMap.has(posix)) return;
+          try {
+            const stat = await fs.stat(abs);
+            if (stat.isFile()) fileMap.set(posix, await fs.readFile(abs));
+          } catch {
+            /* missing optional file */
+          }
+        };
+
+        for (const b of bibList(meta)) await addRelFile(b);
+        for (const img of referencedImages(cleanDoc)) await addRelFile(img);
+
+        // Include template extension files used by this document (excluding `.qwrite` / `proposed` / dotfiles).
+        const seenExt = new Set<string>();
+        for (const k of formatKeys(meta)) {
+          const x = splitExtensionFormat(k);
+          if (!x || seenExt.has(x.template)) continue;
+          seenExt.add(x.template);
+          const hit = findExtensionDir(docDir, x.template);
+          if (!hit) continue;
+          const relExt = path.relative(docDir, hit.dir);
+          if (relExt.startsWith('..') || path.isAbsolute(relExt)) continue;
+          for (const abs of await filesUnder(hit.dir)) {
+            await addRelFile(path.relative(docDir, abs));
+          }
+        }
+
+        // Build nested git tree purely via plumbing (working tree and index are never touched).
+        interface TreeNode {
+          blobs: Map<string, string>;
+          dirs: Map<string, TreeNode>;
+        }
+        const rootNode = (): TreeNode => ({ blobs: new Map(), dirs: new Map() });
+        const root = rootNode();
+
+        for (const [rel, buf] of [...fileMap.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+          const blob = (await g.git(['hash-object', '-w', '--no-filters', '--stdin'], { input: buf })).trim();
+          const parts = rel.split('/');
+          let cur = root;
+          for (let i = 0; i < parts.length - 1; i++) {
+            let next = cur.dirs.get(parts[i]);
+            if (!next) {
+              next = rootNode();
+              cur.dirs.set(parts[i], next);
+            }
+            cur = next;
+          }
+          cur.blobs.set(parts[parts.length - 1], blob);
+        }
+
+        const writeTree = async (node: TreeNode): Promise<string> => {
+          const lines: string[] = [];
+          for (const [name, sha] of node.blobs) lines.push(`100644 blob ${sha}\t${name}`);
+          for (const [name, child] of node.dirs) {
+            const subSha = await writeTree(child);
+            lines.push(`040000 tree ${subSha}\t${name}`);
+          }
+          lines.sort();
+          return (await g.git(['mktree'], { input: lines.join('\n') + '\n' })).trim();
+        };
+
+        const treeSha = await writeTree(root);
+        const pubRef = `refs/qwrite/publish/${g.slug}/${branch.replace(/\//g, '%2F')}`;
+        const prev = await g.refSha(pubRef);
+        const msg = (typeof req?.message === 'string' && req.message.trim()) || `Publish ${this.doc.name}`;
+        const commitArgs = ['-c', 'commit.gpgsign=false', 'commit-tree', treeSha, ...(prev ? ['-p', prev] : []), '-m', msg];
+        const env = {
+          ...process.env,
+          GIT_AUTHOR_NAME: g.human.name,
+          GIT_AUTHOR_EMAIL: g.human.email,
+          GIT_COMMITTER_NAME: g.human.name,
+          GIT_COMMITTER_EMAIL: g.human.email,
+        };
+        const commitSha = (await g.git(commitArgs, { env })).trim();
+        await g.git(['update-ref', pubRef, commitSha, prev ?? '']);
+
+        const pushTarget = !st.remotes.includes(target) && path.isAbsolute(target) ? pathToFileURL(target).href : target;
+        const push = await this.networkGit(['push', '--porcelain', '--no-verify', pushTarget, `${commitSha}:refs/heads/${branch}`]);
+        if (push.code !== 0) {
+          const out = `${push.stdout.toString('utf8')}\n${push.stderr}`;
+          const err = classifyNetError(push, g.repoRoot);
+          return { ok: false, commit: commitSha, branch, target, files: [...fileMap.keys()], message: err.message, details: out };
+        }
+        return {
+          ok: true,
+          commit: commitSha,
+          branch,
+          target,
+          files: [...fileMap.keys()].sort(),
+          message: `Published clean release (${fileMap.size} file${fileMap.size === 1 ? '' : 's'}, no .qwrite/ history or comments) to ${target} (${branch}).`,
+        };
+      } catch (e) {
+        return { ok: false, branch, target, files: [], message: (e as Error).message };
       }
     });
   }

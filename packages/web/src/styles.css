@@ -639,6 +639,11 @@ textarea.qw-input { min-height: 0; resize: vertical; }
 .qw-tools-form { margin-top: 8px; }
 .qw-tools-form .qw-input { flex: 1; min-width: 0; }
 .qw-tools-git { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--qw-line-soft); }
+.qw-conn-card { border: 1px solid var(--qw-line-soft); border-radius: var(--qw-r-lg); background: var(--qw-chrome); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.qw-conn-card p { margin: 0; line-height: 1.45; }
+.qw-zotero-settings { display: flex; flex-direction: column; gap: 10px; }
+.qw-zotero-settings p { margin: 0; line-height: 1.45; }
+.qw-zotero-settings label { display: flex; flex-direction: column; gap: 5px; }
 .qw-start h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .05em; color: var(--qw-muted); margin: 32px 0 8px; text-align: left; }
 .qw-start-recent { list-style: none; margin: 0; padding: 0; text-align: left; background: #fff; border: 1px solid var(--qw-line); border-radius: 6px; }
 .qw-start-recent button { display: flex; flex-direction: column; width: 100%; text-align: left; border: 0; background: none; padding: 8px 12px; cursor: pointer; border-bottom: 1px solid var(--qw-line-soft); }

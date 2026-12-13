@@ -20,6 +20,7 @@ import {
   type CommentThread,
   type DocBlock,
   type DocPayload,
+  type EditTelemetry,
   type PandocBlock,
   type SaveBlocksRequest,
   type SaveItem,
@@ -316,6 +317,8 @@ export class DocService {
   /** Last text of the file that the server has seen/written (LF-normalised). */
   private known = '';
   private history = new Map<string, Snapshot>();
+  /** Comment-expanded source per block for snapshots in `history` (for incremental parseBlocks). */
+  private historyConv = new WeakMap<Snapshot, string[]>();
   private watcher?: FSWatcher;
   /**
    * Called (under the document lock) after every write the server commits
@@ -517,7 +520,7 @@ export class DocService {
     this.known = text;
   }
 
-  private async write(text: string, commit: { author: Identity; message: string; autosave?: boolean }, source: WriteSource) {
+  private async write(text: string, commit: { author: Identity; message: string; autosave?: boolean; trailers?: string[] }, source: WriteSource) {
     const prev = this.known;
     const tmp = `${this.docPath}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
     try {
@@ -529,7 +532,7 @@ export class DocService {
     }
     this.known = text;
     try {
-      await this.git.commitDoc(commit);
+      await this.git.commitDoc(commit, text);
     } catch (e) {
       this.known = prev;
       throw e;
@@ -588,8 +591,9 @@ export class DocService {
     return parseMeta(splitBlocks(text));
   }
 
-  private remember(text: string, blocks: DocBlock[]): Snapshot {
+  private remember(text: string, blocks: DocBlock[], conv?: string[]): Snapshot {
     const snap = { text, blocks };
+    if (conv) this.historyConv.set(snap, conv);
     const v = hashText(text);
     this.history.delete(v);
     this.history.set(v, snap);
@@ -597,12 +601,19 @@ export class DocService {
     return snap;
   }
 
+  private lastSnapshot(): Snapshot | undefined {
+    let last: Snapshot | undefined;
+    for (const s of this.history.values()) last = s;
+    return last;
+  }
+
   async snapshot(text: string): Promise<Snapshot> {
     const v = hashText(text);
     const hit = this.history.get(v);
     if (hit && hit.text === text) return hit;
-    const blocks = await this.parseBlocks(text);
-    return this.remember(text, blocks);
+    const prev = this.lastSnapshot();
+    const { blocks, conv } = await this.parseBlocksWithConv(text, prev);
+    return this.remember(text, blocks, conv);
   }
 
   private async payload(text: string): Promise<DocPayload> {
@@ -632,22 +643,123 @@ export class DocService {
    * where they disagree the offending neighbours are merged and the parse retried.
    */
   async parseBlocks(text: string): Promise<DocBlock[]> {
+    return (await this.parseBlocksWithConv(text)).blocks;
+  }
+
+  private async parseBlocksWithConv(text: string, prev?: Snapshot): Promise<{ blocks: DocBlock[]; conv: string[] }> {
     const src = splitBlocks(text);
     const conv = blockSpans(text, src);
     const idx = src.map((_, i) => i).filter((i) => src[i].kind !== 'yaml');
-    const result: DocBlock[] = src.map((b) => ({ ...b, ast: b.kind === 'yaml' ? [] : null }));
-    if (idx.length === 0) return result;
+    if (idx.length === 0) {
+      return { blocks: src.map((b) => ({ ...b, ast: b.kind === 'yaml' ? [] : null })), conv };
+    }
 
-    const whole = await this.pandoc.parse(idx.map((i) => conv[i]).join(''));
+    // Incremental fast path: when we have a previous snapshot and no footnote/link definitions changed,
+    // reuse unchanged clean prefix/suffix blocks and only re-parse the edited middle (+ 1 neighbour on each side).
+    const inc = prev ? await this.tryIncrementalParse(src, conv, idx, prev) : null;
+    if (inc) return { blocks: inc, conv };
+
+    const out = await this.parseBlockIndices(src, conv, idx);
+    if (src[0]?.kind === 'yaml') out.unshift({ ...src[0], ast: [] });
+    return { blocks: out, conv };
+  }
+
+  private async tryIncrementalParse(src: SourceBlock[], conv: string[], idx: number[], prev: Snapshot): Promise<DocBlock[] | null> {
+    const prevConvAll = this.historyConv.get(prev);
+    if (!prevConvAll || prevConvAll.length !== prev.blocks.length) return null;
+
+    // Extract non-yaml blocks and their comment-expanded sources from prev.
+    const prevBlocks: DocBlock[] = [];
+    const prevConv: string[] = [];
+    for (let i = 0; i < prev.blocks.length; i++) {
+      if (prev.blocks[i].kind !== 'yaml') {
+        prevBlocks.push(prev.blocks[i]);
+        prevConv.push(prevConvAll[i]);
+      }
+    }
+    if (prevBlocks.length === 0) return null;
+
+    // Footnote and link definitions can affect parsing of any block in the document: require them unchanged.
+    const isDef = (k: SourceBlock['kind']) => k === 'footnote-def' || k === 'link-def';
+    const curDefs = idx.filter((i) => isDef(src[i].kind)).map((i) => conv[i]);
+    const oldDefs = prevBlocks.map((b, i) => (isDef(b.kind) ? prevConv[i] : null)).filter((x): x is string => x !== null);
+    if (curDefs.length !== oldDefs.length || curDefs.some((d, i) => d !== oldDefs[i])) return null;
+
+    const canReuse = (ci: number, pi: number) =>
+      prevBlocks[pi].ast !== null &&
+      prevBlocks[pi].source === src[ci].source &&
+      prevConv[pi] === conv[ci];
+
+    // Longest common reusable prefix & suffix.
+    const maxLen = Math.min(idx.length, prevBlocks.length);
+    let prefix = 0;
+    while (prefix < maxLen && canReuse(idx[prefix], prefix)) prefix++;
+    let suffix = 0;
+    while (suffix < maxLen - prefix && canReuse(idx[idx.length - 1 - suffix], prevBlocks.length - 1 - suffix)) suffix++;
+
+    // Expand dirty window by 1 neighbour on each side so cross-boundary interactions (e.g. Setext heading) are re-checked.
+    const dirtyStart = prefix === idx.length && prevBlocks.length === idx.length ? idx.length : Math.max(0, prefix - 1);
+    const dirtyEnd = prefix === idx.length && prevBlocks.length === idx.length ? idx.length : Math.min(idx.length, idx.length - suffix + 1);
+
+    // If most of the document is dirty, just do a full parse.
+    if (dirtyEnd - dirtyStart >= idx.length) return null;
+
+    const out: DocBlock[] = [];
+    if (src[0]?.kind === 'yaml') out.push({ ...src[0], ast: [] });
+
+    for (let i = 0; i < dirtyStart; i++) {
+      out.push({ ...src[idx[i]], ast: prevBlocks[i].ast });
+    }
+
+    if (dirtyStart < dirtyEnd) {
+      const dirtyIdx = idx.slice(dirtyStart, dirtyEnd);
+      const dirtySet = new Set(dirtyIdx);
+      const extraDefs = idx.filter((i) => isDef(src[i].kind) && !dirtySet.has(i));
+      const subIdx = [...dirtyIdx, ...extraDefs];
+      const parsed = await this.parseBlockIndices(src, conv, subIdx);
+      // Verify no dirty block merged into an appended extra def.
+      if (extraDefs.length > 0) {
+        const expectedTail = extraDefs.length;
+        if (parsed.length < expectedTail) return null;
+        for (let k = 0; k < expectedTail; k++) {
+          const p = parsed[parsed.length - expectedTail + k];
+          const d = src[extraDefs[k]];
+          if (p.start !== d.start || p.end !== d.end) return null;
+        }
+        out.push(...parsed.slice(0, parsed.length - expectedTail));
+      } else {
+        out.push(...parsed);
+      }
+    }
+
+    for (let i = dirtyEnd; i < idx.length; i++) {
+      const pi = prevBlocks.length - (idx.length - i);
+      out.push({ ...src[idx[i]], ast: prevBlocks[pi].ast });
+    }
+
+    return out;
+  }
+
+  private async parseBlockIndices(src: SourceBlock[], conv: string[], idx: number[]): Promise<DocBlock[]> {
+    const wholeInput = idx.map((i) => conv[i]).join('');
+    let groups: number[][] = idx.map((i) => [i]);
+    const firstJoined = groups.map((g) => g.map((i) => conv[i]).join('')).join(`\n\n${SENTINEL}\n\n`);
+
+    // Run whole-document parse and first sentinel parse concurrently.
+    const [whole, firstBlocks] = await Promise.all([
+      this.pandoc.parse(wholeInput),
+      this.pandoc.parse(firstJoined),
+    ]);
     const wholeJson = whole.map((b) => JSON.stringify(b));
 
-    let groups: number[][] = idx.map((i) => [i]);
     let segments: PandocBlock[][] | null = null;
     let locked = new Set<number>();
 
     for (let iter = 0; iter < 40; iter++) {
-      const joined = groups.map((g) => g.map((i) => conv[i]).join('')).join(`\n\n${SENTINEL}\n\n`);
-      const blocks = await this.pandoc.parse(joined);
+      const blocks =
+        iter === 0
+          ? firstBlocks
+          : await this.pandoc.parse(groups.map((g) => g.map((i) => conv[i]).join('')).join(`\n\n${SENTINEL}\n\n`));
       const segs: PandocBlock[][] = [[]];
       let swallowed = -1;
       for (const b of blocks) {
@@ -710,7 +822,6 @@ export class DocService {
 
     // Build DocBlocks: merged groups become one block.
     const out: DocBlock[] = [];
-    if (src[0]?.kind === 'yaml') out.push({ ...src[0], ast: [] });
     groups.forEach((g, gi) => {
       const first = src[g[0]];
       const isLocked = g.some((i) => locked.has(i));
@@ -743,7 +854,16 @@ export class DocService {
     throw new HttpError(409, 'baseVersion is unknown or too old: reload the document');
   }
 
-  private async finish(base: string, ours: string, source: 'editor' | 'mcp' | 'review', message = 'Edit'): Promise<SaveResponse> {
+  private inputTrailer(telemetry?: EditTelemetry): string[] | undefined {
+    if (!telemetry) return undefined;
+    const typed = Number.isFinite(telemetry.charsTyped) ? Math.max(0, Math.round(telemetry.charsTyped!)) : 0;
+    const pasted = Number.isFinite(telemetry.charsPasted) ? Math.max(0, Math.round(telemetry.charsPasted!)) : 0;
+    const pastes = Number.isFinite(telemetry.pasteCount) ? Math.max(0, Math.round(telemetry.pasteCount!)) : 0;
+    if (!typed && !pasted && !pastes) return undefined;
+    return [`Qwrite-Input: typed=${typed} pasted=${pasted} pastes=${pastes}`];
+  }
+
+  private async finish(base: string, ours: string, source: 'editor' | 'mcp' | 'review', message = 'Edit', telemetry?: EditTelemetry): Promise<SaveResponse> {
     const theirs = this.known;
     let final = ours;
     let merged = false;
@@ -755,7 +875,11 @@ export class DocService {
       merged = true;
     }
     if (final !== this.known) {
-      await this.write(final, { author: this.git.human, message, autosave: true }, source);
+      // Overlap git commit + baseline fold with incremental Pandoc parsing of `final`.
+      await Promise.all([
+        this.write(final, { author: this.git.human, message, autosave: true, trailers: this.inputTrailer(telemetry) }, source),
+        this.snapshot(final),
+      ]);
     }
     return { doc: await this.payload(this.known), merged, conflicts };
   }
@@ -764,7 +888,7 @@ export class DocService {
     return this.locked(async () => {
       const base = await this.baseFor(req.baseVersion);
       const ours = await this.assemble(base, req);
-      return this.finish(base.text, ours, 'editor');
+      return this.finish(base.text, ours, 'editor', 'Edit', req.telemetry);
     });
   }
 
@@ -772,7 +896,7 @@ export class DocService {
     return this.locked(async () => {
       if (typeof req.text !== 'string') throw new HttpError(400, '`text` is required');
       const base = req.baseVersion === hashText(this.known) ? this.known : (await this.baseFor(req.baseVersion)).text;
-      return this.finish(base, normalizeEol(req.text), 'editor');
+      return this.finish(base, normalizeEol(req.text), 'editor', 'Edit', req.telemetry);
     });
   }
 
@@ -931,12 +1055,14 @@ export class DocService {
       for (const [ph, t] of prep.subst) out = out.replace(ph, () => t);
       return out;
     };
-    const nw = await this.serialise(prep.newAst, threads);
+    const [nw, old] = await Promise.all([
+      this.serialise(prep.newAst, threads),
+      origin ? this.serialise(prep.oldAst, threads) : Promise.resolve(null),
+    ]);
     const emitted: string[] = [];
     let text: string;
     let normalized: string;
-    if (origin) {
-      const old = await this.serialise(prep.oldAst, threads);
+    if (origin && old) {
       const origSource = prep.origSource;
       // Map Pandoc's footnote numbering in the old rendering onto the labels used in the source.
       const origLabels = refsIn(origSource);

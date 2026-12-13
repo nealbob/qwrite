@@ -215,16 +215,27 @@ export type SaveItem =
    */
   | { ast: PandocBlock[]; origin?: string };
 
+/** Lightweight per-save editor input counters (Phase 5 process transparency; no keystroke logging). */
+export interface EditTelemetry {
+  charsTyped?: number;
+  charsPasted?: number;
+  pasteCount?: number;
+}
+
 export interface SaveBlocksRequest {
   baseVersion: string;
   items: SaveItem[];
   /** Threads the editor created or changed since load (new comments). */
   threads?: Record<string, CommentThread>;
+  /** Optional editor typing vs. paste counters for this save. */
+  telemetry?: EditTelemetry;
 }
 
 export interface SaveTextRequest {
   baseVersion: string;
   text: string;
+  /** Optional editor typing vs. paste counters for this save. */
+  telemetry?: EditTelemetry;
 }
 
 export interface SaveResponse {
@@ -319,6 +330,10 @@ export interface AttributeRequest {
   always?: boolean;
 }
 
+/** Optional structured reason when rejecting a tracked change. */
+export const REJECT_REASONS = ['meaning', 'style', 'keep-original', 'not-now'] as const;
+export type RejectReason = (typeof REJECT_REASONS)[number];
+
 /**
  * Optional body of POST /api/changes/:id/accept|reject: the change as the client
  * last saw it and the baseline it came from, so the server can find the same
@@ -327,12 +342,18 @@ export interface AttributeRequest {
 export interface ChangeActionRequest {
   change?: Change;
   baseline?: string;
+  /** Optional reason when rejecting a change. */
+  reason?: RejectReason;
+  /** Optional short free-text note when rejecting a change. */
+  note?: string;
 }
 
 /** Accept / reject a group of changes (e.g. those inside the selection), each as the client saw it. */
 export interface ChangeGroupRequest {
   changes: Change[];
   baseline?: string;
+  reason?: RejectReason;
+  note?: string;
 }
 
 /** Per-document settings (`.qwrite/settings.json` beside the document). */
@@ -456,6 +477,9 @@ export interface GitRemoteStatus {
   host: string;
   account: string | null;
   helper: string | null;
+  /** True when interactive browser sign-in is available via GitHub CLI (`gh`) or Git Credential Manager. */
+  canBrowserLogin?: boolean;
+  browserLoginVia?: 'gh' | 'gcm' | null;
 }
 
 export type AiClientId = 'claude-code' | 'claude-desktop' | 'cursor' | 'antigravity' | 'codex' | 'gemini-cli';
@@ -958,7 +982,11 @@ export type ServerEvent =
   /** A linked picture's original changed, and so did the document's copy: GET /api/picture/conflicts. */
   | { type: 'picture-conflict' }
   /** Writing memory or its proposals changed: GET /api/memory. */
-  | { type: 'memory-changed' };
+  | { type: 'memory-changed' }
+  /** An in-app AI CLI run started, updated, or finished. */
+  | { type: 'ai-run-updated'; run: AiRunStatus }
+  /** Machine-level AI runner / profile settings changed. */
+  | { type: 'ai-config-changed' };
 
 // ---------------------------------------------------------------------------
 // File dialog (/api/fs/*)
@@ -1088,4 +1116,231 @@ export interface MemoryResponse {
 }
 
 // Document statistics (GET /api/stats): the shapes live with the code that computes them.
-export type { StatsResponse, StatsAuthor, DocumentStats, SectionStats, ReadabilityStats, AuthorContribution, HistoryStats } from './stats.js';
+export type { StatsResponse, StatsAuthor, StatsIntegrity, DocumentStats, SectionStats, ReadabilityStats, AuthorContribution, HistoryStats } from './stats.js';
+
+// ---------------------------------------------------------------------------
+// In-app AI runner, Quick Prompts, telemetry & consolidation (docs/AI_PLAN.md)
+
+export type AiRunnerMode = 'cli' | 'api';
+export type AiRunnerKind = 'cli' | 'api';
+export type AiCliRunnerId = 'claude-code' | 'gemini-cli' | 'codex' | 'custom';
+export type AiApiRunnerId = 'anthropic-api' | 'openai-api' | 'gemini-api' | 'openrouter' | 'ollama';
+export type AiRunnerId = AiCliRunnerId | AiApiRunnerId;
+export type AiTaskKind = 'assistant' | 'copyedit' | 'rewrite' | 'first-draft' | 'consolidation' | 'comments' | 'custom';
+export type AiScope = 'selection' | 'section' | 'document';
+export type QuickPromptIcon = 'sparkles' | 'pen' | 'file-plus' | 'message' | 'book' | 'wand';
+
+export type AiModelTierId = 'default' | 'small' | 'medium' | 'large';
+export type AiCustomizableTierId = Exclude<AiModelTierId, 'default'>;
+export type AiEffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
+export interface AiTierBinding {
+  /** Model alias (e.g. "sonnet") or exact version ID (e.g. "claude-sonnet-4-6"). Empty = CLI's own default. */
+  model?: string;
+  /** Thinking / reasoning effort passed to CLIs that support it. */
+  effort?: AiEffortLevel;
+  /** Optional extra CLI flags appended to the runner invocation. */
+  extraArgs?: string;
+}
+
+export type AiRunnerTierMap = Record<AiCustomizableTierId, AiTierBinding>;
+
+export interface AiModelOption {
+  id: string;
+  label: string;
+}
+
+export interface AiProfile {
+  runner: AiRunnerId;
+  tier?: AiModelTierId;
+  model?: string;
+  effort?: AiEffortLevel;
+  extraArgs?: string;
+  customCommand?: string;
+}
+
+export interface QuickPrompt {
+  id: string;
+  label: string;
+  description: string;
+  icon: QuickPromptIcon;
+  builtIn?: boolean;
+  /** Whether this quick action uses the global Document / Section / Selection scope. */
+  usesScope: boolean;
+  /** Optional author attribution passed to propose_edit (e.g. "Copyeditor"). */
+  author?: string;
+  /** Model tier ('default' | 'small' | 'medium' | 'large') resolved against the active CLI agent's tier bindings. */
+  tier: AiModelTierId;
+  /** Legacy / resolved per-agent model map kept in sync for backward compatibility. */
+  models: Partial<Record<AiRunnerId, string>>;
+  /** Editable prompt template. Supports {{doc}}, {{scope}}, {{section}}, {{selection}}, {{purpose}}, {{links}}. */
+  prompt: string;
+  /** Optional keyboard shortcut (e.g. "Ctrl+Alt+C"). */
+  shortcut?: string;
+  /** Optional auto-run on idle (used by copyedit). */
+  autoRun?: boolean;
+  /** Idle seconds before autoRun triggers. */
+  autoIdleSec?: number;
+}
+
+export interface AiConnectionCheck {
+  runner: AiRunnerId;
+  ok: boolean;
+  model?: string;
+  checkedAt: string;
+  message: string;
+}
+
+export interface AiApiProviderConfig {
+  /** Optional custom API base URL (e.g. Ollama `http://127.0.0.1:11434/v1` or LM Studio / proxy). */
+  baseUrl?: string;
+}
+
+export interface AiConfig {
+  /** Preferred / default AI agent used by the right-pane AI tab and shown on the start screen. */
+  defaultRunner: AiRunnerId;
+  /** Per-agent Small / Medium / Large tier bindings (model, thinking effort, optional extra CLI flags). */
+  runnerTiers: Partial<Record<AiRunnerId, AiRunnerTierMap>>;
+  /** Non-secret per-provider API settings (such as custom base URLs; API keys live in ~/.qwrite/ai-keys.json). */
+  apiProviders?: Partial<Record<AiApiRunnerId, AiApiProviderConfig>>;
+  /** Selected tier for the free-text Prompt box ('default' | 'small' | 'medium' | 'large'). */
+  promptTier: AiModelTierId;
+  /** Legacy / resolved per-agent model used for the free-text Prompt box. */
+  promptModels: Partial<Record<AiRunnerId, string>>;
+  /** Command template when `custom` runner is selected. */
+  customCommand?: string;
+  /** Off by default: enables `report_gap` MCP tool and `~/.qwrite/usage.jsonl` logging. */
+  telemetryEnabled: boolean;
+  /** Built-in and user-created Quick Actions shown in the AI tab and editor context menu. */
+  quickPrompts: QuickPrompt[];
+  /** Legacy / convenience mirror of copyedit's autoRun & idle seconds. */
+  autoCopyedit: boolean;
+  autoCopyeditIdleSec: number;
+  /** Legacy per-task profiles kept in sync for backward compatibility. */
+  profiles: {
+    assistant: AiProfile;
+    copyedit: AiProfile;
+    comments: AiProfile;
+    consolidation: AiProfile;
+  };
+}
+
+export interface AiRunnerInfo {
+  id: AiRunnerId;
+  name: string;
+  kind: AiRunnerKind;
+  available: boolean;
+  /** True when QWrite's MCP server is already configured in this client (always true for direct API runners). */
+  mcpConnected: boolean;
+  executable: string | null;
+  /** Suggested model preset ids for this runner (used as combobox suggestions, never a closed list). */
+  models: string[];
+  /** Suggested model presets with user-facing labels. */
+  modelOptions: AiModelOption[];
+  /** True when this runner supports passing a thinking / reasoning effort level. */
+  supportsEffort?: boolean;
+  /** True when this API runner requires an API key to run (false for Ollama / local models & CLI runners). */
+  requiresApiKey?: boolean;
+  /** True when an API key is configured (either saved locally or via environment variable). */
+  hasApiKey?: boolean;
+  /** Masked hint for a configured API key (never the raw secret). */
+  apiKeyHint?: string;
+  /** Where the active API key comes from, if any. */
+  apiKeySource?: 'stored' | 'env' | 'none';
+  /** Environment variable name checked as a fallback for this API provider. */
+  envVar?: string;
+  /** Default API base URL (shown as placeholder when customising endpoint). */
+  defaultBaseUrl?: string;
+  /** True when the user may configure a custom base URL (e.g. Ollama, LM Studio, proxies). */
+  supportsBaseUrl?: boolean;
+  defaultModelHint?: string;
+  cheapModelHint?: string;
+}
+
+export interface AiPromptResponse {
+  prompt: string;
+}
+
+export interface AiRunRequest {
+  task?: AiTaskKind;
+  /** Run a configured built-in or custom Quick Action by id. */
+  quickPromptId?: string;
+  prompt?: string;
+  scope?: AiScope;
+  section?: string;
+  runner?: AiRunnerId;
+  tier?: AiModelTierId;
+  model?: string;
+  effort?: AiEffortLevel;
+  /** Auto-copyedit: restrict copyediting strictly to blocks changed since the last copyedit pass. */
+  changedOnly?: boolean;
+  /** Active cursor block id to avoid editing while the user is typing inside it. */
+  activeBlockId?: string;
+}
+
+export interface AiRunUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens?: number;
+  toolCalls: number;
+}
+
+export interface AiRunStatus {
+  id: string;
+  task: AiTaskKind;
+  quickPromptId?: string;
+  label?: string;
+  runner: AiRunnerId;
+  tier?: AiModelTierId;
+  model?: string;
+  effort?: AiEffortLevel;
+  scope?: AiScope;
+  state: 'running' | 'done' | 'error' | 'cancelled';
+  startedAt: string;
+  finishedAt?: string;
+  summary?: string;
+  output?: string;
+  error?: string;
+  usage?: AiRunUsage;
+}
+
+export interface AiConfigResponse {
+  mode: AiRunnerMode;
+  config: AiConfig;
+  runners: AiRunnerInfo[];
+  activeRun: AiRunStatus | null;
+  lastRun: AiRunStatus | null;
+  connectionChecks: Partial<Record<AiRunnerId, AiConnectionCheck>>;
+}
+
+export interface ConsolidationStatus {
+  due: boolean;
+  newReviews: number;
+  newRejections: number;
+  newRewrites: number;
+  lastConsolidatedAt: string | null;
+  thresholdReviews: number;
+  thresholdSignals: number;
+}
+
+// ---------------------------------------------------------------------------
+// Clean publishing to a separate public repository (docs/AI_PLAN.md, Phase 5)
+
+export interface CleanPublishRequest {
+  /** Remote name (e.g. "public") or repository URL / local path. */
+  target: string;
+  /** Branch name on the target repository (default: "publish"). */
+  branch?: string;
+  /** Release commit message. */
+  message?: string;
+}
+
+export interface CleanPublishResult {
+  ok: boolean;
+  commit?: string;
+  branch: string;
+  target: string;
+  files: string[];
+  message: string;
+  details?: string;
+}

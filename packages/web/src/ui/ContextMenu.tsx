@@ -36,6 +36,7 @@ import { setSourcePrefs, sourcePrefs } from '../source/prefs';
 import { inCover } from '../editor/cover';
 import { lookupMeta, metaKeys } from '../pandoc/shortcode';
 import { openCoverSettings } from '../editor/nodeviews/CoverView';
+import { aiUi, openAiPrompt, startAiRun } from '../ai/store';
 import type { DocController } from '../editor/controller';
 import type { PopoverTarget } from '../state/app';
 
@@ -283,6 +284,40 @@ export function editorItems(c: DocController, editor: Editor, hit: EditorHit, sp
   // With nothing selected, the comment is placed where the pointer is.
   if (!obj) {
     out.push({ label: 'Comment', hint: isMac ? '⌘⌥M' : 'Ctrl+Alt+M', run: () => c.review.openComposer() });
+    // Context-aware AI quick prompts submenu: Selection -> Section (if right-clicked on a heading) -> Document.
+    const hitParent = view.state.doc.resolve(hit.pos).parent;
+    const hitHeading = !hasSel && hitParent.type.name === 'heading' ? hitParent.textContent.trim() : '';
+    const ctxScope = hasSel ? 'selection' : hitHeading ? 'section' : 'document';
+    const scopeHint = ctxScope === 'selection' ? 'Selection' : ctxScope === 'section' ? `Section: ${hitHeading.slice(0, 22)}` : 'Document';
+    const quickPrompts = aiUi.get().config?.quickPrompts ?? [];
+    const aiSub: MenuItem[] = quickPrompts.map((qp) => ({
+      label: qp.label,
+      hint: qp.shortcut,
+      run: () => {
+        c.store.set({ sideTab: 'ai' });
+        setPanes({ right: true });
+        if (qp.usesScope) aiUi.set({ scopeOverride: ctxScope });
+        void c.flush().catch(() => {}).then(() =>
+          startAiRun({
+            quickPromptId: qp.id,
+            ...(qp.usesScope ? { scope: ctxScope } : {}),
+            ...(qp.usesScope && ctxScope === 'section' && hitHeading ? { section: hitHeading } : {}),
+          }).catch(() => {}),
+        );
+      },
+    }));
+    if (aiSub.length) aiSub.push('sep');
+    aiSub.push({
+      label: 'Custom prompt…',
+      run: () => {
+        if (ctxScope === 'section' && hitHeading) {
+          // Move caret onto the clicked heading so the AI tab picks up that exact section.
+          view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, hit.pos)));
+        }
+        openAiPrompt(c, ctxScope);
+      },
+    });
+    out.push({ label: 'AI actions', hint: scopeHint, sub: aiSub });
     if (hasSel && !link)
       out.push({
         label: 'Link…',

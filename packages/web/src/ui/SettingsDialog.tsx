@@ -2,7 +2,7 @@
  * Settings (the gear, or File > Settings…): two-column sidebar dialog with Editor preferences,
  * AI & tool Connections, Repository settings, Code execution, and Writing memory.
  */
-import { BookOpen, Code2, FileText, GitBranch, Plug, X } from 'lucide-react';
+import { BookOpen, Bot, Code2, FileText, GitBranch, Plug, X } from 'lucide-react';
 import { useEffect, useState, type ComponentType } from 'react';
 import { api, type ProfileInfo } from '../api';
 import { COPY } from '../copy';
@@ -13,12 +13,14 @@ import { CodeSettingsForm } from './CodeSettings';
 import { RepoSettingsForm } from '../git/GitUI';
 import { MemorySettings } from '../memory/MemoryUI';
 import { AiToolsSettings } from './AiToolsSettings';
+import { AiAgentsSettings } from './AiAgentsSettings';
 import { SOURCE_FONT_SIZES, setSourcePrefs, useSourcePrefs } from '../source/prefs';
 import { SCHEMES } from '../source/themes';
 import { ZOOMS, setPagePrefs, usePagePrefs, type Zoom } from '../page/prefs';
 
 const TABS: Array<{ id: SettingsTab; label: string; Icon: ComponentType<{ 'aria-hidden'?: boolean }> }> = [
   { id: 'editor', label: COPY.settings.tabs.editor, Icon: FileText },
+  { id: 'agents', label: 'AI Agents', Icon: Bot },
   { id: 'ai', label: COPY.settings.tabs.ai, Icon: Plug },
   { id: 'repository', label: COPY.settings.tabs.repository, Icon: GitBranch },
   { id: 'code', label: COPY.settings.tabs.code, Icon: Code2 },
@@ -251,6 +253,7 @@ export function SettingsDialog() {
           </div>
           <div className="qw-settings-content">
             {tab === 'editor' && <EditorSettings />}
+            {tab === 'agents' && <AiAgentsSettings />}
             {tab === 'ai' && <AiToolsSettings />}
             {tab === 'repository' && (hasDoc ? <RepoSettingsForm /> : <p className="qw-muted">{COPY.settings.noDocRepository}</p>)}
             {tab === 'code' && (hasDoc ? <CodeSettingsForm /> : <p className="qw-muted">{COPY.settings.noDocCode}</p>)}

@@ -11,7 +11,7 @@
  * lands.
  */
 import { TextSelection } from '@tiptap/pm/state';
-import { OUTSIDE_EDIT_AUTHOR, isSelf, type AuthorInfo, type AuthorKind, type Change, type ChangeActionRequest, type ChangesResponse, type CommentThread, type DocPayload, type ServerEvent } from '@qwrite/core/types';
+import { OUTSIDE_EDIT_AUTHOR, isSelf, type AuthorInfo, type AuthorKind, type Change, type ChangeActionRequest, type ChangesResponse, type CommentThread, type DocPayload, type RejectReason, type ServerEvent } from '@qwrite/core/types';
 import { api, ApiError } from '../api';
 import { Store } from '../state/store';
 import type { DocController } from '../editor/controller';
@@ -160,6 +160,7 @@ export class ReviewController {
   readonly store = new Store<ReviewState>(initial);
   private fetchSeq = 0;
   private fetchTimer: ReturnType<typeof setTimeout> | undefined;
+  private fetchDue = 0;
   private lastVersion: string | null = null;
   private lastPayload: DocPayload | null = null;
   private lastSaveState = '';
@@ -226,7 +227,7 @@ export class ReviewController {
       this.retries = 0;
       const early = this.early;
       if (early && responseMatches(early, p)) queueMicrotask(() => this.setChanges(early));
-      else this.scheduleFetch(60);
+      else this.scheduleFetch(0);
     }
     if (p !== this.lastPayload || (st.saveState === 'saved' && this.lastSaveState !== 'saved')) {
       this.lastPayload = p;
@@ -283,8 +284,16 @@ export class ReviewController {
   }
 
   scheduleFetch(ms = 0) {
+    const due = Date.now() + ms;
+    // Never let a slower debounced trigger (e.g. WS changes-updated) delay an already-imminent fetch.
+    if (this.fetchTimer && this.fetchDue <= due) return;
     clearTimeout(this.fetchTimer);
-    this.fetchTimer = setTimeout(() => void this.fetch(), ms);
+    this.fetchDue = due;
+    this.fetchTimer = setTimeout(() => {
+      this.fetchTimer = undefined;
+      this.fetchDue = 0;
+      void this.fetch();
+    }, ms);
   }
 
   async fetch(): Promise<void> {
@@ -414,11 +423,16 @@ export class ReviewController {
     });
   }
 
-  reject(id: string) {
+  reject(id: string, opts?: { reason?: RejectReason; note?: string }) {
     return this.guard(async () => {
       const next = this.neighbour(id);
       const hint = this.hintFor(id);
-      const res = await this.doc.applyRemote(() => api.rejectChange(id, hint));
+      const req: ChangeActionRequest = {
+        ...hint,
+        ...(opts?.reason ? { reason: opts.reason } : {}),
+        ...(opts?.note?.trim() ? { note: opts.note.trim() } : {}),
+      };
+      const res = await this.doc.applyRemote(() => api.rejectChange(id, req));
       this.store.set({ hover: null, activeChange: next });
       this.knownIds = new Set(res.changes.changes.map(signature));
       this.setChanges(res.changes);

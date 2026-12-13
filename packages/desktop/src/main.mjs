@@ -16,12 +16,32 @@ const DEV_URL = process.env.QWRITE_DEV_URL?.replace(/\/+$/, '') || '';
 const UI_ORIGIN = DEV_URL || ORIGIN;
 
 // Bundled git (dugite-native): resources/git when packaged, vendor/git-<arch> in dev (scripts/fetch-git.mjs).
-// QWRITE_USE_SYSTEM_GIT=1 keeps the git on PATH. The server reads QWRITE_GIT (util.ts programFor).
+// Prefer system git when installed on PATH so users inherit Git Credential Manager / OS keychain / SSH config;
+// fall back to bundled git when no system git is installed (or when QWRITE_USE_BUNDLED_GIT=1).
+const hasSystemGit = (() => {
+  const names = process.platform === 'win32' ? ['git.exe', 'git.cmd'] : ['git'];
+  for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
+    if (!dir) continue;
+    for (const n of names) {
+      try {
+        if (fs.statSync(path.join(dir, n)).isFile()) return true;
+      } catch {}
+    }
+  }
+  return false;
+})();
 const bundledGit = [
   path.join(process.resourcesPath ?? '', 'git'),
   path.join(here, '..', 'vendor', `git-${process.arch}`),
 ].map((d) => path.join(d, 'cmd', process.platform === 'win32' ? 'git.exe' : 'git')).find((p) => fs.existsSync(p));
-if (bundledGit && !process.env.QWRITE_USE_SYSTEM_GIT && !process.env.QWRITE_GIT) process.env.QWRITE_GIT = bundledGit;
+if (
+  bundledGit &&
+  !process.env.QWRITE_USE_SYSTEM_GIT &&
+  !process.env.QWRITE_GIT &&
+  (process.env.QWRITE_USE_BUNDLED_GIT || !hasSystemGit)
+) {
+  process.env.QWRITE_GIT = bundledGit;
+}
 
 // argv: packaged `QWrite.exe [args]`; dev `electron stage [args]`.
 const userArgs = (argv) => argv.slice(app.isPackaged ? 1 : 2);
@@ -362,11 +382,13 @@ function startGui() {
 
   // ---------------------------------------------------------------- tray
   function iconPath() {
-    return path.join(appRoot, 'packages', 'web', 'dist', 'favicon.png');
+    // Windows picks the size it needs from the .ico (16px at 100% scaling, 24px at 150%, ...).
+    return path.join(appRoot, 'packages', 'web', 'dist', process.platform === 'win32' ? 'qwrite.ico' : 'favicon.png');
   }
   function createTray() {
     const img = nativeImage.createFromPath(iconPath());
-    tray = new Tray(img.isEmpty() ? nativeImage.createEmpty() : img.resize({ width: 16, height: 16 }));
+    const sized = process.platform === 'win32' ? iconPath() : img.resize({ width: 16, height: 16 });
+    tray = new Tray(img.isEmpty() ? nativeImage.createEmpty() : sized);
     tray.setToolTip('QWrite');
     tray.setContextMenu(
       Menu.buildFromTemplate([

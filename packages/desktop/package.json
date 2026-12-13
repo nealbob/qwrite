@@ -7,9 +7,13 @@
   "type": "module",
   "scripts": {
     "stage": "node scripts/stage.mjs",
+    "stage:api": "node scripts/stage.mjs --api",
     "start": "npm run stage && electron stage",
+    "start:api": "npm run stage:api && electron stage",
     "pack": "npm run stage && node scripts/fetch-git.mjs && electron-builder --dir",
+    "pack:api": "npm run stage:api && node scripts/fetch-git.mjs && electron-builder --dir",
     "dist": "npm run stage && node scripts/fetch-git.mjs && electron-builder --win nsis --x64 --arm64",
+    "dist:api": "npm run stage:api && node scripts/fetch-git.mjs && electron-builder --win nsis --x64 --arm64",
     "fetch-git": "node scripts/fetch-git.mjs"
   },
   "devDependencies": {

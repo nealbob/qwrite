@@ -20,6 +20,8 @@ interface Fields {
   authors: string;
   date: string;
   abstract: string;
+  purpose: string;
+  links: string;
   format: string;
   bibliography: string;
 }
@@ -43,12 +45,22 @@ function formatOf(v: unknown): string {
 }
 
 function fieldsFrom(meta: Record<string, unknown>): Fields {
+  const q = meta.qwrite && typeof meta.qwrite === 'object' && !Array.isArray(meta.qwrite) ? (meta.qwrite as Record<string, unknown>) : null;
+  const rawLinks = q?.links;
+  const links = Array.isArray(rawLinks)
+    ? rawLinks.filter((x): x is string => typeof x === 'string').join('\n')
+    : typeof rawLinks === 'string'
+      ? rawLinks
+      : '';
+  const purpose = (typeof q?.purpose === 'string' ? q.purpose : '') || (typeof q?.about === 'string' ? q.about : '');
   return {
     title: metaString(meta.title),
     subtitle: metaString(meta.subtitle),
     authors: metaAuthors(meta.author).join('\n'),
     date: metaString(meta.date),
     abstract: metaString(meta.abstract),
+    purpose,
+    links,
     format: formatOf(meta.format),
     bibliography: Array.isArray(meta.bibliography) ? meta.bibliography.join(', ') : metaString(meta.bibliography),
   };
@@ -82,7 +94,16 @@ export function FrontMatterForm() {
   const all = useMemo(() => analyzeFrontMatter(yamlInner(yamlSrc) ?? ''), [yamlSrc]);
   const readOnly = useMemo(() => new Set(all.filter((x) => x.kind === 'special').map((x) => x.key)), [all]);
   const tailored = (k: string) => k in KNOWN && !readOnly.has(k);
-  const generic = useMemo(() => all.filter((x) => !(x.key in KNOWN) || x.kind === 'special'), [all]);
+  const qwriteOnlyBg = useMemo(() => {
+    const q = meta?.qwrite;
+    if (!q || typeof q !== 'object' || Array.isArray(q)) return false;
+    const keys = Object.keys(q as Record<string, unknown>);
+    return keys.length > 0 && keys.every((k) => k === 'purpose' || k === 'about' || k === 'links');
+  }, [meta]);
+  const generic = useMemo(
+    () => all.filter((x) => (!(x.key in KNOWN) || x.kind === 'special') && !(x.key === 'qwrite' && qwriteOnlyBg)),
+    [all, qwriteOnlyBg],
+  );
   const initial = useMemo(() => fieldsFrom(meta ?? {}), [meta]);
   const initialG = useMemo(() => Object.fromEntries(generic.filter((x) => x.kind !== 'special').map((x) => [x.key, fieldText(x)])) as Generic, [generic]);
   const [f, setF] = useState<Fields>(initial);
@@ -155,6 +176,22 @@ export function FrontMatterForm() {
       const list = f.bibliography.split(',').map((s) => s.trim()).filter(Boolean);
       if (list.length) setv.bibliography = list.length === 1 ? list[0] : list;
       else if ('bibliography' in meta) unset.push('bibliography');
+    }
+    // Document purpose & linked reference material for AI assistants (stored under `qwrite:`).
+    if (f.purpose !== initial.purpose || f.links !== initial.links) {
+      const prevQ = meta.qwrite && typeof meta.qwrite === 'object' && !Array.isArray(meta.qwrite) ? { ...(meta.qwrite as Record<string, unknown>) } : {};
+      const purposeVal = f.purpose.trim();
+      const linkList = f.links
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      delete prevQ.about;
+      if (purposeVal) prevQ.purpose = purposeVal;
+      else delete prevQ.purpose;
+      if (linkList.length) prevQ.links = linkList;
+      else delete prevQ.links;
+      if (Object.keys(prevQ).length) setv.qwrite = prevQ;
+      else if ('qwrite' in meta) unset.push('qwrite');
     }
     // Other fields: only those edited, as typed values or (maps, lists of maps) as YAML text kept verbatim.
     for (const x of generic) {
@@ -287,6 +324,31 @@ export function FrontMatterForm() {
           <input className="qw-input" value={f.bibliography} onChange={set('bibliography')} placeholder="refs.bib" />
         </label>
       )}
+      <div className="qw-fm-sep">Purpose &amp; linked material</div>
+      <label>
+        <span>
+          Purpose {!f.purpose.trim() && <span className="qw-missing-note">(required)</span>}
+        </span>
+        <textarea
+          className="qw-input"
+          rows={3}
+          required
+          value={f.purpose}
+          onChange={set('purpose')}
+          placeholder="Why is this document being crafted, who is the audience, and what context applies? (e.g. Journal article for JQAS drawing on analysis in ../scripts/model.R)"
+        />
+      </label>
+      <label>
+        Linked files or URLs <span className="qw-muted">(one per line; code, data, notes)</span>
+        <textarea
+          className="qw-input qw-mono"
+          rows={2}
+          value={f.links}
+          onChange={set('links')}
+          placeholder={'../scripts/analysis.R\ndata/summary.csv'}
+        />
+        <span className="qw-muted qw-small">Local paths listed here can be read by assistants via <code>read_linked_file</code>.</span>
+      </label>
       {generic.length > 0 && <div className="qw-fm-sep">Other fields</div>}
       {generic.map((x) => (
         <GenericField

@@ -58,7 +58,10 @@ import { osFullName, readProfile, writeProfile } from './profile.js';
 import { ZoteroService, importZoteroItems, refreshZoteroEntries, saveAddedToZotero } from './zotero.js';
 import { ToolsService } from './tools.js';
 import { connectAiClient, detectAiClients } from './aiClients.js';
-import type { AiClientId } from '@qwrite/core';
+import { AiConfigService } from './aiConfig.js';
+import { AiRunnerService } from './aiRunner.js';
+import { computeConsolidationStatus } from './consolidation.js';
+import type { AiApiRunnerId, AiClientId, AiRunnerMode } from '@qwrite/core';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 /** The code this process started with (a later launch compares it with the code on disk). */
@@ -235,6 +238,8 @@ export async function createQwriteApp(
     watch?: boolean;
     /** Folder holding `.qwrite/recent.json` (default: the user's home). */
     home?: string;
+    /** Override AI runner mode (`cli` or `api`) instead of build-config/env default. */
+    aiMode?: AiRunnerMode;
     /** Zotero API endpoints and fetch (tests). */
     zotero?: ConstructorParameters<typeof ZoteroService>[1];
   } = {},
@@ -251,6 +256,16 @@ export async function createQwriteApp(
     path.dirname(recent.file),
     async () => (cur ? { dir: cur.doc.dir, meta: await cur.doc.getMeta() } : null),
     () => broadcast({ type: 'memory-changed' }),
+  );
+  const aiConfig = new AiConfigService(path.dirname(recent.file), () => broadcast({ type: 'ai-config-changed' }), {
+    home: opts.home,
+    mode: opts.aiMode,
+  });
+  const aiRunner = new AiRunnerService(
+    aiConfig,
+    () => cur?.doc ?? null,
+    (run) => broadcast({ type: 'ai-run-updated', run }),
+    () => ctx,
   );
   const reviewer = () => (cur ? cur.doc.humanActor().name : undefined);
   const need = (): Services => {
@@ -275,6 +290,7 @@ export async function createQwriteApp(
     selection: { current: null },
     zotero,
     memory,
+    aiConfig,
     createDocument: async (p, template) => {
       // Where the document exists already, the agent should edit it.
       const there = (f: string) => new HttpError(409, `A file already exists at ${f}: open it with open_document and edit it with propose_edit`);
@@ -374,6 +390,57 @@ export async function createQwriteApp(
     }),
   );
 
+  // ------------------------------------------------------------------ in-app AI runner, Quick Prompts & consolidation
+  const aiStatusPayload = () => ({
+    mode: aiConfig.mode,
+    config: aiConfig.get(),
+    runners: aiConfig.runners(),
+    activeRun: aiRunner.activeRun(),
+    lastRun: aiRunner.lastRun(),
+    connectionChecks: aiRunner.connectionChecks(),
+  });
+  app.get('/api/ai/config', wrap(aiStatusPayload));
+  app.patch(
+    '/api/ai/config',
+    wrap(async (req) => {
+      await aiConfig.patch(req.body);
+      return aiStatusPayload();
+    }),
+  );
+  app.post(
+    '/api/ai/key',
+    wrap(async (req) => {
+      const runner = req.body?.runner as AiApiRunnerId;
+      if (typeof runner !== 'string') throw new HttpError(400, '`runner` is required');
+      await aiConfig.setApiKey(runner, req.body?.apiKey ?? null);
+      return aiStatusPayload();
+    }),
+  );
+  app.post(
+    '/api/ai/check',
+    wrap(async (req) => {
+      const check = await aiRunner.testConnection(req.body?.runner);
+      return { check, connectionChecks: aiRunner.connectionChecks() };
+    }),
+  );
+  app.post('/api/ai/run', wrap((req) => aiRunner.start(req.body ?? {}, ctx.selection.current?.text)));
+  app.post('/api/ai/prompt', wrap(async (req) => ({ prompt: await aiRunner.buildPrompt(req.body ?? {}, ctx.selection.current?.text) })));
+  app.post('/api/ai/cancel', wrap(() => ({ cancelled: aiRunner.cancel() })));
+  app.get(
+    '/api/ai/consolidation',
+    wrap(async () => {
+      const s = need();
+      const text = await s.doc.currentText();
+      const versions = await s.doc.git.fullHistory(text, await s.review.attribution.get(), 100).catch(() => undefined);
+      return computeConsolidationStatus({
+        gitDir: s.doc.git.gitDir,
+        logPath: s.review.logPath,
+        docName: s.doc.name,
+        versions,
+      });
+    }),
+  );
+
   // ------------------------------------------------------------------ repository (git)
   // Network operations (fetch, sync, publish, clone) never hold the document lock across network I/O.
   app.get('/api/git/status', wrap(() => repo.status()));
@@ -385,9 +452,11 @@ export async function createQwriteApp(
   app.post('/api/git/fetch', wrap(() => repo.fetch()));
   app.post('/api/git/sync', wrap(() => repo.sync()));
   app.post('/api/git/publish', wrap((req) => repo.publish(req.body?.remote)));
+  app.post('/api/git/publish-clean', wrap((req) => repo.publishClean(req.body ?? {})));
   app.post('/api/git/clone', wrap((req) => cloneRepo(req.body ?? {}, gitAuth)));
   app.get('/api/git/remote', wrap(() => gitAuth.status()));
   app.post('/api/git/remote/connect', wrap((req) => gitAuth.connect(req.body ?? {})));
+  app.post('/api/git/remote/login-browser', wrap(() => gitAuth.loginWithBrowser()));
   app.post('/api/git/remote/disconnect', wrap(() => gitAuth.disconnect()));
 
   // ------------------------------------------------------------------ comments
@@ -564,7 +633,8 @@ export async function createQwriteApp(
   app.get(
     '/api/template/list',
     wrap(async (req) => {
-      const templates = await listTemplates(typeof req.query.dir === 'string' && req.query.dir ? req.query.dir : (cur?.doc.dir ?? process.cwd()));
+      // My templates and the bundled ones only: not whatever `_extensions/` folders lie around the open document.
+      const templates = await listTemplates(null);
       for (const t of templates) {
         if (t.thumb) continue;
         const own = thumbs.template(t, req.query.draw === '1');
@@ -712,11 +782,24 @@ export async function createQwriteApp(
     wrap(async (req) => {
       const given = await checkCreatable(req.body?.path, true);
       const template = req.body?.template;
+      const rawPurpose = typeof req.body?.purpose === 'string' ? req.body.purpose.trim() : '';
+      const rawLinks = Array.isArray(req.body?.links)
+        ? req.body.links.filter((x: unknown): x is string => typeof x === 'string' && !!x.trim()).map((x: string) => x.trim())
+        : [];
+      const applyPurpose = async (s: Services) => {
+        if (!rawPurpose && !rawLinks.length) return;
+        const meta = await s.doc.getMeta().catch(() => ({} as Record<string, unknown>));
+        const prevQ = meta.qwrite && typeof meta.qwrite === 'object' && !Array.isArray(meta.qwrite) ? { ...(meta.qwrite as Record<string, unknown>) } : {};
+        if (rawPurpose) prevQ.purpose = rawPurpose;
+        if (rawLinks.length) prevQ.links = rawLinks;
+        await s.doc.setFrontMatter({ qwrite: prevQ });
+      };
       if (typeof template === 'string' && template) {
         // File > New from template: the template's starter document, its assets beside it, the template installed.
         const abs = await makeDocument(given, async (file) => (await prepareFromTemplate(path.dirname(file), template)).text, req.body?.folder === true);
         // The starter's text came with the template: credit it to "Template" rather than "Pre-existing".
         await switchTo(abs, async (s) => {
+          await applyPurpose(s);
           const o = await s.stats.origin();
           if (o.sha && !o.author) await s.review.creditStart(o.sha, 'template');
         });
@@ -731,6 +814,7 @@ export async function createQwriteApp(
       }, req.body?.folder === true);
       // Its front matter holds the title the user gave it: theirs, not "Pre-existing".
       await switchTo(abs, async (s) => {
+        await applyPurpose(s);
         const o = await s.stats.origin();
         if (o.sha && !o.author) await s.review.creditStart(o.sha, 'me');
       });
@@ -1010,6 +1094,7 @@ export async function createQwriteApp(
         tryListen(port);
       }),
     close: async () => {
+      aiRunner.close();
       thumbs.close();
       off();
       for (const c of clients) c.terminate();

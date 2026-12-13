@@ -53,14 +53,16 @@ app; you edit through the MCP tools or by editing the file directly.
 | --- | --- |
 | `create_document` | Create a new .qmd with your draft, credited to you, and open it (never write new documents with your own file tools). |
 | `open_document` | Open an existing document in the app (offered by `qwrite mcp`). |
-| `get_document` | Read the current .qmd text and metadata. |
+| `get_document` | Read the current .qmd text, metadata, pending changes, open comments, writing memory count, and a digest of recent rejected edits / hand rewrites / resolved comments. |
 | `get_selection` | Read the text the human has selected in the editor. |
+| `read_linked_file` | Read a local file (or list a folder) explicitly linked in the document's `qwrite.links` metadata (e.g. related code, data, or notes). |
 | `list_comments` | List comment threads; filter with `to: "ai"` for those addressed to you. `include_resolved: true` adds earlier resolved threads (history kept in `.qwrite/resolved-comments.jsonl`). |
 | `propose_edit` | Replace text in the document; recorded as your tracked change, with a rationale. |
 | `add_comment` | Add a comment thread on an anchor text (or address one to the human). |
 | `reply_comment` | Append a reply to an existing thread. |
 | `resolve_comment` | Remove a thread from the file, keeping its anchor text; it is logged to the resolved history (the human normally does this). |
 | `get_pending_changes` | List changes not yet accepted by the human, with authors and rationales. |
+| `get_history` | Read curated review history for the document: rejected edits (with reasons), accepted edits, AI edits rewritten by hand, and resolved comment threads. |
 | `check_render` | Render the document with Quarto and report errors and warnings. Code chunks run only if the human allows it in QWrite; `code` in the result says whether they ran. |
 | `list_references` | List bibliography entries (keys, authors, years, titles). |
 | `add_reference` | Add a reference: a Zotero item (`zotero_id`), a `doi`, or BibTeX. |
@@ -75,9 +77,12 @@ app; you edit through the MCP tools or by editing the file directly.
 ## Writing memory
 
 - **Read it before you draft or reword.** `get_document` says how many
-  memories apply; call `get_memory` and follow them. Where they conflict,
-  project memory wins over template (venue) memory, which wins over the
-  author's own (user) memory.
+  memories apply and includes a short digest of recent rejected edits, hand
+  rewrites and resolved comments for surviving text; call `get_memory` (and
+  `get_history` if you need more) and follow them. Do not re-propose edits the
+  author already rejected unless they asked you to revisit them. Where rules
+  conflict, project memory wins over template (venue) memory, which wins over
+  the author's own (user) memory.
 - **Propose, don't assume.** When the author's reviews or comments show a
   lasting preference (they reject the same kind of edit twice, or say "never
   use X"), propose a memory with `propose_memory_update`: one specific fact,

@@ -32,6 +32,8 @@ import { CodeTrustBanner } from './CodeSettings';
 import { StatsDialog } from '../stats/StatsDialog';
 import { initGit } from '../git/store';
 import { initMemory } from '../memory/store';
+import { initAi } from '../ai/store';
+import { aiTab } from '../ai/AiTab';
 import { desktop } from '../desktop';
 import { useStore } from '../state/store';
 
@@ -91,6 +93,7 @@ export function App({ controller, extraTabs }: { controller: DocController; extr
 
   useEffect(() => initGit(controller), [controller]);
   useEffect(() => initMemory(controller), [controller]);
+  useEffect(() => initAi(controller), [controller]);
   useEffect(() => installZoom(controller), [controller]);
   useEffect(() => installFindKeys(controller), [controller]);
 
@@ -138,7 +141,7 @@ export function App({ controller, extraTabs }: { controller: DocController; extr
           <LeftPanel />
           <Desk editor={editor} />
           <ProofPane />
-          <RightPanel tabs={[...reviewTabs, ...(extraTabs ?? [])]} />
+          <RightPanel tabs={[...reviewTabs, aiTab, ...(extraTabs ?? [])]} />
         </div>
         <StatusBar editor={editor} />
         <Popovers />

@@ -1,9 +1,12 @@
 /**
- * Settings > Connections: one-click / prompt-based MCP setup for AI apps, Quarto & Git, and Zotero.
+ * Settings > Connections:
+ * - Dependencies: Quarto and Git in clean collapsible accordion cards (collapsed when Found, expanded if Not found).
+ * - Git remote: System Git Credential Manager / GitHub CLI detection, one-click Browser sign-in, and collapsible PAT fallback.
+ * - Zotero: Spaced card for connecting a Zotero web API key or local Zotero 7 desktop app.
  */
 import { useEffect, useRef, useState } from 'react';
-import { Check } from 'lucide-react';
-import type { AiClientId, AiClientInfo, AiClientsResponse, GitRemoteStatus, ToolsStatus } from '@qwrite/core/types';
+import { Check, ChevronDown, ChevronRight, ExternalLink, KeyRound } from 'lucide-react';
+import type { GitRemoteStatus, ToolsStatus } from '@qwrite/core/types';
 import { COPY } from '../copy';
 import { api } from '../api';
 import { desktop } from '../desktop';
@@ -20,103 +23,24 @@ const QUARTO_SOURCE_LABEL: Record<NonNullable<ToolsStatus['quarto']['source']>, 
   positron: 'Positron',
 };
 
-function copyText(text: string): Promise<boolean> {
-  if (navigator.clipboard?.writeText) {
-    return navigator.clipboard.writeText(text).then(
-      () => true,
-      () => false,
-    );
-  }
-  return Promise.resolve(false);
-}
-
-function buildAgentPrompt(ai: AiClientsResponse): string {
-  const stdio = [ai.mcpCommand, ...ai.mcpArgs].map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ');
-  return [
-    'Connect to QWrite as a local MCP server named "qwrite" by adding it to your MCP configuration, then verify the connection by calling get_document.',
-    '',
-    `Stdio command: ${stdio}`,
-    `Streamable HTTP URL (when QWrite is running): ${ai.mcpUrl}`,
-  ].join('\n');
-}
-
-function AiClientRow({
-  client,
-  busy,
-  onConnect,
-}: {
-  client: AiClientInfo;
-  busy: boolean;
-  onConnect: (id: AiClientId) => void;
-}) {
-  const [copied, setCopied] = useState(false);
-  const copyConfig = async (text: string) => {
-    if (await copyText(text)) {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    }
-  };
-  return (
-    <li className="qw-ai-row">
-      <div className="qw-ai-info">
-        <div className="qw-ai-title">
-          <strong>{client.name}</strong>
-          {client.connected ? (
-            <span className="qw-badge qw-badge-ok">
-              <Check size={11} strokeWidth={2.5} aria-hidden />
-              {COPY.settings.connections.connected}
-            </span>
-          ) : client.detected ? (
-            <span className="qw-badge qw-badge-found">{COPY.settings.connections.detected}</span>
-          ) : (
-            <span className="qw-badge">{COPY.settings.connections.notDetected}</span>
-          )}
-        </div>
-        <div className="qw-muted qw-small qw-ai-detail" title={client.detail}>
-          {client.detail}
-        </div>
-      </div>
-      <div className="qw-ai-actions">
-        {client.canConnect && (
-          <button
-            type="button"
-            className={`qw-btn ${client.detected && !client.connected ? 'qw-btn-primary' : 'qw-btn-subtle'}`}
-            disabled={busy}
-            onClick={() => onConnect(client.id)}
-          >
-            {client.connected ? COPY.settings.connections.reconnect : COPY.settings.connections.connect}
-          </button>
-        )}
-        {client.snippet && (
-          <button type="button" className="qw-btn qw-btn-subtle" onClick={() => void copyConfig(client.snippet!)}>
-            {copied ? COPY.settings.connections.copied : COPY.settings.connections.copyConfig}
-          </button>
-        )}
-      </div>
-    </li>
-  );
-}
-
 export function AiToolsSettings() {
   const section = useSettingsUi((s) => s.section);
   const zotero = useAppState((s) => s.zotero);
   const zoteroRef = useRef<HTMLDivElement | null>(null);
 
-  const [ai, setAi] = useState<AiClientsResponse | null>(null);
-  const [aiBusy, setAiBusy] = useState<AiClientId | null>(null);
-  const [aiMsg, setAiMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
-  const [copiedPrompt, setCopiedPrompt] = useState(false);
-
   const [tools, setTools] = useState<ToolsStatus | null>(null);
   const [quartoDraft, setQuartoDraft] = useState('');
+  const [quartoOpen, setQuartoOpen] = useState(false);
+  const [gitOpen, setGitOpen] = useState(false);
   const [toolsBusy, setToolsBusy] = useState(false);
   const [toolsMsg, setToolsMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   const [gitRemote, setGitRemote] = useState<GitRemoteStatus | null>(null);
+  const [patOpen, setPatOpen] = useState(false);
   const [gitToken, setGitToken] = useState('');
   const [gitHost, setGitHost] = useState('github.com');
   const [gitUser, setGitUser] = useState('');
-  const [gitRemoteBusy, setGitRemoteBusy] = useState(false);
+  const [gitRemoteBusy, setGitRemoteBusy] = useState<'browser' | 'pat' | 'disconnect' | null>(null);
   const [gitRemoteMsg, setGitRemoteMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
@@ -125,19 +49,13 @@ export function AiToolsSettings() {
 
   useEffect(() => {
     let live = true;
-    void api.getAiClients().then(
-      (r) => {
-        if (live) setAi(r);
-      },
-      (e) => {
-        if (live) setAiMsg({ kind: 'err', text: (e as Error).message });
-      },
-    );
     void api.getTools().then(
       (t) => {
         if (!live) return;
         setTools(t);
         setQuartoDraft(t.quarto.configured ?? '');
+        if (!t.quarto.found) setQuartoOpen(true);
+        if (!t.git.found) setGitOpen(true);
       },
       (e) => {
         if (live) setToolsMsg({ kind: 'err', text: (e as Error).message });
@@ -148,67 +66,14 @@ export function AiToolsSettings() {
         if (!live) return;
         setGitRemote(g);
         if (g.host) setGitHost(g.host);
+        if (!g.connected && !g.canBrowserLogin) setPatOpen(true);
       },
       () => {},
     );
-    const connectGitRemote = async () => {
-    setGitRemoteBusy(true);
-    setGitRemoteMsg(null);
-    try {
-      const g = await api.connectGitRemote({ token: gitToken, host: gitHost, username: gitUser });
-      setGitRemote(g);
-      setGitToken('');
-      setGitRemoteMsg({ kind: 'ok', text: `Connected to ${g.host}${g.account ? ` as ${g.account}` : ''}.` });
-    } catch (e) {
-      setGitRemoteMsg({ kind: 'err', text: (e as Error).message });
-    } finally {
-      setGitRemoteBusy(false);
-    }
-  };
-
-  const disconnectGitRemote = async () => {
-    setGitRemoteBusy(true);
-    setGitRemoteMsg(null);
-    try {
-      const g = await api.disconnectGitRemote();
-      setGitRemote(g);
-      setGitRemoteMsg({ kind: 'ok', text: 'Saved token removed.' });
-    } catch (e) {
-      setGitRemoteMsg({ kind: 'err', text: (e as Error).message });
-    } finally {
-      setGitRemoteBusy(false);
-    }
-  };
-
-  return () => {
+    return () => {
       live = false;
     };
   }, []);
-
-  const connect = async (id: AiClientId) => {
-    setAiBusy(id);
-    setAiMsg(null);
-    try {
-      const res = await api.connectAiClient(id);
-      setAi(res.status);
-      const parts = ['Connected.'];
-      if (res.restartNote) parts.push(res.restartNote);
-      if (res.backupPath) parts.push('A backup of your previous config was saved next to it.');
-      setAiMsg({ kind: 'ok', text: parts.join(' ') });
-    } catch (e) {
-      setAiMsg({ kind: 'err', text: (e as Error).message });
-    } finally {
-      setAiBusy(null);
-    }
-  };
-
-  const copyPrompt = async () => {
-    if (!ai) return;
-    if (await copyText(buildAgentPrompt(ai))) {
-      setCopiedPrompt(true);
-      window.setTimeout(() => setCopiedPrompt(false), 1800);
-    }
-  };
 
   const saveQuarto = async (next: string | null) => {
     setToolsBusy(true);
@@ -258,23 +123,46 @@ export function AiToolsSettings() {
     }
   };
 
+  const loginGitBrowser = async () => {
+    setGitRemoteBusy('browser');
+    setGitRemoteMsg(null);
+    try {
+      const g = await api.loginGitRemoteBrowser();
+      setGitRemote(g);
+      if (g.connected) {
+        setPatOpen(false);
+        setGitRemoteMsg({
+          kind: 'ok',
+          text: `Signed in to ${g.host}${g.account ? ` as ${g.account}` : ''}.`,
+        });
+      } else {
+        setGitRemoteMsg({ kind: 'err', text: 'Sign-in did not complete. Please finish authorizing in your browser and try again.' });
+      }
+    } catch (e) {
+      setGitRemoteMsg({ kind: 'err', text: (e as Error).message });
+    } finally {
+      setGitRemoteBusy(null);
+    }
+  };
+
   const connectGitRemote = async () => {
-    setGitRemoteBusy(true);
+    setGitRemoteBusy('pat');
     setGitRemoteMsg(null);
     try {
       const g = await api.connectGitRemote({ token: gitToken, host: gitHost, username: gitUser });
       setGitRemote(g);
       setGitToken('');
+      setPatOpen(false);
       setGitRemoteMsg({ kind: 'ok', text: `Connected to ${g.host}${g.account ? ` as ${g.account}` : ''}.` });
     } catch (e) {
       setGitRemoteMsg({ kind: 'err', text: (e as Error).message });
     } finally {
-      setGitRemoteBusy(false);
+      setGitRemoteBusy(null);
     }
   };
 
   const disconnectGitRemote = async () => {
-    setGitRemoteBusy(true);
+    setGitRemoteBusy('disconnect');
     setGitRemoteMsg(null);
     try {
       const g = await api.disconnectGitRemote();
@@ -283,177 +171,238 @@ export function AiToolsSettings() {
     } catch (e) {
       setGitRemoteMsg({ kind: 'err', text: (e as Error).message });
     } finally {
-      setGitRemoteBusy(false);
+      setGitRemoteBusy(null);
     }
   };
 
   return (
     <>
+      {/* 1. Dependencies (Quarto & Git) */}
       <div className="qw-settings-section">
-        <h4>{COPY.settings.connections.aiHeading}</h4>
-        {aiMsg && <p className={`qw-small ${aiMsg.kind === 'err' ? 'qw-missing-note' : 'qw-ok-note'}`}>{aiMsg.text}</p>}
-        {ai ? (
-          <>
-            <ul className="qw-ai-list">
-              {ai.clients.map((client) => (
-                <AiClientRow key={client.id} client={client} busy={aiBusy === client.id} onConnect={(id) => void connect(id)} />
-              ))}
-            </ul>
-            <div className="qw-ai-prompt">
-              <div className="qw-ai-prompt-head">
-                <h5 className="qw-ai-prompt-title">{COPY.settings.connections.genericPromptTitle}</h5>
-                <button type="button" className="qw-btn qw-btn-sm qw-btn-subtle" onClick={() => void copyPrompt()}>
-                  {copiedPrompt ? COPY.settings.connections.copied : COPY.settings.connections.copy}
-                </button>
-              </div>
-              <textarea
-                className="qw-input qw-mono qw-small qw-ai-prompt-box"
-                readOnly
-                rows={4}
-                value={buildAgentPrompt(ai)}
-                onFocus={(e) => e.currentTarget.select()}
-                aria-label={COPY.settings.connections.genericPromptTitle}
-              />
-            </div>
-          </>
-        ) : (
-          <p className="qw-muted qw-small">{COPY.settings.connections.checkingAi}</p>
-        )}
-      </div>
-
-      <div className="qw-settings-section">
+        <h4>{COPY.settings.connections.dependenciesHeading}</h4>
+        <p className="qw-small qw-muted" style={{ margin: '0 0 10px' }}>
+          Local tools QWrite uses to render documents and track version history. Expand an item to view or override its path.
+        </p>
         {tools ? (
-          <>
-            <div className="qw-tools-status">
-              <div className="qw-ai-title">
-                <strong>{COPY.settings.connections.quartoHeading}</strong>
+          <div className="qw-qp-list">
+            {/* Quarto accordion */}
+            <div className="qw-qp-card">
+              <button
+                type="button"
+                className="qw-qp-head"
+                onClick={() => setQuartoOpen((v) => !v)}
+                aria-expanded={quartoOpen}
+              >
+                {quartoOpen ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+                <strong className="qw-qp-title">{COPY.settings.connections.quartoHeading}</strong>
                 {tools.quarto.found ? (
                   <span className="qw-badge qw-badge-ok">
                     <Check size={11} strokeWidth={2.5} aria-hidden />
-                    {COPY.settings.connections.found}
+                    {tools.quarto.version ? `v${tools.quarto.version}` : COPY.settings.connections.found}
                   </span>
                 ) : (
                   <span className="qw-badge qw-badge-warn">{COPY.settings.connections.notFound}</span>
                 )}
-              </div>
-              {tools.quarto.path || tools.quarto.version ? (
-                <div className="qw-muted qw-small qw-ai-detail" title={tools.quarto.path ?? undefined}>
-                  {[tools.quarto.version ? `v${tools.quarto.version}` : null, tools.quarto.source ? QUARTO_SOURCE_LABEL[tools.quarto.source] : null, tools.quarto.path]
-                    .filter(Boolean)
-                    .join(' · ')}
+                {tools.quarto.source && <span className="qw-muted qw-small">{QUARTO_SOURCE_LABEL[tools.quarto.source]}</span>}
+                <span className="qw-tb-spacer" />
+              </button>
+              {quartoOpen && (
+                <div className="qw-qp-body">
+                  {tools.quarto.path && (
+                    <div className="qw-muted qw-small qw-mono" style={{ wordBreak: 'break-all' }}>
+                      {tools.quarto.path}
+                    </div>
+                  )}
+                  {!tools.quarto.found && (
+                    <p className="qw-small qw-missing-note" style={{ margin: 0 }}>
+                      Install Quarto from{' '}
+                      <a href="https://quarto.org/docs/get-started/" target="_blank" rel="noopener noreferrer">
+                        quarto.org
+                      </a>{' '}
+                      or locate an existing installation below.
+                    </p>
+                  )}
+                  <form
+                    className="qw-row qw-tools-form"
+                    style={{ marginTop: 0, flexWrap: 'wrap' }}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void saveQuarto(quartoDraft.trim() || null);
+                    }}
+                  >
+                    <input
+                      className="qw-input qw-mono qw-small"
+                      placeholder={COPY.settings.connections.quartoPlaceholder}
+                      value={quartoDraft}
+                      onChange={(e) => setQuartoDraft(e.target.value)}
+                      aria-label="Quarto executable path"
+                    />
+                    {desktop && (
+                      <button type="button" className="qw-btn qw-btn-sm" disabled={toolsBusy} onClick={() => void browseQuarto()}>
+                        {COPY.settings.connections.locate}
+                      </button>
+                    )}
+                    <button type="submit" className="qw-btn qw-btn-sm qw-btn-primary" disabled={toolsBusy}>
+                      {COPY.settings.connections.save}
+                    </button>
+                    {tools.quarto.configured && (
+                      <button type="button" className="qw-btn qw-btn-sm qw-btn-subtle" disabled={toolsBusy} onClick={() => void saveQuarto(null)}>
+                        {COPY.settings.connections.auto}
+                      </button>
+                    )}
+                    <button type="button" className="qw-btn qw-btn-sm qw-btn-subtle" disabled={toolsBusy} onClick={() => void recheckTools()}>
+                      {COPY.settings.connections.recheck}
+                    </button>
+                  </form>
+                  {toolsMsg && <p className={`qw-small ${toolsMsg.kind === 'err' ? 'qw-missing-note' : 'qw-ok-note'}`} style={{ margin: 0 }}>{toolsMsg.text}</p>}
                 </div>
-              ) : (
-                <p className="qw-small qw-missing-note">
-                  Install from{' '}
-                  <a href="https://quarto.org/docs/get-started/" target="_blank" rel="noopener noreferrer">
-                    quarto.org
-                  </a>{' '}
-                  or locate an existing copy below.
-                </p>
               )}
             </div>
-            <form
-              className="qw-row qw-tools-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void saveQuarto(quartoDraft.trim() || null);
-              }}
-            >
-              <input
-                className="qw-input"
-                value={quartoDraft}
-                placeholder={COPY.settings.connections.quartoPlaceholder}
-                onChange={(e) => setQuartoDraft(e.target.value)}
-                aria-label="Quarto executable path"
-              />
-              {desktop && (
-                <button type="button" className="qw-btn qw-btn-subtle" disabled={toolsBusy} onClick={() => void browseQuarto()}>
-                  {COPY.settings.connections.locate}
-                </button>
-              )}
-              <button type="submit" className="qw-btn qw-btn-subtle" disabled={toolsBusy || (quartoDraft.trim() || null) === (tools.quarto.configured ?? null)}>
-                {COPY.settings.connections.save}
-              </button>
-              {tools.quarto.configured && (
-                <button type="button" className="qw-btn qw-btn-subtle" disabled={toolsBusy} onClick={() => void saveQuarto(null)}>
-                  {COPY.settings.connections.auto}
-                </button>
-              )}
-              <button type="button" className="qw-btn qw-btn-subtle" disabled={toolsBusy} onClick={() => void recheckTools()}>
-                {COPY.settings.connections.recheck}
-              </button>
-            </form>
-            {toolsMsg && <p className={`qw-small ${toolsMsg.kind === 'err' ? 'qw-missing-note' : 'qw-ok-note'}`}>{toolsMsg.text}</p>}
 
-            <div className="qw-tools-status qw-tools-git">
-              <div className="qw-ai-title">
-                <strong>{COPY.settings.connections.gitHeading}</strong>
+            {/* Git accordion */}
+            <div className="qw-qp-card">
+              <button
+                type="button"
+                className="qw-qp-head"
+                onClick={() => setGitOpen((v) => !v)}
+                aria-expanded={gitOpen}
+              >
+                {gitOpen ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+                <strong className="qw-qp-title">{COPY.settings.connections.gitHeading}</strong>
                 {tools.git.found ? (
                   <span className="qw-badge qw-badge-ok">
                     <Check size={11} strokeWidth={2.5} aria-hidden />
-                    Found
+                    {tools.git.bundled ? 'Bundled' : COPY.settings.connections.found}
                   </span>
                 ) : (
-                  <span className="qw-badge qw-badge-warn">Not found</span>
+                  <span className="qw-badge qw-badge-warn">{COPY.settings.connections.notFound}</span>
                 )}
-              </div>
-              {(tools.git.bundled || tools.git.path) && (
-                <div className="qw-muted qw-small qw-ai-detail" title={tools.git.path ?? undefined}>
-                  {[tools.git.bundled ? 'Bundled' : null, tools.git.path].filter(Boolean).join(' · ')}
+                {tools.git.found && !tools.git.bundled && <span className="qw-muted qw-small">System install</span>}
+                <span className="qw-tb-spacer" />
+              </button>
+              {gitOpen && (
+                <div className="qw-qp-body">
+                  {tools.git.path && (
+                    <div className="qw-muted qw-small qw-mono" style={{ wordBreak: 'break-all' }}>
+                      {tools.git.path}
+                    </div>
+                  )}
+                  <p className="qw-small qw-muted" style={{ margin: 0 }}>
+                    {tools.git.bundled
+                      ? 'Using QWrite’s bundled Git. Install Git for Windows / macOS Git if you want system Git Credential Manager browser sign-in or custom SSH helpers.'
+                      : 'Using your system Git installation (automatically shares your system Git Credential Manager and SSH configuration).'}
+                  </p>
                 </div>
               )}
             </div>
+          </div>
+        ) : (
+          <p className="qw-muted qw-small">Checking dependencies…</p>
+        )}
+      </div>
 
-            <div className="qw-tools-status qw-tools-git">
-              <div className="qw-ai-title">
-                <strong>Git remote</strong>
-                {gitRemote?.connected ? (
-                  <span className="qw-badge qw-badge-ok">
-                    <Check size={11} strokeWidth={2.5} aria-hidden />
-                    Connected
-                  </span>
-                ) : (
-                  <span className="qw-badge">Not configured</span>
-                )}
+      {/* 2. Git remote */}
+      <div className="qw-settings-section">
+        <h4>Git remote</h4>
+        <div className="qw-conn-card">
+          <div className="qw-ai-title">
+            <strong>Remote account</strong>
+            {gitRemote?.connected ? (
+              <span className="qw-badge qw-badge-ok">
+                <Check size={11} strokeWidth={2.5} aria-hidden />
+                {gitRemote.host === 'github.com' ? 'GitHub' : gitRemote.host}
+                {gitRemote.account ? ` (${gitRemote.account})` : ''}
+              </span>
+            ) : (
+              <span className="qw-badge">Not signed in</span>
+            )}
+          </div>
+
+          {gitRemote ? (
+            gitRemote.source === 'token' ? (
+              <div className="qw-row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <span className="qw-small qw-muted">
+                  Signed in to <strong>{gitRemote.host}</strong>
+                  {gitRemote.account ? ` as ${gitRemote.account}` : ''} using a saved personal access token (kept on this computer only).
+                </span>
+                <button
+                  type="button"
+                  className="qw-btn qw-btn-sm"
+                  disabled={gitRemoteBusy !== null}
+                  onClick={() => void disconnectGitRemote()}
+                >
+                  Disconnect
+                </button>
               </div>
-              {gitRemote ? (
-                gitRemote.source === 'token' ? (
-                  <div className="qw-row" style={{ marginTop: 6, justifyContent: 'space-between' }}>
-                    <span className="qw-small qw-muted">
-                      Signed in to {gitRemote.host}
-                      {gitRemote.account ? ` as ${gitRemote.account}` : ''} using a saved token (kept on this computer only).
-                    </span>
-                    <button type="button" className="qw-btn qw-btn-sm" disabled={gitRemoteBusy} onClick={() => void disconnectGitRemote()}>
-                      Disconnect
-                    </button>
-                  </div>
+            ) : (
+              <>
+                {gitRemote.connected ? (
+                  <p className="qw-small qw-muted">
+                    {gitRemote.source === 'gh'
+                      ? `Signed in via GitHub CLI${gitRemote.account ? ` (${gitRemote.account})` : ''}. QWrite uses your existing credentials automatically — no personal access token is needed.`
+                      : `Signed in via ${gitRemote.helper ?? 'system Git credential helper'}${gitRemote.account ? ` (${gitRemote.account})` : ''}. QWrite uses your system Git credentials automatically — no personal access token is needed.`}
+                  </p>
                 ) : (
-                  <>
-                    {gitRemote.connected && (
-                      <p className="qw-small qw-muted" style={{ margin: '4px 0 6px' }}>
-                        {gitRemote.source === 'gh'
-                          ? `Using GitHub CLI (${gitRemote.account ?? 'signed in'}). You can also save a personal access token below.`
-                          : `Using system git credential helper (${gitRemote.helper}). You can also save a personal access token below.`}
-                      </p>
-                    )}
-                    {!gitRemote.connected && (
-                      <p className="qw-small qw-muted" style={{ margin: '4px 0 6px' }}>
-                        Save a personal access token to push, pull, and clone private repositories over HTTPS without signing in via a terminal.{' '}
-                        <a href="https://github.com/settings/tokens/new" target="_blank" rel="noopener noreferrer">
-                          Create a GitHub token
-                        </a>
-                        . Kept on this computer only, never in the document or repository.
-                      </p>
-                    )}
+                  <p className="qw-small qw-muted">
+                    {gitRemote.canBrowserLogin
+                      ? 'Sign in with your browser via Git Credential Manager / GitHub CLI to push, pull, and clone private repositories without creating a token.'
+                      : 'Connect to GitHub (or another Git host) to push, pull, and clone private repositories over HTTPS. Install Git for Windows or GitHub CLI for one-click browser sign-in, or save a personal access token below.'}
+                  </p>
+                )}
+
+                <div className="qw-row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  {gitRemote.canBrowserLogin && !gitRemote.connected && (
+                    <button
+                      type="button"
+                      className="qw-btn qw-btn-primary"
+                      disabled={gitRemoteBusy !== null}
+                      onClick={() => void loginGitBrowser()}
+                    >
+                      <ExternalLink size={13} aria-hidden />
+                      {gitRemoteBusy === 'browser' ? 'Waiting for browser sign-in…' : 'Sign in with GitHub in browser'}
+                    </button>
+                  )}
+                  {gitRemote.canBrowserLogin && gitRemote.connected && (
+                    <button
+                      type="button"
+                      className="qw-btn qw-btn-sm qw-btn-subtle"
+                      disabled={gitRemoteBusy !== null}
+                      onClick={() => void loginGitBrowser()}
+                    >
+                      <ExternalLink size={12} aria-hidden />
+                      {gitRemoteBusy === 'browser' ? 'Waiting for browser…' : 'Switch / re-authenticate in browser'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="qw-btn qw-btn-sm qw-btn-subtle"
+                    onClick={() => setPatOpen((v) => !v)}
+                    aria-expanded={patOpen}
+                  >
+                    <KeyRound size={12} aria-hidden />
+                    {patOpen ? 'Hide personal access token' : 'Use a personal access token…'}
+                  </button>
+                </div>
+
+                {patOpen && (
+                  <div style={{ borderTop: '1px solid var(--qw-line-soft)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <p className="qw-small qw-muted">
+                      Works on any machine and with any Git host (GitHub, GitLab, Bitbucket, Gitea).{' '}
+                      <a href="https://github.com/settings/tokens/new" target="_blank" rel="noopener noreferrer">
+                        Create a GitHub token
+                      </a>
+                      . Stored on this computer only, never inside a document repository.
+                    </p>
                     <form
                       className="qw-row qw-tools-form"
+                      style={{ marginTop: 0, flexWrap: 'wrap' }}
                       onSubmit={(e) => {
                         e.preventDefault();
                         void connectGitRemote();
                       }}
                     >
                       <input
-                        className="qw-input qw-mono"
+                        className="qw-input qw-mono qw-small"
                         type="password"
                         autoComplete="off"
                         spellCheck={false}
@@ -463,7 +412,7 @@ export function AiToolsSettings() {
                         aria-label="Git remote personal access token"
                       />
                       <input
-                        className="qw-input"
+                        className="qw-input qw-small"
                         style={{ maxWidth: 140 }}
                         placeholder="github.com"
                         value={gitHost}
@@ -472,7 +421,7 @@ export function AiToolsSettings() {
                       />
                       {gitHost.trim().toLowerCase() !== 'github.com' && (
                         <input
-                          className="qw-input"
+                          className="qw-input qw-small"
                           style={{ maxWidth: 120 }}
                           placeholder="Username"
                           value={gitUser}
@@ -480,26 +429,30 @@ export function AiToolsSettings() {
                           aria-label="Git username"
                         />
                       )}
-                      <button type="submit" className="qw-btn qw-btn-primary" disabled={!gitToken.trim() || gitRemoteBusy}>
-                        {gitRemoteBusy ? 'Connecting…' : 'Connect'}
+                      <button type="submit" className="qw-btn qw-btn-sm qw-btn-primary" disabled={!gitToken.trim() || gitRemoteBusy !== null}>
+                        {gitRemoteBusy === 'pat' ? 'Connecting…' : 'Save token'}
                       </button>
                     </form>
-                  </>
-                )
-              ) : (
-                <p className="qw-muted qw-small">Checking git remote credentials…</p>
-              )}
-              {gitRemoteMsg && <p className={`qw-small ${gitRemoteMsg.kind === 'err' ? 'qw-missing-note' : 'qw-ok-note'}`}>{gitRemoteMsg.text}</p>}
-            </div>
-          </>
-        ) : (
-          <p className="qw-muted qw-small">Checking tools…</p>
-        )}
+                  </div>
+                )}
+              </>
+            )
+          ) : (
+            <p className="qw-muted qw-small">Checking git remote credentials…</p>
+          )}
+
+          {gitRemoteMsg && (
+            <p className={`qw-small ${gitRemoteMsg.kind === 'err' ? 'qw-missing-note' : 'qw-ok-note'}`} style={{ margin: 0 }}>
+              {gitRemoteMsg.text}
+            </p>
+          )}
+        </div>
       </div>
 
+      {/* 3. Zotero */}
       <div className="qw-settings-section" ref={zoteroRef} id="qw-settings-zotero">
-        <div className="qw-ai-title">
-          <strong>Zotero</strong>
+        <div className="qw-ai-title" style={{ marginBottom: 8 }}>
+          <h4 style={{ margin: 0 }}>Zotero</h4>
           {zotero?.connected && (
             <span className="qw-badge qw-badge-ok">
               <Check size={11} strokeWidth={2.5} aria-hidden />
@@ -507,7 +460,9 @@ export function AiToolsSettings() {
             </span>
           )}
         </div>
-        <ZoteroSettings />
+        <div className="qw-conn-card">
+          <ZoteroSettings />
+        </div>
       </div>
     </>
   );

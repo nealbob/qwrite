@@ -12,6 +12,8 @@
   ],
   "scripts": {
     "build": "npm run build -w @qwrite/core && npm run build -w @qwrite/web && npm run build -w @qwrite/server",
+    "build:cli": "node scripts/build-mode.mjs cli",
+    "build:api": "node scripts/build-mode.mjs api",
     "test": "npm run test --workspaces --if-present",
     "dev": "npm run dev -w @qwrite/server",
     "dev:ui": "npm run dev -w @qwrite/web",

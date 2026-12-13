@@ -1,4 +1,3 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
   acceptChange,
@@ -34,6 +33,7 @@ import { handleOf, type DocService, type WriteSource } from './doc.js';
 import { OUTSIDE_IDENTITY, aiIdentity, type Identity, type VersionChain } from './git.js';
 import { AttributionStore, SettingsService, cleanAuthorName } from './settings.js';
 import { HttpError, Mutex } from './util.js';
+import { appendReviewLog, changeContext, cleanRejectNote, cleanRejectReason } from './history.js';
 
 export interface Computed {
   /** Public view: baseText is comment-free; curText is the real file text; offsets index those texts. */
@@ -437,12 +437,20 @@ export class ReviewService {
     return this.toResponse(await this.compute());
   }
 
-  private async log(action: 'accept' | 'reject', changes: Change[]): Promise<void> {
+  private async log(
+    action: 'accept' | 'reject',
+    changes: Change[],
+    curText: string,
+    opts?: { reason?: unknown; note?: unknown; bulk?: boolean },
+  ): Promise<void> {
     if (changes.length === 0) return;
-    await fs.mkdir(path.dirname(this.logPath), { recursive: true });
     const ts = new Date().toISOString();
-    const lines = changes.map((c) =>
-      JSON.stringify({
+    const reason = action === 'reject' ? cleanRejectReason(opts?.reason) : undefined;
+    const note = action === 'reject' ? cleanRejectNote(opts?.note) : undefined;
+    const bulk = opts?.bulk ? true : undefined;
+    await appendReviewLog(
+      this.logPath,
+      changes.map((c) => ({
         timestamp: ts,
         action,
         document: this.doc.name,
@@ -451,9 +459,12 @@ export class ReviewService {
         author: c.author,
         authorKind: c.authorKind,
         rationale: c.message ?? null,
-      }),
+        ...(reason ? { reason } : {}),
+        ...(note ? { note } : {}),
+        ...(bulk ? { bulk } : {}),
+        ...changeContext(curText, c),
+      })),
     );
-    await fs.appendFile(this.logPath, lines.join('\n') + '\n', 'utf8');
   }
 
   /** When nothing is pending, move the baseline to HEAD so the commit chain stays short. Holds the document lock. */
@@ -555,11 +566,11 @@ export class ReviewService {
         const t = this.target(c, id, req, 'accept');
         if (t.whole) {
           await this.setBaseline(c, acceptChange(c.inner, c.inner.changes[t.index].id));
-          await this.log('accept', [c.set.changes[t.index]]);
+          await this.log('accept', [c.set.changes[t.index]], c.set.curText);
         } else {
           const base = c.inner.baseText;
           await this.setBaseline(c, t.newBase ?? base.slice(0, t.seen.baseStart) + t.seen.inserted + base.slice(t.seen.baseEnd));
-          await this.log('accept', [t.seen]);
+          await this.log('accept', [t.seen], c.set.curText);
         }
         await this.tidyHeld();
         this.doc.emit({ type: 'changes-updated' });
@@ -592,7 +603,7 @@ export class ReviewService {
         const c = await this.computeHeld();
         const idx = this.targets(c, req, 'accept');
         await this.setBaseline(c, acceptChanges(c.inner, idx.map((i) => c.inner.changes[i].id)));
-        await this.log('accept', idx.map((i) => c.set.changes[i]));
+        await this.log('accept', idx.map((i) => c.set.changes[i]), c.set.curText, { bulk: idx.length > 1 });
         await this.tidyHeld();
         this.doc.emit({ type: 'changes-updated' });
         return this.toResponse(await this.computeHeld());
@@ -611,7 +622,7 @@ export class ReviewService {
           message: logged.length === 1 ? `Reject: ${summarize(logged[0])}` : `Reject ${logged.length} selected changes`,
           source: 'review',
         });
-        await this.log('reject', logged);
+        await this.log('reject', logged, c.set.curText, { reason: req?.reason, note: req?.note, bulk: logged.length > 1 });
         await this.tidyHeld();
         return { doc: res.doc, changes: this.toResponse(await this.computeHeld()) };
       }),
@@ -626,7 +637,7 @@ export class ReviewService {
         await git.exclusive(async () => {
           await git.writeBaseline(c.inner.curText, await git.tipSha());
         });
-        await this.log('accept', c.set.changes);
+        await this.log('accept', c.set.changes, c.set.curText, { bulk: c.set.changes.length > 1 });
         this.doc.emit({ type: 'changes-updated' });
         return this.toResponse(await this.computeHeld());
       }),
@@ -656,7 +667,7 @@ export class ReviewService {
           message: `Reject: ${summarize(logged)}`,
           source: 'review',
         });
-        await this.log('reject', [logged]);
+        await this.log('reject', [logged], c.set.curText, { reason: req?.reason, note: req?.note });
         await this.tidyHeld();
         return { doc: res.doc, changes: this.toResponse(await this.computeHeld()) };
       }),
@@ -672,7 +683,7 @@ export class ReviewService {
           message: `Reject all changes (${c.set.changes.length})`,
           source: 'review',
         });
-        await this.log('reject', c.set.changes);
+        await this.log('reject', c.set.changes, c.set.curText, { bulk: true });
         await this.tidyHeld();
         return { doc: res.doc, changes: this.toResponse(await this.computeHeld()) };
       }),

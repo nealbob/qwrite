@@ -61,6 +61,7 @@ export {
   type HistoryOptions,
   type AuthorContribution,
   type StatsAuthor,
+  type StatsIntegrity,
   type StatsResponse,
 } from './stats.js';
 export { frontPartOf, frontParts } from './frontParts.js';

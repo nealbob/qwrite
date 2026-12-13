@@ -65,7 +65,7 @@ function existsSyncSafe(p: string): boolean {
   }
 }
 
-function findOnPath(baseName: string, platform: NodeJS.Platform, pathEnv?: string): string | null {
+export function findOnPath(baseName: string, platform: NodeJS.Platform, pathEnv?: string): string | null {
   const names = platform === 'win32' ? [`${baseName}.exe`, `${baseName}.cmd`, `${baseName}.bat`, baseName] : [baseName];
   const raw = pathEnv ?? process.env.PATH ?? '';
   for (const dir of raw.split(platform === 'win32' ? ';' : ':')) {

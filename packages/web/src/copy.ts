@@ -160,7 +160,8 @@ export const COPY = {
       htmlCommentsDesc: 'Display raw HTML comment blocks inside the editor.',
     },
     connections: {
-      aiHeading: 'AI MCP connections',
+      aiHeading: 'AI agent connections',
+      dependenciesHeading: 'Dependencies',
       checkingAi: 'Checking installed AI apps…',
       connected: 'Connected',
       detected: 'Detected',

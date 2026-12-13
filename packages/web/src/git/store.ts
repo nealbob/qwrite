@@ -5,7 +5,7 @@ import type { DocController } from '../editor/controller';
 import { Store, useStore } from '../state/store';
 import { needsCommit } from './logic';
 
-export type GitDialog = null | 'commit' | 'sync' | 'clone';
+export type GitDialog = null | 'commit' | 'sync' | 'clone' | 'publish-clean';
 
 export interface GitUiState {
   status: RepoStatus | null;

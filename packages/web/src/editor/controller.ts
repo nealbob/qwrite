@@ -277,6 +277,26 @@ export class DocController {
 
   /** Other things to save with the document (the Styles panel). */
   readonly flushHooks = new Set<() => Promise<void>>();
+  /** Per-save typed vs. pasted counters (Phase 5 process transparency; never logs text). */
+  private pendingInput = { charsTyped: 0, charsPasted: 0, pasteCount: 0 };
+
+  recordTyped(chars: number): void {
+    if (chars > 0) this.pendingInput.charsTyped += chars;
+  }
+
+  recordPasted(chars: number): void {
+    if (chars > 0) {
+      this.pendingInput.charsPasted += chars;
+      this.pendingInput.pasteCount += 1;
+    }
+  }
+
+  private takeTelemetry(): { charsTyped: number; charsPasted: number; pasteCount: number } | undefined {
+    const t = this.pendingInput;
+    if (!t.charsTyped && !t.charsPasted && !t.pasteCount) return undefined;
+    this.pendingInput = { charsTyped: 0, charsPasted: 0, pasteCount: 0 };
+    return t;
+  }
 
   /** Save everything pending now (Ctrl+S, before mode switches, etc.). */
   async flush(): Promise<void> {
@@ -305,9 +325,10 @@ export class DocController {
     this.store.set({ saveState: 'saving' });
     const seq = this.editSeq;
     const epoch = this.switchEpoch;
+    const telemetry = this.takeTelemetry();
     let res: SaveResponse;
     try {
-      res = await this.roundTrip(() => api.saveBlocks(req));
+      res = await this.roundTrip(() => api.saveBlocks(telemetry ? { ...req, telemetry } : req));
       if (epoch !== this.switchEpoch) return;
       for (const id of Object.keys(this.pendingThreads)) if (res.doc.threads[id]) delete this.pendingThreads[id];
     } catch (e) {

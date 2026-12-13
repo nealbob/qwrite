@@ -860,6 +860,16 @@ export interface StatsAuthor extends Omit<AuthorContribution, 'name' | 'kind' | 
   comments: number;
 }
 
+/** Process transparency & log integrity summary shown in the Authorship Report (docs/AI_PLAN.md, Phase 5). */
+export interface StatsIntegrity {
+  reviewLog: { total: number; hashed: number; legacy: number; valid: boolean; brokenAt: number[] };
+  charsTyped: number;
+  charsPasted: number;
+  pasteCount: number;
+  overrideCommits: number;
+  outsideEdits: number;
+}
+
 export interface StatsResponse {
   name: string;
   path: string;
@@ -883,4 +893,6 @@ export interface StatsResponse {
   resolvedComments: number;
   /** The text that was in the file when QWrite's history began (see GET /api/origin). */
   origin: { sha: string | null; words: number; author: string | null };
+  /** Process transparency signals (review-log hash chain, typed vs. pasted counts, attribution overrides). */
+  integrity?: StatsIntegrity;
 }

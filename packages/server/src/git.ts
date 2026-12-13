@@ -54,6 +54,25 @@ export function isStart(body: string): boolean {
   return /^Qwrite-Start:\s*true\s*$/m.test(body);
 }
 
+/** Parse `Qwrite-Input: typed=N pasted=M pastes=K` trailers from a commit body. */
+export function parseInputTrailer(body: string): { charsTyped: number; charsPasted: number; pasteCount: number } {
+  const m = /^Qwrite-Input:\s*typed=(\d+)\s+pasted=(\d+)\s+pastes=(\d+)\s*$/m.exec(body);
+  if (!m) return { charsTyped: 0, charsPasted: 0, pasteCount: 0 };
+  return { charsTyped: Number(m[1]), charsPasted: Number(m[2]), pasteCount: Number(m[3]) };
+}
+
+function mergeInputTrailers(prevBody: string, trailers?: string[]): string[] | undefined {
+  const prev = parseInputTrailer(prevBody);
+  const rest = (trailers ?? []).filter((t) => !t.startsWith('Qwrite-Input:'));
+  const curLine = (trailers ?? []).find((t) => t.startsWith('Qwrite-Input:')) ?? '';
+  const cur = parseInputTrailer(curLine);
+  const typed = prev.charsTyped + cur.charsTyped;
+  const pasted = prev.charsPasted + cur.charsPasted;
+  const pastes = prev.pasteCount + cur.pasteCount;
+  if (typed || pasted || pastes) rest.push(`Qwrite-Input: typed=${typed} pasted=${pasted} pastes=${pastes}`);
+  return rest.length ? rest : undefined;
+}
+
 /** A commit message without qwrite's trailers. */
 export function stripTrailers(body: string): string {
   return body
@@ -124,7 +143,7 @@ export interface Classification {
 }
 
 interface GitOpts {
-  input?: string;
+  input?: string | Buffer;
   env?: Record<string, string>;
   cwd?: string;
   timeoutMs?: number;
@@ -143,6 +162,53 @@ interface GitOpts {
  * Everything else (version chain, baseline, squashing) works on "the tip":
  * the work ref in side mode, HEAD in direct mode.
  */
+const MAX_BLOB_CACHE = 200;
+const MAX_COMMIT_CACHE = 200;
+const MAX_BASELINE_CACHE = 20;
+const HEX40 = /^[0-9a-f]{40}$/;
+
+interface CachedCommit {
+  sha: string;
+  parents: string[];
+  name: string;
+  email: string;
+  date: string;
+  body: string;
+  text?: string | null;
+}
+
+function cacheSet<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > max) map.delete(map.keys().next().value!);
+}
+
+function formatFastImportDate(date?: string): { raw: string; iso: string } {
+  if (date) {
+    const ms = Date.parse(date);
+    if (!Number.isNaN(ms)) {
+      const z = /([+-]\d\d):?(\d\d)$/.exec(date.trim());
+      const tz = z ? z[1] + z[2] : '+0000';
+      return { raw: `${Math.floor(ms / 1000)} ${tz}`, iso: date };
+    }
+  }
+  const now = new Date();
+  const off = -now.getTimezoneOffset();
+  const sign = off >= 0 ? '+' : '-';
+  const abs = Math.abs(off);
+  const hh = String(Math.floor(abs / 60)).padStart(2, '0');
+  const mm = String(abs % 60).padStart(2, '0');
+  const sec = Math.floor(now.getTime() / 1000);
+  const p = (n: number) => String(n).padStart(2, '0');
+  const iso = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}T${p(now.getHours())}:${p(now.getMinutes())}:${p(now.getSeconds())}${sign}${hh}:${mm}`;
+  return { raw: `${sec} ${sign}${hh}${mm}`, iso };
+}
+
+function fastImportPath(p: string): string {
+  if (/^[^"\n\r]+$/.test(p) && !p.includes('\\')) return p;
+  return `"${p.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n').replace(/\r/g, '\\r')}"`;
+}
+
 export class GitService {
   readonly dir: string;
   readonly file: string;
@@ -166,6 +232,23 @@ export class GitService {
   /** Per-identity classification overrides (QwriteSettings.authorKinds). */
   kindOverrides?: () => Promise<Record<string, AuthorKind>>;
   private lock = new Mutex();
+  /** Content-addressed (immutable) caches keyed by commit SHA. */
+  private blobCache = new Map<string, string | null>();
+  private commitCache = new Map<string, CachedCommit>();
+  private baselineCache = new Map<string, BaselineInfo>();
+  private startCache = new Map<string, { sha: string; text: string } | null>();
+
+  private cacheBlob(sha: string, text: string | null): void {
+    if (HEX40.test(sha)) cacheSet(this.blobCache, sha, text, MAX_BLOB_CACHE);
+  }
+
+  private cacheCommit(c: CachedCommit): void {
+    if (!HEX40.test(c.sha)) return;
+    const prev = this.commitCache.get(c.sha);
+    const merged: CachedCommit = { ...prev, ...c, text: c.text !== undefined ? c.text : prev?.text };
+    cacheSet(this.commitCache, c.sha, merged, MAX_COMMIT_CACHE);
+    if (merged.text !== undefined) this.cacheBlob(c.sha, merged.text);
+  }
 
   constructor(public docPath: string) {
     this.docPath = path.resolve(docPath);
@@ -279,9 +362,45 @@ export class GitService {
     return r.stdout.toString('utf8');
   }
 
+  private async readLooseRef(ref: string): Promise<string | null> {
+    if (!this.gitDir) return null;
+    try {
+      const raw = (await fs.readFile(path.join(this.gitDir, ref), 'utf8')).trim();
+      if (HEX40.test(raw)) return raw;
+      if (raw.startsWith('ref:')) {
+        const target = raw.slice(4).trim();
+        if (target.startsWith('refs/') && !target.includes('..')) return this.readLooseRef(target);
+      }
+    } catch {
+      /* not a loose ref (packed or missing) */
+    }
+    return null;
+  }
+
   async refSha(ref: string): Promise<string | null> {
+    if (ref === 'HEAD' || (ref.startsWith('refs/') && !ref.includes('..') && !/[\^~:@{\s]/.test(ref))) {
+      const loose = await this.readLooseRef(ref);
+      if (loose) return loose;
+    }
     const r = await this.gitRaw(['rev-parse', '--verify', '-q', `${ref}^{commit}`]);
     return r.code === 0 ? r.stdout.toString().trim() : null;
+  }
+
+  private async readCommitMeta(sha: string): Promise<CachedCommit> {
+    const hit = this.commitCache.get(sha);
+    if (hit) return hit;
+    const raw = await this.git(['log', '-1', '--format=%P%x1f%an%x1f%ae%x1f%aI%x1f%B', sha]);
+    const [pStr = '', name = '', email = '', date = '', body = ''] = raw.split('\x1f');
+    const c: CachedCommit = {
+      sha,
+      parents: pStr.trim() ? pStr.trim().split(/\s+/) : [],
+      name,
+      email: email.trim(),
+      date: date.trim(),
+      body,
+    };
+    this.cacheCommit(c);
+    return c;
   }
 
   /** The checked-out branch (null when detached), read from the git dir's HEAD file (no process). */
@@ -394,8 +513,11 @@ export class GitService {
 
   /** Document text at a commit (LF-normalised), or null if absent. */
   async readAt(sha: string): Promise<string | null> {
+    if (this.blobCache.has(sha)) return this.blobCache.get(sha)!;
     const r = await this.gitRaw(['cat-file', 'blob', `${sha}:${this.relPath}`]);
-    return r.code === 0 ? normalizeEol(r.stdout.toString('utf8')) : null;
+    const text = r.code === 0 ? normalizeEol(r.stdout.toString('utf8')) : null;
+    this.cacheBlob(sha, text);
+    return text;
   }
 
   /** Many blobs in one `git cat-file --batch` run (`<rev>:<path>` specs); null for missing ones. */
@@ -431,6 +553,15 @@ export class GitService {
   }
 
   async isAncestor(a: string, b: string): Promise<boolean> {
+    if (a === b) return true;
+    // Fast path: walk cached commit parents before spawning git.
+    let cur: string | undefined = b;
+    for (let i = 0; i < 64 && cur; i++) {
+      const c = this.commitCache.get(cur);
+      if (!c) break;
+      if (c.parents.includes(a)) return true;
+      cur = c.parents.length === 1 ? c.parents[0] : undefined;
+    }
     return (await this.gitRaw(['merge-base', '--is-ancestor', a, b])).code === 0;
   }
 
@@ -439,8 +570,26 @@ export class GitService {
     return r.code === 0 && r.stdout.toString().trim() !== '';
   }
 
+  /** Fast check: true if there are definitely no refs under `refs/qwrite-remote/`. */
+  private async hasRemoteWorkRefs(): Promise<boolean> {
+    if (!this.gitDir) return true;
+    try {
+      await fs.access(path.join(this.gitDir, 'refs', 'qwrite-remote'));
+      return true;
+    } catch {
+      /* no loose remote work refs; check packed-refs */
+    }
+    try {
+      const packed = await fs.readFile(path.join(this.gitDir, 'packed-refs'), 'utf8');
+      return packed.includes('refs/qwrite-remote/');
+    } catch {
+      return false;
+    }
+  }
+
   /** Side mode: true when `sha` has been pushed as review state (it is in a fetched/pushed copy of the work ref). */
   async pushedWork(sha: string): Promise<boolean> {
+    if (!(await this.hasRemoteWorkRefs())) return false;
     const r = await this.gitRaw(['for-each-ref', '--format=%(refname) %(objectname)', 'refs/qwrite-remote/']);
     if (r.code !== 0) return false;
     const suffix = `/work/${this.slug}/${this.key}`;
@@ -504,6 +653,33 @@ export class GitService {
   }
 
   /**
+   * Create a document-only commit and update `ref` in a single `git fast-import` process
+   * (replacing hash-object + mktree(s) + commit-tree + update-ref).
+   */
+  private async commitToRef(ref: string, text: string, parents: string[], opts: CommitOptions): Promise<string> {
+    const msg = this.messageOf(opts);
+    const { raw: dt, iso } = formatFastImportDate(opts.date);
+    const name = opts.author.name.replace(/[<>\n\r]/g, '');
+    const email = opts.author.email.replace(/[<>\n\r]/g, '');
+    const who = `${name} <${email}> ${dt}`;
+    const data = (s: string) => `data ${Buffer.byteLength(s, 'utf8')}\n${s}\n`;
+    let input = '';
+    if (parents.length === 0) input += `reset ${ref}\n`;
+    input += `commit ${ref}\nmark :1\nauthor ${who}\ncommitter ${who}\n${data(msg)}`;
+    if (parents.length > 0) {
+      input += `from ${parents[0]}\n`;
+      for (const p of parents.slice(1)) input += `merge ${p}\n`;
+    }
+    input += `deleteall\nM 100644 inline ${fastImportPath(this.relPath)}\n${data(text)}get-mark :1\ndone\n`;
+    const sha = (await this.git(['fast-import', '--quiet', '--force'], { input })).trim();
+    this.cacheCommit({ sha, parents: [...parents], name, email, date: iso, body: msg, text });
+    if (parents.length === 1 && this.startCache.has(parents[0])) {
+      cacheSet(this.startCache, sha, this.startCache.get(parents[0])!, 64);
+    }
+    return sha;
+  }
+
+  /**
    * Record a version of the document. Side mode: a commit on the work ref (`text`, default the file
    * on disk); direct mode: a commit of the document (and only the document) on the branch. Returns
    * the new tip sha, or null when the tip already holds that text. Squashes consecutive autosaves by
@@ -519,24 +695,26 @@ export class GitService {
     const tip = await this.refSha(ref);
     if (tip && (await this.readAt(tip)) === cur) return null;
     let parent = tip;
+    let commitOpts = opts;
     if (tip && opts.autosave) {
-      const msg = (await this.git(['log', '-1', '--format=%B%x1f%ae', tip])).split('\x1f');
+      const meta = await this.readCommitMeta(tip);
       const base = await this.readBaseline();
       if (
-        msg[0].includes(AUTOSAVE_TRAILER) &&
-        msg[1].trim() === opts.author.email &&
+        meta.body.includes(AUTOSAVE_TRAILER) &&
+        meta.email === opts.author.email &&
         base?.head !== tip &&
         !(await this.pushedWork(tip)) &&
         !(await this.pinned?.(tip))
       ) {
-        const p = await this.refSha(`${tip}^`);
+        const p = meta.parents[0] ?? null;
         // Squashing must not produce an empty commit (the edit went back to the parent's text).
-        if (p && (await this.readAt(p)) !== cur) parent = p;
+        if (p && (await this.readAt(p)) !== cur) {
+          parent = p;
+          commitOpts = { ...opts, trailers: mergeInputTrailers(meta.body, opts.trailers) };
+        }
       }
     }
-    const commit = await this.commitText(cur, parent ? [parent] : [], opts);
-    await this.git(['update-ref', ref, commit, tip ?? '']);
-    return commit;
+    return this.commitToRef(ref, cur, parent ? [parent] : [], commitOpts);
   }
 
   private async commitDirect(opts: CommitOptions): Promise<string | null> {
@@ -546,6 +724,7 @@ export class GitService {
 
     await this.git(['add', '--', this.relPath]);
     let amend = false;
+    let commitOpts = opts;
     if (head && opts.autosave) {
       const msg = (await this.git(['log', '-1', '--format=%B%x1f%ae', head])).split('\x1f');
       const base = await this.readBaseline();
@@ -560,9 +739,10 @@ export class GitService {
         // Squashing must not produce an empty commit (the edit went back to the parent's text).
         const parent = await this.gitRaw(['rev-parse', '--verify', '-q', `${head}^`]);
         if (parent.code === 0 && (await this.readAt(parent.stdout.toString().trim())) === cur) amend = false;
+        if (amend) commitOpts = { ...opts, trailers: mergeInputTrailers(msg[0], opts.trailers) };
       }
     }
-    await this.commitIndexed(opts, !head, amend);
+    await this.commitIndexed(commitOpts, !head, amend);
     return this.headSha();
   }
 
@@ -688,10 +868,9 @@ export class GitService {
   async squashSafeHead(): Promise<string | null> {
     const tip = await this.tipSha();
     if (!tip) return null;
-    const msg = (await this.git(['log', '-1', '--format=%B%x1f%ae', tip])).split('\x1f');
-    if (!msg[0].includes(AUTOSAVE_TRAILER) || msg[1].trim() !== this.human.email) return tip;
-    const parent = await this.refSha(`${tip}^`);
-    return parent ?? tip;
+    const meta = await this.readCommitMeta(tip);
+    if (!meta.body.includes(AUTOSAVE_TRAILER) || meta.email !== this.human.email) return tip;
+    return meta.parents[0] ?? tip;
   }
 
   async readBaseline(): Promise<BaselineInfo | null> {
@@ -701,24 +880,27 @@ export class GitService {
   private async readBaselineAt(ref: string): Promise<BaselineInfo | null> {
     const sha = await this.refSha(ref);
     if (!sha) return null;
-    const msg = await this.git(['log', '-1', '--format=%B', sha]);
-    const m = /^Qwrite-Head:\s*([0-9a-f]{7,40})\s*$/m.exec(msg);
-    const text = await this.git(['cat-file', 'blob', `${sha}:${this.relPath}`]);
+    const hit = this.baselineCache.get(sha);
+    if (hit) return hit;
+    const [meta, text] = await Promise.all([this.readCommitMeta(sha), this.readAt(sha)]);
+    const m = /^Qwrite-Head:\s*([0-9a-f]{7,40})\s*$/m.exec(meta.body);
     // Baselines hold prose only; ones written before that rule may still contain comment markup.
-    return { sha, head: m ? m[1] : null, text: stripCommentsWithMap(normalizeEol(text)).text };
+    const info: BaselineInfo = { sha, head: m ? m[1] : null, text: stripCommentsWithMap(text ?? '').text };
+    cacheSet(this.baselineCache, sha, info, MAX_BASELINE_CACHE);
+    return info;
   }
 
   /** Write a synthetic baseline commit with git plumbing; the ref now points at it. */
   async writeBaseline(text: string, head: string | null, opts: { fresh?: boolean } = {}): Promise<string> {
     text = stripCommentsWithMap(text).text; // the baseline never holds comment markup
     const old = opts.fresh ? null : await this.refSha(this.baselineRef);
-    const commit = await this.commitText(text, old ? [old] : [], {
+    const commit = await this.commitToRef(this.baselineRef, text, old ? [old] : [], {
       author: QWRITE_IDENTITY,
       message: 'Qwrite baseline',
       kind: 'human', // bookkeeping: no AI trailer
       trailers: [`Qwrite-Head: ${head ?? ''}`],
     });
-    await this.git(['update-ref', this.baselineRef, commit]);
+    cacheSet(this.baselineCache, commit, { sha: commit, head, text }, MAX_BASELINE_CACHE);
     return commit;
   }
 
@@ -726,16 +908,39 @@ export class GitService {
 
   /** Commits of `range` that touch the document, oldest first, with the document text at each. */
   async logCommits(range: string, extra: string[] = []): Promise<RawCommit[]> {
-    const log = await this.git(['log', '--reverse', ...extra, '--format=%H%x1f%an%x1f%ae%x1f%aI%x1f%B%x1e', range, '--', this.relPath]);
-    const recs: Omit<RawCommit, 'text'>[] = [];
+    // Fast path for `start..tip` when all commits in the linear chain are already cached.
+    if (extra.length === 0) {
+      const m = /^([0-9a-f]{40})\.\.([0-9a-f]{40})$/.exec(range);
+      if (m) {
+        const [, start, tip] = m;
+        const chain: RawCommit[] = [];
+        let cur: string | undefined = tip;
+        for (let i = 0; i < 100 && cur && cur !== start; i++) {
+          const c = this.commitCache.get(cur);
+          if (!c || c.text === undefined || c.parents.length !== 1) {
+            cur = undefined;
+            break;
+          }
+          chain.push({ sha: c.sha, name: c.name, email: c.email, date: c.date, body: c.body, text: c.text });
+          cur = c.parents[0];
+        }
+        if (cur === start) return chain.reverse();
+      }
+    }
+    const log = await this.git(['log', '--reverse', ...extra, '--format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%B%x1e', range, '--', this.relPath]);
+    const recs: Array<Omit<RawCommit, 'text'> & { parents: string[] }> = [];
     for (const rec of log.split('\x1e')) {
       const r = rec.replace(/^\n+/, '');
       if (!r.trim()) continue;
-      const [sha, name, email, date, body] = r.split('\x1f');
-      recs.push({ sha, name, email, date, body: body ?? '' });
+      const [sha, pStr = '', name, email, date, body] = r.split('\x1f');
+      recs.push({ sha, parents: pStr.trim() ? pStr.trim().split(/\s+/) : [], name, email, date, body: body ?? '' });
     }
     const texts = await this.readBlobs(recs.map((r) => `${r.sha}:${this.relPath}`));
-    return recs.map((r, i) => ({ ...r, text: texts[i] }));
+    return recs.map((r, i) => {
+      const text = texts[i];
+      this.cacheCommit({ sha: r.sha, parents: r.parents, name: r.name, email: r.email.trim(), date: r.date.trim(), body: r.body, text });
+      return { sha: r.sha, name: r.name, email: r.email, date: r.date, body: r.body, text };
+    });
   }
 
   /**
@@ -839,11 +1044,20 @@ export class GitService {
     if (this.mode !== 'side') return null;
     const tip = await this.refSha(this.workRef);
     if (!tip) return null;
+    if (this.startCache.has(tip)) return this.startCache.get(tip)!;
     const roots = (await this.git(['rev-list', '--max-parents=0', tip])).split('\n').map((x) => x.trim()).filter(Boolean);
-    if (roots.length !== 1) return null;
-    const body = await this.git(['log', '-1', '--format=%B', roots[0]]);
-    if (!isStart(body)) return null;
-    return { sha: roots[0], text: (await this.readAt(roots[0])) ?? '' };
+    if (roots.length !== 1) {
+      cacheSet(this.startCache, tip, null, 64);
+      return null;
+    }
+    const meta = await this.readCommitMeta(roots[0]);
+    if (!isStart(meta.body)) {
+      cacheSet(this.startCache, tip, null, 64);
+      return null;
+    }
+    const res = { sha: roots[0], text: (await this.readAt(roots[0])) ?? '' };
+    cacheSet(this.startCache, tip, res, 64);
+    return res;
   }
 
   /**
@@ -892,5 +1106,25 @@ export class GitService {
       });
     }
     return versions;
+  }
+
+  /** Sum typed/pasted input counters recorded in `Qwrite-Input:` commit trailers across the document's history. */
+  async inputTelemetry(): Promise<{ charsTyped: number; charsPasted: number; pasteCount: number }> {
+    const tip = await this.tipSha();
+    if (!tip) return { charsTyped: 0, charsPasted: 0, pasteCount: 0 };
+    const args = this.mode === 'side' ? ['log', '--first-parent', '--format=%B%x1e', tip] : ['log', '--first-parent', '--format=%B%x1e', tip, '--', this.relPath];
+    const r = await this.gitRaw(args);
+    if (r.code !== 0) return { charsTyped: 0, charsPasted: 0, pasteCount: 0 };
+    let charsTyped = 0;
+    let charsPasted = 0;
+    let pasteCount = 0;
+    for (const body of r.stdout.toString('utf8').split('\x1e')) {
+      if (!body.includes('Qwrite-Input:')) continue;
+      const t = parseInputTrailer(body);
+      charsTyped += t.charsTyped;
+      charsPasted += t.charsPasted;
+      pasteCount += t.pasteCount;
+    }
+    return { charsTyped, charsPasted, pasteCount };
   }
 }

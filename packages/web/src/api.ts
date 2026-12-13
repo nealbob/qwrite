@@ -48,8 +48,19 @@ import type {
   StatsResponse,
   ToolsStatus,
   GitRemoteStatus,
+  AiApiRunnerId,
   AiClientId,
   AiClientsResponse,
+  AiConfig,
+  AiConfigResponse,
+  AiConnectionCheck,
+  AiPromptResponse,
+  AiRunRequest,
+  AiRunStatus,
+  AiRunnerId,
+  CleanPublishRequest,
+  CleanPublishResult,
+  ConsolidationStatus,
 } from '@qwrite/core/types';
 
 export class ApiError extends Error {
@@ -173,14 +184,15 @@ export const api = {
   fsRecentCards: () => call<{ cards: RecentCard[] }>('GET', '/api/fs/recent-cards?draw=1'),
   fsOpen: (path: string) => call<{ path: string }>('POST', '/api/fs/open', { path }),
   /** `folder`: `path` is the document's folder, and the file takes its name. */
-  fsNew: (path: string, title?: string, template?: string, folder?: boolean) => call<{ path: string }>('POST', '/api/fs/new', { path, title, template, folder }),
+  fsNew: (path: string, title?: string, template?: string, folder?: boolean, purpose?: string, links?: string[]) =>
+    call<{ path: string }>('POST', '/api/fs/new', { path, title, template, folder, purpose, links }),
   /** The proof pane: render the real output (server/src/proof.ts). */
   proof: (format: 'pdf' | 'docx' | 'html' | 'pptx') => call<ProofResult>('POST', '/api/proof', { format }),
   /** File > Save as template: the open document into My templates. */
   templateSaveAs: (b: { name: string; title: string; description?: string; keepText: boolean; spec?: Record<string, unknown> | null; replace?: boolean }) =>
     call<{ dir: string; name: string; assets: string[]; warnings: string[] }>('POST', '/api/template/save-as', b),
   /** Templates available for File > New from template (works with no document open). */
-  templateList: (dir?: string) => call<{ templates: TemplateInfo[] }>('GET', `/api/template/list?draw=1${dir ? `&dir=${encodeURIComponent(dir)}` : ''}`),
+  templateList: () => call<{ templates: TemplateInfo[] }>('GET', '/api/template/list?draw=1'),
   /** Put a picture into the document's folder: a file (relative to the document, or absolute), or pasted data (base64). */
   pictureAdd: (b: { path: string; keep?: boolean } | { name: string; data: string }) => call<{ src: string }>('POST', '/api/picture', b),
   pictureConflicts: () => call<{ conflicts: PictureConflict[] }>('GET', '/api/picture/conflicts'),
@@ -219,15 +231,27 @@ export const api = {
   gitFetch: () => call<{ status: RepoStatus; error?: string; code?: SyncErrorCode }>('POST', '/api/git/fetch'),
   gitSync: () => call<SyncResult>('POST', '/api/git/sync'),
   gitPublish: (remote?: string) => call<SyncResult>('POST', '/api/git/publish', { remote }),
+  gitPublishClean: (req: CleanPublishRequest) => call<CleanPublishResult>('POST', '/api/git/publish-clean', req),
   gitClone: (req: CloneRequest) => call<{ path: string }>('POST', '/api/git/clone', req),
   getGitRemote: () => call<GitRemoteStatus>('GET', '/api/git/remote'),
   connectGitRemote: (p: { token: string; host?: string; username?: string }) => call<GitRemoteStatus>('POST', '/api/git/remote/connect', p),
+  loginGitRemoteBrowser: () => call<GitRemoteStatus>('POST', '/api/git/remote/login-browser', {}),
   disconnectGitRemote: () => call<GitRemoteStatus>('POST', '/api/git/remote/disconnect'),
   // Writing memory
   memory: () => call<MemoryResponse>('GET', '/api/memory'),
   memoryAccept: (id: string, text?: string) => call<MemoryEntry | null>('POST', '/api/memory/accept', { id, text }),
   memoryReject: (id: string, reason?: string) => call<{ ok: true }>('POST', '/api/memory/reject', { id, reason }),
   memoryDelete: (scope: MemoryScope, name: string, template?: string) => call<{ ok: true }>('POST', '/api/memory/delete', { scope, name, template }),
+  // In-app AI runner, profiles & consolidation
+  aiConfig: () => call<AiConfigResponse>('GET', '/api/ai/config'),
+  patchAiConfig: (p: Partial<AiConfig>) => call<AiConfigResponse>('PATCH', '/api/ai/config', p),
+  setAiKey: (runner: AiApiRunnerId, apiKey: string | null) => call<AiConfigResponse>('POST', '/api/ai/key', { runner, apiKey }),
+  aiCheck: (runner?: AiRunnerId) =>
+    call<{ check: AiConnectionCheck; connectionChecks: Partial<Record<AiRunnerId, AiConnectionCheck>> }>('POST', '/api/ai/check', { runner }),
+  aiRun: (req: AiRunRequest) => call<AiRunStatus>('POST', '/api/ai/run', req),
+  aiPrompt: (req: AiRunRequest) => call<AiPromptResponse>('POST', '/api/ai/prompt', req),
+  aiCancel: () => call<{ cancelled: AiRunStatus | null }>('POST', '/api/ai/cancel', {}),
+  aiConsolidation: () => call<ConsolidationStatus>('GET', '/api/ai/consolidation'),
 };
 
 /** Connect to /ws with automatic reconnect. Returns a disposer. */

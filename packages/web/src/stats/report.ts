@@ -423,6 +423,52 @@ function writing(s: StatsResponse): string {
   </section>`;
 }
 
+function disclosureText(s: StatsResponse): string {
+  const totalWords = sum(s.authors.map((a) => a.finalWords));
+  const aiAuthors = s.authors.filter((a) => a.kind === 'ai' && !a.unknown && !fromTemplate(a) && (a.finalWords > 0 || a.insertedWords > 0));
+  if (!aiAuthors.length || !totalWords) {
+    return 'No AI-assisted edits were recorded in this document’s QWrite version history.';
+  }
+  const aiWords = sum(aiAuthors.map((a) => a.finalWords));
+  const aiDrafted = sum(aiAuthors.map((a) => a.draftedWords));
+  const names = aiAuthors.map((a) => a.name).join(', ');
+  const aiShare = pct(aiWords, totalWords);
+  const roleDesc = aiDrafted > aiWords * 0.6 ? 'drafting and editing' : aiShare <= 15 ? 'copyediting and minor revisions' : 'editing and partial drafting';
+  const accepted = sum(aiAuthors.map((a) => a.accepted));
+  const rejected = sum(aiAuthors.map((a) => a.rejected));
+  const reviewClause = accepted + rejected > 0 ? ` Across recorded review actions, ${fmt(accepted)} AI change(s) were accepted and ${fmt(rejected)} rejected.` : '';
+  return `AI tools (${names}) were used for ${roleDesc}, accounting for approximately ${aiShare}% (${fmt(aiWords)} of ${fmt(totalWords)} words) of the surviving text as recorded in QWrite’s version history.${reviewClause} All AI suggestions were reviewed by the author(s).`;
+}
+
+function transparency(s: StatsResponse): string {
+  const g = s.integrity;
+  if (!g) return '';
+  const totalChars = g.charsTyped + g.charsPasted;
+  const inputSummary =
+    totalChars > 0
+      ? `${pct(g.charsTyped, totalChars)}% typed in editor (${fmt(g.charsTyped)} chars) · ${pct(g.charsPasted, totalChars)}% pasted (${fmt(g.charsPasted)} chars across ${fmt(g.pasteCount)} paste${g.pasteCount === 1 ? '' : 's'})`
+      : 'No editor typing/paste telemetry recorded yet';
+  const chainLabel =
+    g.reviewLog.total === 0
+      ? 'No review decisions logged yet'
+      : g.reviewLog.valid
+        ? `Intact (${fmt(g.reviewLog.hashed)} hash-chained${g.reviewLog.legacy ? `, ${fmt(g.reviewLog.legacy)} pre-chain` : ''})`
+        : `Chain mismatch at line(s) ${g.reviewLog.brokenAt.join(', ')}`;
+  const notes: string[] = [];
+  if (g.overrideCommits > 0) notes.push(`${fmt(g.overrideCommits)} commit(s) re-attributed via .qwrite/attribution.json`);
+  if (g.outsideEdits > 0) notes.push(`${fmt(g.outsideEdits)} unattributed outside edit(s)`);
+  if (s.origin.words > 0 && !s.origin.author) notes.push(`${fmt(s.origin.words)} pre-existing word(s) already in the file before QWrite history began`);
+  return `<section>
+    <h2>Process &amp; transparency</h2>
+    <p class="note">Self-recorded process transparency from QWrite’s local git history and review log (not cryptographic proof).</p>
+    ${kv('Review-log hash chain', chainLabel)}
+    ${kv('Recorded editor input', inputSummary)}
+    ${notes.length ? kv('Provenance disclosures', notes.join('; ')) : kv('Provenance disclosures', 'None (no attribution overrides or outside edits)')}
+    <h3>Suggested AI-use disclosure</h3>
+    <blockquote>${esc(disclosureText(s))}</blockquote>
+  </section>`;
+}
+
 export function renderReport(s: StatsResponse, x: ReportExtras = {}): string {
   const d = s.doc;
   const h = s.history;
@@ -468,5 +514,6 @@ ${growth}
 ${map}
 ${deck ? slidesTable(deck) : sectionsTable(s)}
 ${writing(s)}
+${transparency(s)}
 </div></body></html>`;
 }

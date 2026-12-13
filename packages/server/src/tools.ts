@@ -7,6 +7,7 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import type { ToolsStatus } from '@qwrite/core';
+import { findOnPath } from './aiClients.js';
 import { HttpError, programFor, run, setProgramOverride } from './util.js';
 
 type QuartoSource = ToolsStatus['quarto']['source'];
@@ -147,6 +148,11 @@ export class ToolsService {
     } catch {
       gitFound = false;
     }
+    const resolvedGitPath = gitFound
+      ? path.isAbsolute(gitProg)
+        ? gitProg
+        : (findOnPath('git', process.platform) ?? gitProg)
+      : null;
     return {
       quarto: {
         found: !!q.path && !!version,
@@ -157,7 +163,7 @@ export class ToolsService {
       },
       git: {
         found: gitFound,
-        path: gitFound ? gitProg : null,
+        path: resolvedGitPath,
         bundled: !!process.env.QWRITE_GIT,
       },
     };

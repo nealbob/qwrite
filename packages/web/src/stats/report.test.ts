@@ -93,4 +93,24 @@ describe('report', () => {
     expect(th).toContain('came from the template');
     expect(roleOf(t.authors[0])).toBe('from the template');
   });
+  it('renders process & transparency summary when integrity metadata is present', () => {
+    const s: StatsResponse = {
+      ...sample(),
+      integrity: {
+        reviewLog: { total: 4, hashed: 4, legacy: 0, valid: true, brokenAt: [] },
+        charsTyped: 900,
+        charsPasted: 100,
+        pasteCount: 2,
+        overrideCommits: 1,
+        outsideEdits: 0,
+      },
+    };
+    const html = renderReport(s);
+    expect(html).toContain('Process &amp; transparency');
+    expect(html).toContain('Intact (4 hash-chained)');
+    expect(html).toContain('90% typed in editor');
+    expect(html).toContain('10% pasted');
+    expect(html).toContain('1 commit(s) re-attributed');
+    expect(html).toContain('Suggested AI-use disclosure');
+  });
 });

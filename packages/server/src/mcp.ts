@@ -18,6 +18,9 @@ import { importZoteroItems, saveAddedToZotero, type ZoteroService } from './zote
 import { withStyleFormats } from './template.js';
 import { HttpError, lazy } from './util.js';
 import { memoryKey, type MemoryService } from './memory.js';
+import { buildDocumentHistory, findRejectedOverlaps, formatHistoryDigest, formatRejectedOverlapWarning, readReviewLog } from './history.js';
+import { summarizeToolArgs, type AiConfigService } from './aiConfig.js';
+import { computeConsolidationStatus } from './consolidation.js';
 import { appUrl, ensureApp, openBrowser, openInApp, probe } from './launch.js';
 
 export interface AppContext {
@@ -28,6 +31,7 @@ export interface AppContext {
   selection: { current: SelectionInfo | null };
   zotero: ZoteroService;
   memory: MemoryService;
+  aiConfig?: AiConfigService;
   /**
    * Create an empty document at `path` (absolute, .qmd / .md, must not exist) and make it the open
    * document: its QWrite history then starts empty, so whatever is written next is credited.
@@ -167,6 +171,34 @@ async function deckSummary(ctx: AppContext, text: string): Promise<string> {
   }
 }
 
+/** Extract document purpose (`qwrite.purpose`, fallback legacy `qwrite.about`) and linked reference paths/URLs (`qwrite.links`). */
+export function documentBackground(meta: Record<string, unknown>): { purpose: string; about: string; links: string[] } {
+  const q = meta.qwrite && typeof meta.qwrite === 'object' && !Array.isArray(meta.qwrite) ? (meta.qwrite as Record<string, unknown>) : null;
+  const purpose = (typeof q?.purpose === 'string' ? q.purpose.trim() : '') || (typeof q?.about === 'string' ? q.about.trim() : '');
+  const rawLinks = q?.links;
+  const links = (Array.isArray(rawLinks) ? rawLinks : typeof rawLinks === 'string' ? rawLinks.split(/\r?\n/) : [])
+    .filter((x): x is string => typeof x === 'string')
+    .map((x) => x.trim())
+    .filter(Boolean);
+  return { purpose, about: purpose, links };
+}
+
+async function backgroundSummary(ctx: AppContext): Promise<string> {
+  try {
+    const { purpose, links } = documentBackground(await ctx.doc.getMeta());
+    if (!purpose && !links.length) return '';
+    const lines: string[] = [];
+    if (purpose) lines.push(`Document purpose: ${purpose}`);
+    if (links.length) {
+      lines.push(`Linked reference material (use read_linked_file for local paths):`);
+      for (const l of links) lines.push(`  - ${l}`);
+    }
+    return `\n${lines.join('\n')}\n`;
+  } catch {
+    return '';
+  }
+}
+
 async function memorySummary(ctx: AppContext): Promise<string> {
   try {
     const m = await ctx.memory.list();
@@ -174,6 +206,38 @@ async function memorySummary(ctx: AppContext): Promise<string> {
     if (!n && !m.proposals.length) return '';
     const pending = m.proposals.length ? `; ${m.proposals.length} proposed update(s) await the author` : '';
     return `\nWriting memory: ${n} ${n === 1 ? 'memory applies' : 'memories apply'} to this document${pending}. Read them with get_memory before drafting or rewording.\n`;
+  } catch {
+    return '';
+  }
+}
+
+async function historySummary(ctx: AppContext, fullText: string, scopeText: string, section?: string): Promise<string> {
+  try {
+    const [resolvedComments, overrides] = await Promise.all([ctx.doc.resolvedComments(), ctx.review.attribution.get()]);
+    const versions = await ctx.doc.git.fullHistory(fullText, overrides, 100).catch(() => undefined);
+    const [h, cons] = await Promise.all([
+      buildDocumentHistory({
+        logPath: ctx.review.logPath,
+        docName: ctx.doc.name,
+        currentText: fullText,
+        scopeText,
+        section,
+        resolvedComments,
+        versions,
+        limit: 12,
+      }),
+      computeConsolidationStatus({
+        gitDir: ctx.doc.git.gitDir,
+        logPath: ctx.review.logPath,
+        docName: ctx.doc.name,
+        versions,
+      }).catch(() => null),
+    ]);
+    let out = formatHistoryDigest(h);
+    if (cons?.due) {
+      out += `\nWriting-memory consolidation due: ${cons.newReviews} new review(s) (${cons.newRejections} rejection(s), ${cons.newRewrites} hand rewrite(s)) since the last consolidation.\n`;
+    }
+    return out;
   } catch {
     return '';
   }
@@ -341,6 +405,8 @@ export const QWRITE_MCP_INSTRUCTIONS = [
   '- Never write CriticMarkup change syntax ({++ ++}, {-- --}, {~~ ~> ~~}). Just edit the text with `propose_edit`.',
   '- Always start NEW documents with `create_document` (never with your own file-writing tools), so QWrite credits your draft to you as a reviewable tracked change. Pass `template` for reports, briefs, preprints, working papers, CVs, letters, or slide decks.',
   '- Read writing memory with `get_memory` before drafting or rewording (`get_document` reports how many memories apply). Precedence: project > template > user. Propose lasting preferences via `propose_memory_update`, never edit memory files directly.',
+  '- If `get_document` lists a document `Purpose` or linked reference material (code, data, notes), respect that context and use `read_linked_file` to inspect local linked files when relevant.',
+  '- Respect the document history digest in `get_document` (and `get_history` when you need more): do not re-propose edits the author already rejected or rewrote by hand unless asked.',
   '- Make minimal, targeted edits: quote the smallest unique span in `propose_edit`, split unrelated edits into separate calls, and write a specific one-sentence rationale. Preserve the author\'s wrapping, emphasis style, citations ([@key]), cross-refs (@sec-/@fig-/@tbl-/@eq-), callouts, YAML front matter, and code chunks.',
   '- Never run `git commit`, `git push`, `git pull`, `git rebase`, or modify `refs/qwrite/*` or `.qwrite/`. Committing and syncing are the human\'s decisions.',
   '- When asked to handle comments, call `list_comments` (with `to: "ai"`), make requested edits via `propose_edit`, reply briefly via `reply_comment`, and do NOT resolve threads (the human resolves them).',
@@ -361,12 +427,41 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
     );
   const actor = (who?: string) => doc.aiActor(cleanAuthorName(who) ?? fallback);
 
+  // Wrap tool registration to record opt-in usage telemetry (`~/.qwrite/usage.jsonl`, never in the doc repo).
+  const rawRegisterTool = server.registerTool.bind(server) as (...a: any[]) => any;
+  (server as any).registerTool = (name: string, config: any, cb: (...a: any[]) => Promise<ToolResult>) => {
+    return rawRegisterTool(name, config, async (...callArgs: any[]) => {
+      const t0 = Date.now();
+      const args = callArgs.length >= 2 ? callArgs[0] : {};
+      const res = await cb(...callArgs);
+      if (ctx.aiConfig?.get().telemetryEnabled) {
+        let docPath: string | null = null;
+        try {
+          docPath = ctx.doc.docPath;
+        } catch {
+          /* no document open */
+        }
+        const resultChars = (res?.content ?? []).reduce((n: number, c: any) => n + (typeof c?.text === 'string' ? c.text.length : 0), 0);
+        void ctx.aiConfig.logUsage({
+          tool: name,
+          author: cleanAuthorName(args?.author) ?? fallback ?? 'AI',
+          document: docPath,
+          argsSummary: summarizeToolArgs(args),
+          resultChars,
+          isError: !!res?.isError,
+          durationMs: Date.now() - t0,
+        });
+      }
+      return res;
+    });
+  };
+
   server.registerTool(
     'get_document',
     {
       description:
         'Read the current document as raw markdown (.qmd), including CriticMarkup comments ({==anchor==}{>>@author: text<<}). ' +
-        'Optionally pass `section` (a heading text or {#id}) to get only that section. Also returns a summary of pending tracked changes and open comments. ' +
+        'Optionally pass `section` (a heading text or {#id}) to get only that section. Also returns a summary of pending tracked changes, open comments, writing memory, and recent document history (rejected edits, hand rewrites, resolved comments for surviving text). ' +
         'For a slide deck (first format revealjs/pptx), also lists its slides: number, starting line, title, speaker notes and builds.',
       inputSchema: { section: z.string().optional().describe('Heading text or id of the section to return.') },
     },
@@ -382,7 +477,10 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
         return {
           content: [
             { type: 'text', text: body },
-            { type: 'text', text: `---\n${await deckSummary(ctx, t)}${await pendingSummary(ctx)}\n${commentsSummary(t)}${await memorySummary(ctx)}` },
+            {
+              type: 'text',
+              text: `---\n${await deckSummary(ctx, t)}${await pendingSummary(ctx)}\n${commentsSummary(t)}${await backgroundSummary(ctx)}${await memorySummary(ctx)}${await historySummary(ctx, t, body, section)}`,
+            },
           ],
         };
       }),
@@ -392,6 +490,76 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
     'get_selection',
     { description: 'Return the text the human currently has selected in the editor (last selection posted by the browser), with the containing block.', inputSchema: {} },
     () => guarded(async () => json(ctx.selection.current ?? { text: '', note: 'no selection has been reported by the editor' })),
+  );
+
+  server.registerTool(
+    'read_linked_file',
+    {
+      description:
+        'Read a local file or list a local folder explicitly linked in this document\'s Details > Background & linked material (`qwrite.links` in front matter). ' +
+        'Only paths listed in `qwrite.links` (or files directly inside a linked folder) can be read. Useful for inspecting related analysis scripts, data schemas, or notes.',
+      inputSchema: {
+        path: z.string().min(1).describe('One of the linked local paths from `qwrite.links` (or a file inside a linked folder).'),
+        max_chars: z.number().int().min(500).max(60000).optional().describe('Maximum characters to return (default: 20000).'),
+      },
+    },
+    ({ path: wanted, max_chars }) =>
+      guarded(async () => {
+        if (/^https?:\/\//i.test(wanted.trim())) {
+          throw new Error(`"${wanted}" is a URL, not a local file. Fetch it with your web tools if needed.`);
+        }
+        const { links } = documentBackground(await doc.getMeta());
+        const localLinks = links.filter((l) => !/^https?:\/\//i.test(l));
+        if (!localLinks.length) throw new Error('This document has no local linked files in Details > Background & linked material (`qwrite.links`).');
+        const resolveLink = (p: string) => path.resolve(doc.dir, p);
+        const norm = (p: string) => (process.platform === 'win32' ? p.toLowerCase() : p);
+        const targetAbs = resolveLink(wanted.trim());
+        const targetNorm = norm(targetAbs);
+
+        let allowed = false;
+        for (const l of localLinks) {
+          const linkAbs = resolveLink(l);
+          const linkNorm = norm(linkAbs);
+          if (targetNorm === linkNorm) {
+            allowed = true;
+            break;
+          }
+          try {
+            if (fs.statSync(linkAbs).isDirectory()) {
+              const rel = path.relative(linkAbs, targetAbs);
+              if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+                allowed = true;
+                break;
+              }
+            }
+          } catch {
+            /* ignore missing link */
+          }
+        }
+        if (!allowed) {
+          throw new Error(`Path "${wanted}" is not listed in this document's linked files (${localLinks.join(', ')}).`);
+        }
+
+        const st = await fs.promises.stat(targetAbs);
+        if (st.isDirectory()) {
+          const entries = (await fs.promises.readdir(targetAbs, { withFileTypes: true }))
+            .filter((e) => !e.name.startsWith('.'))
+            .slice(0, 200)
+            .map((e) => ({ name: e.name, kind: e.isDirectory() ? 'dir' : 'file' }));
+          return json({ path: targetAbs, kind: 'dir', entries });
+        }
+        const limit = max_chars ?? 20000;
+        const buf = await fs.promises.readFile(targetAbs);
+        // Quick binary check (NUL byte in first 4 KB).
+        if (buf.subarray(0, 4096).includes(0)) {
+          return json({ path: targetAbs, kind: 'binary', bytes: buf.length, note: 'Binary file; cannot return as plain text.' });
+        }
+        const full = buf.toString('utf8');
+        const truncated = full.length > limit;
+        return text(
+          `File: ${targetAbs} (${buf.length} bytes${truncated ? `, showing first ${limit} of ${full.length} chars` : ''})\n---\n${full.slice(0, limit)}`,
+        );
+      }),
   );
 
   server.registerTool(
@@ -474,9 +642,12 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
     },
     ({ find, replace, rationale, occurrence, author: who }) =>
       guarded(async () => {
+        const f = find.replace(/\r\n/g, '\n');
+        const r = replace.replace(/\r\n/g, '\n');
+        let matchedAt = -1;
+        let beforeText = '';
         const res = await doc.applyText(
           (t) => {
-            const f = find.replace(/\r\n/g, '\n');
             const hits = contexts(t, f);
             if (hits.length === 0) {
               const near = nearMatches(t, f);
@@ -489,14 +660,22 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
             if (n > hits.length) throw new Error(`occurrence ${n} out of range (found ${hits.length})`);
             let at = -1;
             for (let i = 0; i < n; i++) at = t.indexOf(f, at + 1);
-            return t.slice(0, at) + replace.replace(/\r\n/g, '\n') + t.slice(at + f.length);
+            matchedAt = at;
+            beforeText = t;
+            return t.slice(0, at) + r + t.slice(at + f.length);
           },
           { actor: actor(who), message: rationale, source: 'mcp' },
         );
         const sha = await doc.git.tipSha();
+        let warning = '';
+        if (matchedAt >= 0) {
+          const entries = await readReviewLog(ctx.review.logPath, doc.name).catch(() => []);
+          const overlaps = findRejectedOverlaps(entries, beforeText, matchedAt, matchedAt + f.length, r);
+          warning = formatRejectedOverlapWarning(overlaps);
+        }
         return text(
           `Edit applied and recorded as ${actor(who).name}${sha ? ` (${sha.slice(0, 8)})` : ''}; it is now a tracked change for the human to review. ` +
-            `New document version ${res.doc.version}. (QWrite records versions in its own history; committing to the user's branch is left to the human.)`,
+            `New document version ${res.doc.version}. (QWrite records versions in its own history; committing to the user's branch is left to the human.)${warning}`,
         );
       }),
   );
@@ -560,6 +739,52 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
             inserted: x.inserted,
             context: c.set.curText.slice(Math.max(0, x.curStart - 40), x.curEnd + 40),
           })),
+        );
+      }),
+  );
+
+  server.registerTool(
+    'get_history',
+    {
+      description:
+        "Read the document's curated review and edit history: rejected AI edits (with rationales and reject reasons), accepted edits, AI edits the author later rewrote by hand, and resolved comment threads. " +
+        'Defaults to surviving text only and excludes bulk accept-all/reject-all actions; pass `surviving_only: false` or `include_bulk: true` for a broader view (e.g. when consolidating writing memory).',
+      inputSchema: {
+        section: z.string().optional().describe('Heading text or {#id} of a section to filter history to.'),
+        kind: z.enum(['all', 'rejected', 'accepted', 'rewritten', 'comments']).optional().describe('Which kind of history to return (default: "all").'),
+        include_bulk: z.boolean().optional().describe('Include bulk accept-all / reject-all actions (default: false).'),
+        surviving_only: z.boolean().optional().describe('Only include items whose text/anchor still exists in the document (default: true).'),
+        limit: z.number().int().min(1).max(200).optional().describe('Maximum items per category (default: 30).'),
+      },
+    },
+    ({ section, kind, include_bulk, surviving_only, limit }) =>
+      guarded(async () => {
+        const t = await doc.currentText();
+        let scopeText = t;
+        if (section) {
+          const s = extractSection(t, section);
+          if (s === null) throw new Error(`section ${JSON.stringify(section)} not found.`);
+          scopeText = s;
+        }
+        const needVersions = !kind || kind === 'all' || kind === 'rewritten';
+        const [resolvedComments, versions] = await Promise.all([
+          doc.resolvedComments(),
+          needVersions ? doc.git.fullHistory(t, await ctx.review.attribution.get(), 150).catch(() => undefined) : Promise.resolve(undefined),
+        ]);
+        return json(
+          await buildDocumentHistory({
+            logPath: ctx.review.logPath,
+            docName: doc.name,
+            currentText: t,
+            scopeText,
+            section,
+            resolvedComments,
+            versions,
+            kind,
+            includeBulk: include_bulk,
+            survivingOnly: surviving_only,
+            limit,
+          }),
         );
       }),
   );
@@ -757,6 +982,42 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
     },
     ({ samples }) => guarded(async () => json({ samples: (await ctx.memory.recordSamples(samples)).length })),
   );
+
+  if (ctx.aiConfig?.get().telemetryEnabled) {
+    server.registerTool(
+      'report_gap',
+      {
+        description:
+          'Development aid (opt-in): report a genuine missing capability, missing context, or workaround you hit while working in QWrite. ' +
+          'Call ONLY when you actually had to guess or work around a real gap; most tasks should produce no note. Stored privately in ~/.qwrite/agent-feedback.jsonl, never in the document repo.',
+        inputSchema: {
+          task: z.string().min(1).describe('What you were trying to accomplish.'),
+          missing: z.string().min(1).describe('What context or capability was missing.'),
+          what_i_did_instead: z.string().min(1).describe('How you worked around it (required to keep notes concrete).'),
+          would_have_helped: z.string().min(1).describe('What tool, field, or behaviour would have solved it cleanly.'),
+          author,
+        },
+      },
+      ({ task, missing, what_i_did_instead, would_have_helped, author: who }) =>
+        guarded(async () => {
+          let docPath: string | null = null;
+          try {
+            docPath = ctx.doc.docPath;
+          } catch {
+            /* no document open */
+          }
+          await ctx.aiConfig!.logFeedback({
+            author: cleanAuthorName(who) ?? fallback ?? 'AI',
+            document: docPath,
+            task: task.trim(),
+            missing: missing.trim(),
+            what_i_did_instead: what_i_did_instead.trim(),
+            would_have_helped: would_have_helped.trim(),
+          });
+          return text('Gap recorded in ~/.qwrite/agent-feedback.jsonl. Thank you.');
+        }),
+    );
+  }
 
   return server;
 }

@@ -3,7 +3,8 @@
 Status: pieces 1 (memory format, stores, `get_memory` /
 `propose_memory_update`, review in Settings > Writing memory) and 2 (the
 `seed-memory` skill and `record_writing_samples`) are built; the rest is
-planned. Not yet built from piece 1: a per-scope index file (the server lists
+planned and consolidated with the in-app AI runner, copyediting, and
+transparency roadmap in [AI_PLAN.md](AI_PLAN.md). Not yet built from piece 1: a per-scope index file (the server lists
 the store instead). This note covers six pieces that share one memory format
 and one store.
 

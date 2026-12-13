@@ -8,7 +8,7 @@ import { desktop } from '../desktop';
 import { isDeck } from '../page/style';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/core';
-import { OUTSIDE_EDIT_AUTHOR, isSelf, type Change, type CommentThread } from '@qwrite/core/types';
+import { OUTSIDE_EDIT_AUTHOR, isSelf, type Change, type CommentThread, type RejectReason } from '@qwrite/core/types';
 import { diffTokens, tokenize } from '@qwrite/core';
 import { COPY } from '../copy';
 import { api, type ResolvedComment } from '../api';
@@ -184,10 +184,59 @@ export function ChangeSnippet({ c, text }: { c: Change; text: string }) {
   );
 }
 
+const REJECT_CHIPS: Array<{ id: RejectReason; label: string }> = [
+  { id: 'meaning', label: 'Meaning wrong' },
+  { id: 'style', label: 'Style' },
+  { id: 'keep-original', label: 'Keep original' },
+  { id: 'not-now', label: 'Not now' },
+];
+
+function RejectReasonMenu({ id, onDone }: { id: string; onDone: () => void }) {
+  const c = useController();
+  const busy = useReview((s) => s.busy);
+  const [note, setNote] = useState('');
+  const go = (reason?: RejectReason) => {
+    onDone();
+    void c.review.reject(id, { ...(reason ? { reason } : {}), ...(note.trim() ? { note: note.trim() } : {}) });
+  };
+  return (
+    <div className="qw-reject-menu" onClick={(e) => e.stopPropagation()}>
+      <div className="qw-small qw-muted">Reject with reason (shared with assistants):</div>
+      <div className="qw-reject-chips">
+        {REJECT_CHIPS.map((chip) => (
+          <button key={chip.id} type="button" className="qw-btn qw-btn-sm qw-reject-chip" disabled={busy} onClick={() => go(chip.id)}>
+            {chip.label}
+          </button>
+        ))}
+      </div>
+      <form
+        className="qw-row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          go();
+        }}
+      >
+        <input
+          className="qw-input"
+          placeholder="Optional note…"
+          value={note}
+          maxLength={300}
+          onChange={(e) => setNote(e.target.value)}
+        />
+        <button className="qw-btn qw-btn-sm" disabled={busy || !note.trim()} type="submit">
+          Reject
+        </button>
+      </form>
+    </div>
+  );
+}
+
 function ChangeActions({ id, compact, ch }: { id: string; compact?: boolean; ch?: Change }) {
   const c = useController();
   const busy = useReview((s) => s.busy);
   const [attr, setAttr] = useState(false);
+  const [why, setWhy] = useState(false);
+  const showReason = !ch || !isSelf(ch);
   return (
     <>
       <div className="qw-change-actions">
@@ -195,21 +244,45 @@ function ChangeActions({ id, compact, ch }: { id: string; compact?: boolean; ch?
           <Check aria-hidden />
           Accept
         </button>
-        <button className="qw-btn qw-btn-sm" disabled={busy} onClick={(e) => (e.stopPropagation(), void c.review.reject(id))}>
-          <X aria-hidden />
-          Reject
-        </button>
+        <span className="qw-reject-split">
+          <button className="qw-btn qw-btn-sm" disabled={busy} onClick={(e) => (e.stopPropagation(), void c.review.reject(id))}>
+            <X aria-hidden />
+            Reject
+          </button>
+          {showReason && (
+            <button
+              type="button"
+              className={`qw-btn qw-btn-sm qw-reject-more${why ? ' is-open' : ''}`}
+              disabled={busy}
+              aria-label="Reject with a reason"
+              aria-expanded={why}
+              title="Reject with a reason (helps assistants learn what to avoid)"
+              onClick={(e) => {
+                e.stopPropagation();
+                setAttr(false);
+                setWhy(!why);
+              }}
+            >
+              <ChevronDown aria-hidden />
+            </button>
+          )}
+        </span>
         {ch && ch.author === OUTSIDE_EDIT_AUTHOR && (
           <button
             className="qw-btn qw-btn-sm qw-btn-link"
             disabled={busy}
             title="Say who made this edit (it was made outside QWrite; git history is not rewritten)"
-            onClick={(e) => (e.stopPropagation(), setAttr(!attr))}
+            onClick={(e) => {
+              e.stopPropagation();
+              setWhy(false);
+              setAttr(!attr);
+            }}
           >
             Who made this?…
           </button>
         )}
       </div>
+      {why && <RejectReasonMenu id={id} onDone={() => setWhy(false)} />}
       {ch && attr && <ChangeAuthorMenu ch={ch} onDone={() => setAttr(false)} />}
     </>
   );
@@ -294,6 +367,26 @@ function AuthorFilterBar() {
     ...per.map((p) => [byFilter(p.name), p.name, p.cls] as [ReviewState['filter'], string, string]),
   ];
   const cur = shown === 'ai' ? 'all' : shown;
+  if (opts.length > 3) {
+    const active = opts.find(([k]) => k === cur) ?? opts[0];
+    return (
+      <div className="qw-author-select-wrap" title="Filter changes and comments by author (here and in the page)">
+        {active[2] && <span className={`qw-dot ${active[2]}`} aria-hidden />}
+        <select
+          className="qw-input qw-author-select"
+          aria-label="Filter changes and comments by author"
+          value={cur}
+          onChange={(e) => c.review.setFilter(e.target.value as ReviewState['filter'])}
+        >
+          {opts.map(([k, l]) => (
+            <option key={k} value={k}>
+              {k === 'all' ? 'All authors' : l}
+            </option>
+          ))}
+        </select>
+      </div>
+    );
+  }
   return (
     <div className="qw-seg qw-seg-authors" role="group" aria-label="Filter changes and comments by author">
       {opts.map(([k, l, cls]) => (

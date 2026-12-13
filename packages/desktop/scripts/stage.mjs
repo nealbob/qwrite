@@ -10,7 +10,9 @@ const desktop = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const repo = path.resolve(desktop, '..', '..');
 const stage = path.join(desktop, 'stage');
 
-if (!process.argv.includes('--no-build')) execSync('npm run build', { cwd: repo, stdio: 'inherit' });
+const aiModeArg = process.argv.includes('--api') ? 'api' : process.argv.includes('--cli') ? 'cli' : undefined;
+const buildEnv = aiModeArg ? { ...process.env, QWRITE_AI_MODE: aiModeArg } : process.env;
+if (!process.argv.includes('--no-build')) execSync('npm run build', { cwd: repo, stdio: 'inherit', env: buildEnv });
 
 // Keep stage/node_modules between runs (slow to install); replace everything else.
 fs.mkdirSync(stage, { recursive: true });

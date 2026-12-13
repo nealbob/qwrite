@@ -100,6 +100,17 @@ export function SourceControl() {
             {COPY.sourceControl.lastSyncFailed}
           </button>
         )}
+        <div className="qw-sc-row" style={{ marginTop: 2 }}>
+          <button
+            type="button"
+            className="qw-link-btn qw-small"
+            disabled={busy}
+            title="Push a clean copy (no .qwrite/ logs or comments) to a separate public repository"
+            onClick={() => openGitDialog('publish-clean')}
+          >
+            Publish clean copy…
+          </button>
+        </div>
       </div>
     </section>
   );
@@ -142,7 +153,81 @@ export function GitDialogs() {
   if (dialog === 'commit') return <CommitDialog />;
   if (dialog === 'sync') return <SyncDialog />;
   if (dialog === 'clone') return <CloneDialog />;
+  if (dialog === 'publish-clean') return <CleanPublishDialog />;
   return null;
+}
+
+function CleanPublishDialog() {
+  const c = useController();
+  const st = useGitUi((s) => s.status);
+  const [target, setTarget] = useState(() => st?.remotes.find((r) => r !== 'origin') ?? '');
+  const [branch, setBranch] = useState('publish');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState<{ ok: boolean; message: string; files?: string[] } | null>(null);
+
+  const run = async () => {
+    setBusy(true);
+    setRes(null);
+    try {
+      await c.flush().catch(() => {});
+      const r = await api.gitPublishClean({ target: target.trim(), branch: branch.trim() || 'publish', message: message.trim() || undefined });
+      setRes({ ok: r.ok, message: r.message, files: r.files });
+    } catch (e) {
+      setRes({ ok: false, message: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title="Publish clean copy to a public repository" onClose={closeGitDialog} wide>
+      <div className="qw-form">
+        <p className="qw-small qw-muted" style={{ marginTop: 0 }}>
+          Builds a clean release commit containing only your document (with CriticMarkup comments removed), bibliography, referenced assets, and styles —
+          never <code>.qwrite/</code> logs, project memory, or side history — and pushes it to a separate public repository. Your working repository stays private.
+        </p>
+        <label className="qw-field">
+          <span>Public remote name or repository URL</span>
+          <input
+            className="qw-input"
+            placeholder="e.g. public or https://github.com/you/paper-public.git"
+            value={target}
+            disabled={busy}
+            onChange={(e) => setTarget(e.target.value)}
+          />
+        </label>
+        <div className="qw-row" style={{ gap: 8 }}>
+          <label className="qw-field" style={{ flex: 1 }}>
+            <span>Target branch</span>
+            <input className="qw-input" value={branch} disabled={busy} onChange={(e) => setBranch(e.target.value)} />
+          </label>
+          <label className="qw-field" style={{ flex: 2 }}>
+            <span>Release message (optional)</span>
+            <input className="qw-input" placeholder="Publish clean release" value={message} disabled={busy} onChange={(e) => setMessage(e.target.value)} />
+          </label>
+        </div>
+        {res && (
+          <div className={`qw-small ${res.ok ? 'qw-ok-note' : 'qw-missing-note'}`}>
+            <div>{res.message}</div>
+            {res.ok && res.files && res.files.length > 0 && (
+              <div className="qw-muted" style={{ marginTop: 4 }}>
+                Files included: {res.files.join(', ')}
+              </div>
+            )}
+          </div>
+        )}
+        <div className="qw-row" style={{ justifyContent: 'flex-end', gap: 8 }}>
+          <button type="button" className="qw-btn" disabled={busy} onClick={closeGitDialog}>
+            Close
+          </button>
+          <button type="button" className="qw-btn qw-btn-primary" disabled={busy || !target.trim()} onClick={() => void run()}>
+            {busy ? 'Publishing…' : 'Publish clean copy'}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
 }
 
 function CommitDialog() {

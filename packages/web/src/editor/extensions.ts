@@ -225,6 +225,19 @@ export function editorExtensions(c: DocController): AnyExtension[] {
         findPlugin(),
         selectAllTitlePlugin(),
         columnsPlugin(),
+        new Plugin({
+          props: {
+            handleTextInput(_view, _from, _to, text) {
+              c.recordTyped(text.length);
+              return false;
+            },
+            handlePaste(_view, event) {
+              const txt = event.clipboardData?.getData('text/plain') ?? '';
+              if (txt.length) c.recordPasted(txt.length);
+              return false;
+            },
+          },
+        }),
       ];
     },
   });

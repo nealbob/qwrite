@@ -1,10 +1,13 @@
 /**
  * Machine-level git remote credentials (stored in `~/.qwrite/git-remote.json`, never in any
- * document or repository) plus detection of existing `gh` CLI / git credential-helper auth.
+ * document or repository), detection of existing `gh` CLI / Git Credential Manager / keychain auth,
+ * and one-click browser OAuth sign-in via Git Credential Manager or GitHub CLI.
  */
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
 import path from 'node:path';
 import type { GitRemoteStatus } from '@qwrite/core';
+import { findOnPath } from './aiClients.js';
 import { HttpError, run } from './util.js';
 
 interface GitRemoteConfig {
@@ -12,6 +15,14 @@ interface GitRemoteConfig {
   username: string;
   token: string;
   account?: string;
+}
+
+function isFileSync(p: string): boolean {
+  try {
+    return fsSync.statSync(p).isFile();
+  } catch {
+    return false;
+  }
 }
 
 function normalizeHost(raw: unknown): string {
@@ -23,6 +34,43 @@ function normalizeHost(raw: unknown): string {
     .toLowerCase();
   if (!h || /[\s"'\\<>]/.test(h)) throw new HttpError(400, 'Invalid git host');
   return h;
+}
+
+async function findGcmExecutable(): Promise<string | null> {
+  const onPath = findOnPath('git-credential-manager', process.platform);
+  if (onPath) return onPath;
+
+  const exeName = process.platform === 'win32' ? 'git-credential-manager.exe' : 'git-credential-manager';
+  try {
+    const ep = await run('git', ['--exec-path'], { timeoutMs: 2000 });
+    if (ep.code === 0) {
+      const execDir = ep.stdout.toString('utf8').trim();
+      if (execDir) {
+        const candidates = [
+          path.join(execDir, exeName),
+          path.resolve(execDir, '..', '..', 'bin', exeName),
+        ];
+        for (const c of candidates) if (isFileSync(c)) return c;
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+
+  if (process.platform === 'win32') {
+    const pf = process.env.ProgramFiles || 'C:\\Program Files';
+    const cand = path.join(pf, 'Git', 'mingw64', 'bin', 'git-credential-manager.exe');
+    if (isFileSync(cand)) return cand;
+  } else if (process.platform === 'darwin') {
+    for (const cand of [
+      '/usr/local/share/gcm-core/git-credential-manager',
+      '/opt/homebrew/bin/git-credential-manager',
+      '/usr/local/bin/git-credential-manager',
+    ]) {
+      if (isFileSync(cand)) return cand;
+    }
+  }
+  return null;
 }
 
 export class GitAuthService {
@@ -97,6 +145,11 @@ export class GitAuthService {
   }
 
   async status(): Promise<GitRemoteStatus> {
+    const gcmExe = await findGcmExecutable();
+    const ghExe = findOnPath('gh', process.platform);
+    const browserLoginVia: 'gcm' | 'gh' | null = gcmExe ? 'gcm' : ghExe ? 'gh' : null;
+    const canBrowserLogin = !!browserLoginVia;
+
     const cfg = await this.readConfig();
     if (cfg) {
       return {
@@ -105,40 +158,135 @@ export class GitAuthService {
         host: cfg.host,
         account: cfg.account ?? cfg.username ?? null,
         helper: null,
+        canBrowserLogin,
+        browserLoginVia,
       };
     }
-    try {
-      const gh = await run('gh', ['auth', 'status'], { timeoutMs: 2500 });
-      if (gh.code === 0) {
-        const out = `${gh.stdout.toString('utf8')}\n${gh.stderr}`;
-        const m = /account\s+(\S+)/i.exec(out);
-        return {
-          connected: true,
-          source: 'gh',
-          host: 'github.com',
-          account: m ? m[1] : null,
-          helper: 'gh',
-        };
+
+    if (ghExe) {
+      try {
+        const gh = await run(ghExe, ['auth', 'status'], { timeoutMs: 2500 });
+        if (gh.code === 0) {
+          const out = `${gh.stdout.toString('utf8')}\n${gh.stderr}`;
+          const m = /account\s+(\S+)/i.exec(out);
+          return {
+            connected: true,
+            source: 'gh',
+            host: 'github.com',
+            account: m ? m[1] : null,
+            helper: 'gh',
+            canBrowserLogin,
+            browserLoginVia,
+          };
+        }
+      } catch {
+        /* gh failed */
       }
-    } catch {
-      /* gh not installed */
     }
+
+    // Check Git Credential Manager accounts directly when GCM is installed.
+    if (gcmExe) {
+      try {
+        const list = await run(gcmExe, ['github', 'list', '--no-ui'], {
+          timeoutMs: 2500,
+          env: { ...process.env, GCM_INTERACTIVE: 'never', GIT_TERMINAL_PROMPT: '0' },
+        });
+        if (list.code === 0) {
+          const accounts = list.stdout
+            .toString('utf8')
+            .split(/\r?\n/)
+            .map((l) => l.trim())
+            .filter(Boolean);
+          if (accounts.length > 0) {
+            return {
+              connected: true,
+              source: 'helper',
+              host: 'github.com',
+              account: accounts[0],
+              helper: 'Git Credential Manager',
+              canBrowserLogin,
+              browserLoginVia,
+            };
+          }
+        }
+      } catch {
+        /* fall through to generic git credential check */
+      }
+    }
+
+    // Check system + global git credential.helper (not just --global, since Git for Windows sets it in --system),
+    // and verify non-interactively whether a credential for github.com is actually stored.
     try {
-      const helper = await run('git', ['config', '--global', 'credential.helper'], { timeoutMs: 2000 });
-      const val = helper.code === 0 ? helper.stdout.toString('utf8').trim() : '';
-      if (val) {
-        return {
-          connected: true,
-          source: 'helper',
-          host: 'github.com',
-          account: null,
-          helper: val,
-        };
+      const helperRes = await run('git', ['config', 'credential.helper'], { timeoutMs: 2000 });
+      const helperVal = helperRes.code === 0 ? helperRes.stdout.toString('utf8').trim() : '';
+      if (helperVal) {
+        const fill = await run('git', ['credential', 'fill'], {
+          input: 'protocol=https\nhost=github.com\n\n',
+          timeoutMs: 2500,
+          env: { ...process.env, GCM_INTERACTIVE: 'never', GIT_TERMINAL_PROMPT: '0' },
+        });
+        const fillOut = fill.code === 0 ? fill.stdout.toString('utf8') : '';
+        if (/^password=.+/m.test(fillOut)) {
+          const userMatch = /^username=(.+)$/m.exec(fillOut);
+          const rawUser = userMatch ? userMatch[1].trim() : null;
+          const account = rawUser && rawUser !== 'PersonalAccessToken' && rawUser !== 'x-access-token' ? rawUser : null;
+          const friendlyHelper = /^manager(-core)?$/i.test(helperVal) ? 'Git Credential Manager' : helperVal;
+          return {
+            connected: true,
+            source: 'helper',
+            host: 'github.com',
+            account,
+            helper: friendlyHelper,
+            canBrowserLogin,
+            browserLoginVia,
+          };
+        }
       }
     } catch {
       /* ignore */
     }
-    return { connected: false, source: null, host: 'github.com', account: null, helper: null };
+
+    return {
+      connected: false,
+      source: null,
+      host: 'github.com',
+      account: null,
+      helper: null,
+      canBrowserLogin,
+      browserLoginVia,
+    };
+  }
+
+  /** Trigger interactive browser OAuth sign-in via Git Credential Manager or GitHub CLI. */
+  async loginWithBrowser(): Promise<GitRemoteStatus> {
+    const gcmExe = await findGcmExecutable();
+    if (gcmExe) {
+      const res = await run(gcmExe, ['github', 'login', '--browser'], { timeoutMs: 180_000 });
+      if (res.code !== 0) {
+        const msg = res.stderr.trim() || res.stdout.toString('utf8').trim() || 'Browser sign-in was cancelled or failed.';
+        throw new HttpError(400, msg);
+      }
+      return this.status();
+    }
+
+    const ghExe = findOnPath('gh', process.platform);
+    if (ghExe) {
+      const res = await run(ghExe, ['auth', 'login', '--web', '-h', 'github.com', '-p', 'https'], {
+        input: '\n',
+        timeoutMs: 180_000,
+      });
+      if (res.code !== 0) {
+        const msg = res.stderr.trim() || res.stdout.toString('utf8').trim() || 'GitHub CLI browser sign-in failed.';
+        throw new HttpError(400, msg);
+      }
+      await run(ghExe, ['auth', 'setup-git'], { timeoutMs: 10_000 }).catch(() => {});
+      return this.status();
+    }
+
+    throw new HttpError(
+      400,
+      'Install Git for Windows (which includes Git Credential Manager) or GitHub CLI (`gh`) for browser sign-in, or connect with a personal access token below.',
+    );
   }
 
   async connect(body: { token?: unknown; host?: unknown; username?: unknown }): Promise<GitRemoteStatus> {
