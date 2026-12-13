@@ -1067,12 +1067,12 @@ async function templatesIn(root: string, source: TemplateInfo['source']): Promis
 
 /**
  * Templates in the document's project `_extensions/` folders (nearest first), then My templates, then the
- * bundled ones, each name once.
+ * bundled ones, each name once. With no `docDir`, the project folders are left out.
  */
-export async function listTemplates(docDir: string, bundledDir = BUNDLED_DIR, libDir = libraryDir()): Promise<TemplateInfo[]> {
+export async function listTemplates(docDir: string | null, bundledDir = BUNDLED_DIR, libDir = libraryDir()): Promise<TemplateInfo[]> {
   const out: TemplateInfo[] = [];
   // A document's own styles are not a template to start others from.
-  for (const d of searchDirs(docDir))
+  for (const d of docDir === null ? [] : searchDirs(docDir))
     for (const t of await templatesIn(path.join(d, '_extensions'), 'project')) if (t.name !== STYLES_NAME && !out.some((o) => o.name === t.name)) out.push(t);
   for (const t of [...(await templatesIn(libDir, 'library')), ...(await templatesIn(bundledDir, 'bundled'))]) {
     const shadow = out.find((o) => o.name === t.name);

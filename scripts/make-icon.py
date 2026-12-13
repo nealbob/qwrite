@@ -1,7 +1,7 @@
 """Draws the app icon: a rounded tile in four shades of blue (documents) with a white
 Palatino Linotype Q, on top of an orange tile (slides) that pops out to the bottom left.
 Writes assets/qwrite.svg (the Q as an outline, so no font is needed),
-assets/qwrite.png, assets/qwrite.ico and packages/web/public/favicon.png.
+assets/qwrite.png, assets/qwrite.ico, and qwrite.ico and favicon.png in packages/web/public/.
 Needs Palatino Linotype Bold (C:\\Windows\\Fonts\\palab.ttf), Pillow and fontTools.
 Usage: python scripts/make-icon.py"""
 from pathlib import Path
@@ -79,4 +79,8 @@ ImageDraw.Draw(im).text((CX * S, BASELINE * S), 'Q', font=ImageFont.truetype(FON
 out = im.resize((256, 256), Image.LANCZOS)
 out.save(ROOT / 'assets' / 'qwrite.png')
 out.save(ROOT / 'packages' / 'web' / 'public' / 'favicon.png')
-out.save(ROOT / 'assets' / 'qwrite.ico', sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (256, 256)])
+# Every size Windows asks for from 100% to 300% scaling, each scaled from the 4x drawing.
+ICO_SIZES = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256]
+frames = [im.resize((n, n), Image.LANCZOS) for n in ICO_SIZES]
+for path in (ROOT / 'assets' / 'qwrite.ico', ROOT / 'packages' / 'web' / 'public' / 'qwrite.ico'):
+    frames[-1].save(path, sizes=[(n, n) for n in ICO_SIZES], append_images=frames[:-1])

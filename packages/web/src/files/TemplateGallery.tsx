@@ -69,7 +69,7 @@ export function TemplateSource({ t }: { t: TemplateInfo }) {
   return <span className="qw-tg-src">{t.source === 'library' ? 'My templates' : `From ${folder}`}</span>;
 }
 
-/** The templates, bundled ones after the project's (as the server lists them). */
+/** The templates to start from: My templates, then the bundled ones (as the server lists them). */
 export function useTemplates(): { templates: TemplateInfo[] | null; error: string | null } {
   const [templates, setTemplates] = useState<TemplateInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);

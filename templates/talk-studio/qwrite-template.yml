@@ -1,0 +1,59 @@
+# qwrite template: a creative 16:9 studio presentation in a warm editorial palette (ivory paper,
+# terracotta, ochre and sage) with Georgia display headings, Segoe UI body text, custom organic
+# title and section artwork, and a minimalist studio emblem.
+#
+# Replace assets/title-bg.png, assets/section-bg.png, assets/logo.png and assets/palette.png with
+# your own brand artwork.
+
+name: talk-studio
+title: Creative studio
+description: An editorial, Canva-inspired 16:9 deck for creative pitches and design stories. Warm ivory canvas, terracotta Georgia headings, organic title and section art, studio emblem.
+kind: slides
+
+slides:
+  aspect: "16:9"
+  slide-number: true
+  footer: "{{< meta author >}} · {{< meta title >}}"
+  logo: assets/logo.png
+  transition: fade
+  background: "#FAF4EC"
+  color: "#2A211E"
+  section-align: middle
+  title-slide:
+    background: "#F8F1E7"
+    image: assets/title-bg.png
+
+page:
+  margins: {top: 40pt, right: 56pt, bottom: 44pt, left: 56pt}
+
+fonts:
+  body: Segoe UI
+  heading: Georgia
+  mono: Consolas
+
+sizes:
+  body: 24
+  title: 52
+  subtitle: 25
+  h1: 50
+  h2: 36
+  h3: 26
+  table: 20
+  caption: 17
+  header-footer: 14
+
+spacing:
+  line: 1.2
+  after: 10pt
+
+headings:
+  style: [italic, bold, bold]
+  space-before: [0, 0, 12]
+  space-after: [12, 16, 8]
+
+colors:
+  heading: "#C04E32"
+  link: "#4A7562"
+
+memory:
+  genre: [talk]

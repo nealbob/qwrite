@@ -1,0 +1,93 @@
+---
+title: Creative Direction
+subtitle: A tactile identity concept for modern craft
+author: Atelier Studio
+date: December 2026
+date-format: "MMMM YYYY"
+format:
+  talk-studio-revealjs: default
+---
+
+::: {.cover align="left"}
+![](assets/logo.png){width="68px"}
+
+[{{< meta title >}}]{.cover-title}
+
+[{{< meta subtitle >}}]{.cover-subtitle}
+
+[{{< meta author >}} · {{< meta date >}}]{.cover-note}
+:::
+
+# The creative idea {background-image="assets/section-bg.png"}
+
+## Warmth over noise
+
+Most brands in this space look cold, clinical and interchangeable. Our direction leans into tactile warmth, honest materials and generous negative space.
+
+- **Editorial restraint** — let imagery and typography breathe
+- **Earthy contrast** — sun-baked terracotta balanced by deep botanical sage
+- **Human voice** — conversational headlines paired with crisp captions
+
+::: notes
+Open with the emotional contrast: show why stepping away from generic corporate blues immediately makes the brand feel crafted and memorable.
+:::
+
+## Three design principles
+
+::: {.incremental}
+- **Tactile** — warm paper surfaces instead of stark digital white.
+- **Expressive** — serif display titles paired with clean, legible body copy.
+- **Modular** — simple arch and circle motifs that scale from packaging to web.
+:::
+
+::: notes
+Walk through each principle slowly; these become the yardstick for every design decision later in the project.
+:::
+
+# Colour & form {background-image="assets/section-bg.png"}
+
+## Core palette
+
+![](assets/palette.png){width="86%"}
+
+::: notes
+Terracotta leads for headlines and focal graphics, sage grounds secondary accents, ochre brings warmth, and espresso anchors typography with softer contrast than pure black.
+:::
+
+## How it comes together
+
+:::: {.columns}
+::: {.column width="52%"}
+### Print & packaging
+
+- Uncoated cotton stock in warm ivory
+- Blind-debossed arch emblem on covers
+- Terracotta belly bands and linen wraps
+:::
+
+::: {.column width="48%"}
+> Good design feels effortless because every element earns its space.
+:::
+::::
+
+::: notes
+Point to how the same visual vocabulary translates naturally between physical touchpoints and digital campaigns.
+:::
+
+# Studio timeline {background-image="assets/section-bg.png"}
+
+## Roadmap to launch
+
+| Phase | Focus | Timing |
+|:------|:------|:-------|
+| 01 Discovery | Moodboards, audience workshops, positioning | Weeks 1–2 |
+| 02 Identity | Wordmark, colour system, editorial type | Weeks 3–5 |
+| 03 Rollout | Packaging templates, web kit, brand guide | Weeks 6–8 |
+
+::: notes
+Confirm sign-off checkpoints at the end of Week 2 and Week 5 so production stays on track for launch.
+:::
+
+## Let's build it together
+
+Questions, ideas & studio inquiries: **hello@atelier-example.org**
