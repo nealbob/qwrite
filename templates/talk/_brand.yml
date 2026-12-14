@@ -5,7 +5,7 @@ typography:
   base:
     family: Arial
     size: 26pt
-    line-height: 1.32
+    line-height: 1.26
   headings:
     family: Arial
     weight: bold

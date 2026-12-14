@@ -232,7 +232,8 @@ select.qw-style-select, select.qw-input, .qw-te select, .qw-git-settings select 
 .qw-xref-link { color: var(--qw-accent); text-decoration: none; border-radius: 2px; }
 .qw-xref-link:hover { background: var(--qw-accent-soft); }
 .qw-cite.qw-missing { color: var(--qw-red); text-decoration: underline wavy rgba(180,35,24,.5); }
-.qw-footnote { color: var(--qw-accent); cursor: pointer; font-size: 0.75em; padding: 0 1px; }
+.qw-doc sup, .qw-doc sub { line-height: 0; }
+.qw-footnote { color: var(--qw-accent); cursor: pointer; font-size: 0.75em; line-height: 0; padding: 0 1px; }
 .qw-footnote:hover { background: var(--qw-accent-soft); }
 
 /* figures */
@@ -361,6 +362,12 @@ textarea.qw-input { min-height: 0; resize: vertical; }
 .qw-error-text { color: var(--qw-red); font-size: var(--qw-fs-sm); }
 .qw-form label { display: block; margin-bottom: 10px; font-size: var(--qw-fs-sm); color: #3b4048; }
 .qw-form label > .qw-input { margin-top: 3px; }
+.qw-context { container-type: inline-size; border: 0; margin: 0 0 10px; padding: 0; min-width: 0; font-size: var(--qw-fs-sm); color: #3b4048; }
+.qw-context legend { padding: 0; margin-bottom: 3px; }
+.qw-context-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; align-items: center; margin-bottom: 6px; }
+@container (max-width: 360px) { .qw-context-row { grid-template-columns: minmax(0, 1fr) auto; margin-bottom: 10px; } .qw-context-row input, .qw-context-path { grid-column: 1; } .qw-context-row > button { grid-column: 2; grid-row: 1; } }
+.qw-context-path { display: flex; gap: 4px; align-items: center; min-width: 0; }
+.qw-context-path > input { flex: 1; min-width: 0; }
 /* Details pane: front-matter keys without their own control, edited by the kind of value. */
 .qw-fm-sep { margin: 16px 0 8px; padding-top: 10px; border-top: 1px solid var(--qw-line-soft); font-size: var(--qw-fs-sm); font-weight: 600; color: #3b4048; }
 .qw-fm-generic, .qw-fm-added { margin-bottom: 10px; font-size: var(--qw-fs-sm); color: #3b4048; }
@@ -764,16 +771,29 @@ textarea.qw-input { min-height: 0; resize: vertical; }
 /* review toolbar: room between the markup dropdown and the tracking switch */
 .qw-view-select + .qw-switch { margin-left: var(--qw-s4); }
 
-/* label chips: hidden until the item is hovered or holds the cursor */
+/* label chips: hidden until the item is hovered or holds the cursor.
+   A small invisible bridge below the chip plus a short hide delay keep it reachable across whitespace. */
 .qw-doc .qw-labelable { position: relative; }
 .qw-label-chip {
   position: absolute; right: 0; top: -18px; z-index: 3; margin: 0; padding: 0 6px; border: 1px solid var(--qw-line);
   border-radius: 9px; background: #fff; color: var(--qw-muted); font: 11px/16px var(--qw-mono);
-  cursor: pointer; opacity: 0; pointer-events: none; transition: opacity 0.12s; white-space: nowrap; user-select: none;
+  cursor: pointer; opacity: 0; visibility: hidden; pointer-events: none;
+  transition: opacity 0.15s ease 0.25s, visibility 0s linear 0.4s; white-space: nowrap; user-select: none;
 }
-.qw-labelable:hover .qw-label-chip, .qw-labelable.qw-label-active .qw-label-chip, .qw-label-chip:focus-visible { opacity: 1; pointer-events: auto; }
-.qw-labelable.qw-no-label:hover .qw-label-chip, .qw-labelable.qw-no-label.qw-label-active .qw-label-chip { opacity: 0.55; }
-.qw-labelable .qw-labelable:not(:hover):not(.qw-label-active) .qw-label-chip { opacity: 0; pointer-events: none; }
+/* Invisible hit-area bridge to the host block below so moving the pointer up to the chip never loses hover. */
+.qw-label-chip::after {
+  content: ''; position: absolute; left: -6px; right: -6px; top: -4px; bottom: -12px;
+}
+.qw-labelable:hover > .qw-label-chip,
+.qw-labelable:hover .qw-label-chip,
+.qw-labelable.qw-label-active .qw-label-chip,
+.qw-label-chip:hover,
+.qw-label-chip:focus-visible {
+  opacity: 1; visibility: visible; pointer-events: auto;
+  transition: opacity 0.1s ease 0s, visibility 0s linear 0s;
+}
+.qw-labelable.qw-no-label:hover .qw-label-chip, .qw-labelable.qw-no-label.qw-label-active .qw-label-chip { opacity: 0.65; }
+.qw-labelable .qw-labelable:not(:hover):not(.qw-label-active) .qw-label-chip:not(:hover) { opacity: 0; visibility: hidden; pointer-events: none; }
 .qw-labelable.qw-no-label .qw-label-chip:hover { opacity: 1; }
 .qw-label-chip:hover { border-color: var(--qw-accent); color: var(--qw-accent); }
 .qw-check { display: flex; gap: 6px; align-items: baseline; margin: 6px 0; }
@@ -987,6 +1007,8 @@ body.is-pane-resizing { cursor: col-resize; user-select: none; }
 .qw-side-left .qw-side-body:has(> .qw-te) { overflow-x: hidden; }
 .qw-te .qw-input { box-sizing: border-box; }
 .qw-te-head { padding-bottom: 8px; border-bottom: 1px solid var(--qw-line-soft); }
+/* The template and its actions stay in reach while the settings scroll under them. */
+.qw-te-head { position: sticky; top: calc(-1 * var(--qw-s3)); z-index: 25; margin: calc(-1 * var(--qw-s3)) calc(-1 * var(--qw-s3)) 0; padding: var(--qw-s3) var(--qw-s3) 8px; background: var(--qw-pane); }
 .qw-te-title { font-weight: 600; padding: 6px 2px; color: var(--qw-ink); }
 .qw-te-name { padding: 0 2px; }
 .qw-te-tools { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 2px; }

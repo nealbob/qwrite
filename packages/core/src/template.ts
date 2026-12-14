@@ -6,7 +6,7 @@
  *
  * Lengths are normalised to points. Paper is kept in millimetres (exact for the named sizes).
  */
-import type { SectionAlign, SlideAspect, TemplateCover, TemplateHeaderFooter, TemplateHeadingLevel, TemplateSlides, TemplateSpec } from './types.js';
+import type { SectionAlign, SlideAspect, TableBorders, TemplateCover, TemplateHeaderFooter, TemplateHeadingLevel, TemplateSlides, TemplateSpec } from './types.js';
 import { SECTION_ALIGNS, SLIDE_TRANSITIONS } from './types.js';
 
 export interface TemplateParseResult {
@@ -29,6 +29,35 @@ const PAPERS: Record<string, [number, number]> = {
 /** Typst / Quarto `papersize` names for the supported papers. */
 export const TYPST_PAPER: Record<string, string> = { a4: 'a4', a5: 'a5', a3: 'a3', letter: 'us-letter', legal: 'us-legal' };
 
+/**
+ * Calibrated vertical line metrics for common document fonts (fraction of font size):
+ * - `wordSingle`: Microsoft Word's "Single" line-spacing pitch (from OS/2 metrics, e.g. ~1.16 for
+ *   Times New Roman, ~1.15 for Georgia, ~1.22 for Calibri/Aptos).
+ * - `typstBox`: Typst's default line-box height before `par.leading` is added (~0.68–0.70em).
+ */
+export interface FontLineMetrics {
+  wordSingle: number;
+  typstBox: number;
+}
+
+const FONT_METRICS: Array<[RegExp, FontLineMetrics]> = [
+  [/times\s+new\s+roman|times\b/i, { wordSingle: 1.16, typstBox: 0.68 }],
+  [/georgia/i, { wordSingle: 1.15, typstBox: 0.70 }],
+  [/arial|helvetica/i, { wordSingle: 1.15, typstBox: 0.69 }],
+  [/calibri|aptos/i, { wordSingle: 1.22, typstBox: 0.69 }],
+  [/cambria/i, { wordSingle: 1.17, typstBox: 0.69 }],
+  [/segoe\s+ui/i, { wordSingle: 1.33, typstBox: 0.72 }],
+  [/computer\s+modern|latin\s+modern|libertinus|linux\s+libertine/i, { wordSingle: 1.20, typstBox: 0.68 }],
+];
+
+const DEFAULT_FONT_METRICS: FontLineMetrics = { wordSingle: 1.18, typstBox: 0.69 };
+
+export function fontLineMetrics(fontName: string | null | undefined): FontLineMetrics {
+  if (!fontName) return DEFAULT_FONT_METRICS;
+  for (const [re, m] of FONT_METRICS) if (re.test(fontName)) return m;
+  return DEFAULT_FONT_METRICS;
+}
+
 const PT_PER: Record<string, number> = { pt: 1, mm: 72 / 25.4, cm: 72 / 2.54, in: 72, pc: 12, px: 0.75 };
 
 type Obj = Record<string, unknown>;
@@ -48,7 +77,7 @@ export function lengthPt(v: unknown, bare: 'pt' | null = 'pt'): number | null {
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 const KNOWN: Record<string, string[] | null> = {
-  '': ['name', 'title', 'description', 'kind', 'slides', 'page', 'fonts', 'sizes', 'spacing', 'justify', 'headings', 'captions', 'colors', 'header', 'footer', 'cover', 'memory'],
+  '': ['name', 'title', 'description', 'kind', 'slides', 'page', 'fonts', 'sizes', 'spacing', 'justify', 'headings', 'captions', 'tables', 'colors', 'header', 'footer', 'cover', 'memory'],
   cover: ['image', 'background', 'color', 'align', 'top', 'title', 'subtitle', 'note'],
   page: ['paper', 'orientation', 'margins'],
   'page.margins': ['top', 'right', 'bottom', 'left', 'x', 'y'],
@@ -57,6 +86,7 @@ const KNOWN: Record<string, string[] | null> = {
   spacing: ['line', 'before', 'after', 'indent', 'table-line', 'table-padding'],
   headings: ['numbered', 'style', 'space-before', 'space-after'],
   captions: ['table', 'figure', 'label', 'separator'],
+  tables: ['borders'],
   colors: ['heading', 'link'],
   header: ['left', 'center', 'right'],
   footer: ['left', 'center', 'right'],
@@ -100,6 +130,7 @@ export function defaultTemplateSpec(name = 'template'): TemplateSpec {
     justify: false,
     headings: { numbered: false, levels: headingLevels([], [], []) },
     captions: { table: 'above', figure: 'below', label: 'plain', separator: null },
+    tables: { borders: 'booktabs' },
     colors: { heading: '#000000', link: '#000000' },
     header: { left: '', center: '', right: '' },
     footer: { left: '', center: '{page}', right: '' },
@@ -466,6 +497,16 @@ export function normalizeTemplateSpec(raw: unknown, fallbackName = 'template'): 
   }
   const sep = text(cap.separator, 'captions.separator');
   if (sep != null) spec.captions.separator = sep;
+
+  // --- tables ---------------------------------------------------------------
+  const tb = section('tables');
+  const TABLE_BORDERS: readonly TableBorders[] = ['booktabs', 'grid', 'horizontal', 'borderless'];
+  const tbBorders = text(tb.borders, 'tables.borders');
+  if (tbBorders != null) {
+    const v = tbBorders.toLowerCase() as TableBorders;
+    if (TABLE_BORDERS.includes(v)) spec.tables.borders = v;
+    else errors.push('"tables.borders" must be booktabs, grid, horizontal or borderless');
+  }
 
   // --- colours --------------------------------------------------------------
   const col = section('colors');

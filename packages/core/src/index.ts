@@ -6,6 +6,7 @@
  * are built against. Implementations live in the sibling modules.
  */
 export * from './types.js';
+export { cleanContext, contextItems, contextLabel, type ContextItem } from './context.js';
 
 export { splitBlocks, hashText } from './blocks.js';
 export {
@@ -44,6 +45,8 @@ export {
   splitExtensionFormat,
   TEMPLATE_PLACEHOLDERS,
   TYPST_PAPER,
+  fontLineMetrics,
+  type FontLineMetrics,
   type TemplateParseResult,
   type TemplateTextPart,
 } from './template.js';

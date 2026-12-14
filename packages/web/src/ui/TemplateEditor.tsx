@@ -855,8 +855,12 @@ function TemplateForm({ raw, spec, errors, set, fonts }: { raw: Raw; spec: Templ
         <Row label="Cell padding" hint="Space above and below table cell text">
           <ValueInput value={at('spacing', 'table-padding')} placeholder={fmtPt(spec.spacing.tablePaddingPt)} onChange={put(['spacing', 'table-padding'])} width={80} />
         </Row>
+        <Row label="Table borders" hint="Border style for all tables (overridable per table)">
+          <Select value={at('tables', 'borders')} options={['booktabs', 'grid', 'horizontal', 'borderless'] as const} dflt={DEFAULTS.tables?.borders ?? 'booktabs'} onChange={put(['tables', 'borders'])} />
+        </Row>
         {err('spacing', 'table-line')}
         {err('spacing', 'table-padding')}
+        {err('tables', 'borders')}
       </Section>
 
       <Section title={COPY.stylesPane.sections.headings}>

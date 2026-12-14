@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
+import { cleanContext, contextItems, type ContextItem } from '@qwrite/core';
 import { useAppState, useController } from './context';
+import { ContextFields, PURPOSE_HINT } from './ContextFields';
 import { metaAuthors, metaString } from './Page';
 import {
   addedValue,
@@ -21,7 +23,7 @@ interface Fields {
   date: string;
   abstract: string;
   purpose: string;
-  links: string;
+  context: ContextItem[];
   format: string;
   bibliography: string;
 }
@@ -46,12 +48,6 @@ function formatOf(v: unknown): string {
 
 function fieldsFrom(meta: Record<string, unknown>): Fields {
   const q = meta.qwrite && typeof meta.qwrite === 'object' && !Array.isArray(meta.qwrite) ? (meta.qwrite as Record<string, unknown>) : null;
-  const rawLinks = q?.links;
-  const links = Array.isArray(rawLinks)
-    ? rawLinks.filter((x): x is string => typeof x === 'string').join('\n')
-    : typeof rawLinks === 'string'
-      ? rawLinks
-      : '';
   const purpose = (typeof q?.purpose === 'string' ? q.purpose : '') || (typeof q?.about === 'string' ? q.about : '');
   return {
     title: metaString(meta.title),
@@ -60,7 +56,7 @@ function fieldsFrom(meta: Record<string, unknown>): Fields {
     date: metaString(meta.date),
     abstract: metaString(meta.abstract),
     purpose,
-    links,
+    context: contextItems(q),
     format: formatOf(meta.format),
     bibliography: Array.isArray(meta.bibliography) ? meta.bibliography.join(', ') : metaString(meta.bibliography),
   };
@@ -98,7 +94,7 @@ export function FrontMatterForm() {
     const q = meta?.qwrite;
     if (!q || typeof q !== 'object' || Array.isArray(q)) return false;
     const keys = Object.keys(q as Record<string, unknown>);
-    return keys.length > 0 && keys.every((k) => k === 'purpose' || k === 'about' || k === 'links');
+    return keys.length > 0 && keys.every((k) => k === 'purpose' || k === 'about' || k === 'links' || k === 'context');
   }, [meta]);
   const generic = useMemo(
     () => all.filter((x) => (!(x.key in KNOWN) || x.kind === 'special') && !(x.key === 'qwrite' && qwriteOnlyBg)),
@@ -138,7 +134,7 @@ export function FrontMatterForm() {
   }, [saved]);
   if (!meta) return null;
 
-  const set = (k: keyof Fields) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
+  const set = (k: Exclude<keyof Fields, 'context'>) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setF({ ...f, [k]: e.target.value });
   const setGen = (k: string, v: string | boolean) => {
     setG({ ...g, [k]: v });
@@ -149,7 +145,7 @@ export function FrontMatterForm() {
     const setv: Record<string, unknown> = {};
     const unset: string[] = [];
     const errs: Record<string, string> = {};
-    const str = (key: string, field: keyof Fields) => {
+    const str = (key: string, field: Exclude<keyof Fields, 'context'>) => {
       if (!tailored(key) || f[field] === initial[field]) return;
       const v = f[field].trim();
       if (v) setv[key] = v;
@@ -177,19 +173,17 @@ export function FrontMatterForm() {
       if (list.length) setv.bibliography = list.length === 1 ? list[0] : list;
       else if ('bibliography' in meta) unset.push('bibliography');
     }
-    // Document purpose & linked reference material for AI assistants (stored under `qwrite:`).
-    if (f.purpose !== initial.purpose || f.links !== initial.links) {
+    // Document purpose & context for AI assistants (stored under `qwrite:`).
+    const context = cleanContext(f.context);
+    if (f.purpose !== initial.purpose || JSON.stringify(context) !== JSON.stringify(initial.context)) {
       const prevQ = meta.qwrite && typeof meta.qwrite === 'object' && !Array.isArray(meta.qwrite) ? { ...(meta.qwrite as Record<string, unknown>) } : {};
       const purposeVal = f.purpose.trim();
-      const linkList = f.links
-        .split(/\r?\n/)
-        .map((s) => s.trim())
-        .filter(Boolean);
       delete prevQ.about;
       if (purposeVal) prevQ.purpose = purposeVal;
       else delete prevQ.purpose;
-      if (linkList.length) prevQ.links = linkList;
-      else delete prevQ.links;
+      delete prevQ.links;
+      if (context.length) prevQ.context = context;
+      else delete prevQ.context;
       if (Object.keys(prevQ).length) setv.qwrite = prevQ;
       else if ('qwrite' in meta) unset.push('qwrite');
     }
@@ -267,6 +261,9 @@ export function FrontMatterForm() {
         // Leaving a field saves it; moving within the "Add field" row does not (it is added with its Add button).
         const t = e.target as HTMLElement;
         if (t.closest('.qw-fm-addrow') || t.tagName === 'BUTTON') return;
+        // Nor does moving between a context item's description and path.
+        const row = t.closest('.qw-context-row');
+        if (row && row.contains(e.relatedTarget as Node | null)) return;
         if (changed) void save();
       }}
     >
@@ -324,31 +321,11 @@ export function FrontMatterForm() {
           <input className="qw-input" value={f.bibliography} onChange={set('bibliography')} placeholder="refs.bib" />
         </label>
       )}
-      <div className="qw-fm-sep">Purpose &amp; linked material</div>
       <label>
-        <span>
-          Purpose {!f.purpose.trim() && <span className="qw-missing-note">(required)</span>}
-        </span>
-        <textarea
-          className="qw-input"
-          rows={3}
-          required
-          value={f.purpose}
-          onChange={set('purpose')}
-          placeholder="Why is this document being crafted, who is the audience, and what context applies? (e.g. Journal article for JQAS drawing on analysis in ../scripts/model.R)"
-        />
+        Purpose
+        <textarea className="qw-input" rows={3} value={f.purpose} onChange={set('purpose')} placeholder={PURPOSE_HINT} />
       </label>
-      <label>
-        Linked files or URLs <span className="qw-muted">(one per line; code, data, notes)</span>
-        <textarea
-          className="qw-input qw-mono"
-          rows={2}
-          value={f.links}
-          onChange={set('links')}
-          placeholder={'../scripts/analysis.R\ndata/summary.csv'}
-        />
-        <span className="qw-muted qw-small">Local paths listed here can be read by assistants via <code>read_linked_file</code>.</span>
-      </label>
+      <ContextFields items={f.context} onChange={(context) => setF((prev) => ({ ...prev, context }))} baseDir={path ? path.replace(/[\\/][^\\/]*$/, '') : undefined} onCommit={requestSave} />
       {generic.length > 0 && <div className="qw-fm-sep">Other fields</div>}
       {generic.map((x) => (
         <GenericField

@@ -736,6 +736,8 @@ export interface TemplateHeaderFooter {
   right: string;
 }
 
+export type TableBorders = 'booktabs' | 'grid' | 'horizontal' | 'borderless';
+
 /** A normalised template spec: every field present, lengths in points (paper in mm). */
 export interface TemplateSpec {
   name: string;
@@ -782,6 +784,7 @@ export interface TemplateSpec {
   justify: boolean;
   headings: { numbered: boolean; levels: TemplateHeadingLevel[] };
   captions: { table: 'above' | 'below'; figure: 'above' | 'below'; label: 'plain' | 'bold' | 'italic'; separator: string | null };
+  tables: { borders: TableBorders };
   colors: { heading: string; link: string };
   header: TemplateHeaderFooter;
   footer: TemplateHeaderFooter;

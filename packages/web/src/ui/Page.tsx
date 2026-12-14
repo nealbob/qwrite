@@ -26,6 +26,7 @@ import { installSlideBackgrounds } from '../page/slideBackgrounds';
 import { deckHasCover } from '../page/deck';
 import { metaFieldChanged, registerMetaField } from '../find/metaFind';
 import { exitTrailingColumns } from '../editor/columns';
+import { exitTrailingTable } from '../table/commands';
 import '../page/page.css';
 
 const mod = isMac ? '⌘' : 'Ctrl';
@@ -74,11 +75,11 @@ export function ReferencesSection() {
 }
 
 /**
- * The footnotes' text, numbered, after the body (not editable here: a click opens the note's editor, as a
- * click on its number does). Word and PDF print them at the foot of each page; the page view lists them
- * at the end, as the HTML output does.
+ * The footnotes' text, numbered. In continuous (HTML) mode they are listed at the end of the page; in
+ * paged document mode this section stays hidden at the sheet's text width so `page/plugin.ts` can measure
+ * each note's exact height and render it at the bottom of the page where it is referenced.
  */
-export function FootnotesSection({ editor }: { editor: Editor | null }) {
+export function FootnotesSection({ editor, paged }: { editor: Editor | null; paged?: boolean }) {
   const c = useController();
   const positions = useAppState((s) => s.derived.footnotes);
   if (!editor || !positions.length) return null;
@@ -88,12 +89,14 @@ export function FootnotesSection({ editor }: { editor: Editor | null }) {
     return { pos, blocks: (n?.type.name === 'footnote' ? (n.attrs.blocks as PandocBlock[]) : []) ?? [] };
   });
   return (
-    <section className="qw-footnotes" contentEditable={false} aria-label="Footnotes">
-      <h2>Notes</h2>
+    <section className={`qw-footnotes${paged ? ' is-paged-src' : ''}`} contentEditable={false} aria-label="Footnotes" aria-hidden={paged || undefined}>
+      {!paged && <h2>Notes</h2>}
       {notes.map((n, i) => (
         <div
           key={n.pos}
           className="qw-fn-item"
+          data-fn-idx={i}
+          data-fn-pos={n.pos}
           title="Click to edit the footnote"
           onMouseDown={(e) => e.preventDefault()}
           onClick={(e) => c.openPopover({ kind: 'footnote', pos: n.pos, rect: rectOf(e.currentTarget) })}
@@ -105,6 +108,39 @@ export function FootnotesSection({ editor }: { editor: Editor | null }) {
         </div>
       ))}
     </section>
+  );
+}
+
+/** Footnotes referenced on the last page, drawn just above its bottom margin. */
+function LastPageFootnotes({ editor }: { editor: Editor | null }) {
+  const c = useController();
+  const positions = useAppState((s) => s.derived.footnotes);
+  const ids = useStore(pageLayout, (l) => l.lastFootnotes);
+  if (!editor || !ids?.length) return null;
+  const doc = editor.state.doc;
+  return (
+    <div className="qw-pgb-fns qw-pgb-last-fns" contentEditable={false}>
+      {ids.map((i) => {
+        const pos = positions[i];
+        if (pos === undefined) return null;
+        const n = pos < doc.content.size ? doc.nodeAt(pos) : null;
+        const blocks = (n?.type.name === 'footnote' ? (n.attrs.blocks as PandocBlock[]) : []) ?? [];
+        return (
+          <div
+            key={pos}
+            className="qw-fn-item"
+            title="Click to edit the footnote"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => c.openPopover({ kind: 'footnote', pos, rect: rectOf(e.currentTarget) })}
+          >
+            <span className="qw-fn-num">{i + 1}</span>
+            <span className="qw-fn-text">
+              {blocks.length ? blocks.map((b, k) => <span key={k}>{b.t === 'Para' || b.t === 'Plain' ? stringify(b.c) : `[${b.t}]`} </span>) : <em className="qw-muted">Empty footnote</em>}
+            </span>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -660,12 +696,15 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
     style.slides ? 'qw-slides' : '',
     paging ? 'is-paged' : 'is-continuous',
     style.columns > 1 ? 'is-columns' : '',
+    style.captions.figure === 'above' ? 'qw-figcap-above' : '',
+    style.captions.table === 'below' ? 'qw-tblcap-below' : '',
     prefs.htmlComments ? 'qw-show-comments' : '',
     prefs.hyphenate ? 'qw-hyphenate' : '',
     // A template's `::: {.cover}` is drawn as its cover page (page.css); without a template it stays a plain div.
     style.cover && !style.slides ? 'qw-cover-on' : '',
     style.cover?.image === 'full-bleed' ? 'qw-cover-bleed' : '',
     style.cover?.image === 'page-width' ? 'qw-cover-wide' : '',
+    style.table?.borders && style.table.borders !== 'booktabs' ? `qw-tbl-global-${style.table.borders}` : '',
   ].join(' ');
   return (
     <div ref={wrapRef} className="qw-zoom" style={{ zoom, display: visible ? undefined : 'none' }}>
@@ -681,15 +720,16 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
           const bottom = editor.view.dom.getBoundingClientRect().bottom;
           if (e.clientY < bottom) return;
           e.preventDefault();
-          if (!exitTrailingColumns(editor.view)) editor.chain().focus('end').run();
+          if (!exitTrailingColumns(editor.view) && !exitTrailingTable(editor.view)) editor.chain().focus('end').run();
         }}
       >
         {meta && !deckCover && <TitleBlock meta={meta} showRest={prefs.titleBlock} />}
         {style.toc.enabled && <Toc editor={editor} depth={style.toc.depth} title={style.toc.title} numbered={style.sectionNumbers.enabled} withPages={paging} />}
         <EditorContent editor={editor} />
         <ReferencesSection />
-        <FootnotesSection editor={editor} />
+        <FootnotesSection editor={editor} paged={paging && !style.slides} />
         {paging && !style.slides && running && <RunningSlot which="header" page={1} className="qw-hf-first" />}
+        {paging && !style.slides && <LastPageFootnotes editor={editor} />}
         {paging && !style.slides && (
           <div className="qw-pgb-last" contentEditable={false}>
             <RunningSlot which="footer" page={pages} />

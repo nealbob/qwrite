@@ -54,6 +54,7 @@ import { checkCreatable, checkOpenable, listDir, newDocText, RecentStore, reveal
 import { HttpError, lazy } from './util.js';
 import { buildStamp } from './launch.js';
 import { MemoryService } from './memory.js';
+import { cleanContext } from '@qwrite/core';
 import { osFullName, readProfile, writeProfile } from './profile.js';
 import { ZoteroService, importZoteroItems, refreshZoteroEntries, saveAddedToZotero } from './zotero.js';
 import { ToolsService } from './tools.js';
@@ -782,24 +783,33 @@ export async function createQwriteApp(
     wrap(async (req) => {
       const given = await checkCreatable(req.body?.path, true);
       const template = req.body?.template;
-      const rawPurpose = typeof req.body?.purpose === 'string' ? req.body.purpose.trim() : '';
-      const rawLinks = Array.isArray(req.body?.links)
-        ? req.body.links.filter((x: unknown): x is string => typeof x === 'string' && !!x.trim()).map((x: string) => x.trim())
-        : [];
-      const applyPurpose = async (s: Services) => {
-        if (!rawPurpose && !rawLinks.length) return;
-        const meta = await s.doc.getMeta().catch(() => ({} as Record<string, unknown>));
-        const prevQ = meta.qwrite && typeof meta.qwrite === 'object' && !Array.isArray(meta.qwrite) ? { ...(meta.qwrite as Record<string, unknown>) } : {};
-        if (rawPurpose) prevQ.purpose = rawPurpose;
-        if (rawLinks.length) prevQ.links = rawLinks;
-        await s.doc.setFrontMatter({ qwrite: prevQ });
+      const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+      const purpose = str(req.body?.purpose);
+      const context = cleanContext(req.body?.context);
+      const authors = Array.isArray(req.body?.authors) ? req.body.authors.map(str).filter(Boolean) : [];
+      // What the new-document dialog asked for; a field left blank keeps what the starter has.
+      const details: Record<string, unknown> = {};
+      if (typeof template === 'string' && template && str(req.body?.title)) details.title = str(req.body.title);
+      if (str(req.body?.subtitle)) details.subtitle = str(req.body.subtitle);
+      if (authors.length) details.author = authors.length === 1 ? authors[0] : authors;
+      if (str(req.body?.date)) details.date = str(req.body.date);
+      const applyDetails = async (s: Services) => {
+        const set = { ...details };
+        if (purpose || context.length) {
+          const meta = await s.doc.getMeta().catch(() => ({} as Record<string, unknown>));
+          const q = meta.qwrite && typeof meta.qwrite === 'object' && !Array.isArray(meta.qwrite) ? { ...(meta.qwrite as Record<string, unknown>) } : {};
+          if (purpose) q.purpose = purpose;
+          if (context.length) q.context = context;
+          set.qwrite = q;
+        }
+        if (Object.keys(set).length) await s.doc.setFrontMatter(set);
       };
       if (typeof template === 'string' && template) {
         // File > New from template: the template's starter document, its assets beside it, the template installed.
         const abs = await makeDocument(given, async (file) => (await prepareFromTemplate(path.dirname(file), template)).text, req.body?.folder === true);
         // The starter's text came with the template: credit it to "Template" rather than "Pre-existing".
         await switchTo(abs, async (s) => {
-          await applyPurpose(s);
+          await applyDetails(s);
           const o = await s.stats.origin();
           if (o.sha && !o.author) await s.review.creditStart(o.sha, 'template');
         });
@@ -814,7 +824,7 @@ export async function createQwriteApp(
       }, req.body?.folder === true);
       // Its front matter holds the title the user gave it: theirs, not "Pre-existing".
       await switchTo(abs, async (s) => {
-        await applyPurpose(s);
+        await applyDetails(s);
         const o = await s.stats.origin();
         if (o.sha && !o.author) await s.review.creditStart(o.sha, 'me');
       });

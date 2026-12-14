@@ -26,6 +26,7 @@ import { isApiRunnerId } from './aiKeys.js';
 import { runApiAgent, testApiConnection } from './aiApiRunner.js';
 import type { DocService } from './doc.js';
 import { getDocumentWatermark, markConsolidated, markCopyedited } from './consolidation.js';
+import { contextLabel } from '@qwrite/core';
 import { documentBackground, type AppContext } from './mcp.js';
 import { HttpError } from './util.js';
 
@@ -168,7 +169,7 @@ function buildPurposeBlock(ctx: PromptContext): string {
   const purpose = (ctx.purpose ?? ctx.about ?? '').trim();
   const lines: string[] = [];
   if (purpose) lines.push(`Document purpose: ${purpose}`);
-  if (ctx.links?.length) lines.push(`Linked reference material (read local files via \`read_linked_file\`): ${ctx.links.join(', ')}`);
+  if (ctx.links?.length) lines.push(`Context (read local files via \`read_linked_file\`): ${ctx.links.join('; ')}`);
   return lines.join('\n');
 }
 
@@ -347,7 +348,7 @@ export class AiRunnerService {
     if (!doc) throw new HttpError(409, 'No document is open.');
     const { task, qp } = this.resolveTarget(req);
     const meta = await doc.getMeta().catch(() => ({}));
-    const { purpose, links } = documentBackground(meta);
+    const { purpose, context } = documentBackground(meta);
     return buildTaskPrompt(
       task,
       {
@@ -358,7 +359,7 @@ export class AiRunnerService {
         selectionText: selectionText?.trim() || undefined,
         userPrompt: req.prompt,
         purpose: purpose || undefined,
-        links: links.length ? links : undefined,
+        links: context.length ? context.map(contextLabel) : undefined,
         forClipboard: true,
       },
       qp,
@@ -588,7 +589,7 @@ export class AiRunnerService {
       throw new HttpError(400, `AI runner "${profile.runner}" is not enabled in this build (${this.config.mode} mode).`);
     }
     const meta = await doc.getMeta().catch(() => ({}));
-    const { purpose, links } = documentBackground(meta);
+    const { purpose, context } = documentBackground(meta);
     const prompt = buildTaskPrompt(
       task,
       {
@@ -599,7 +600,7 @@ export class AiRunnerService {
         userPrompt: req.prompt,
         changedBlocks,
         purpose: purpose || undefined,
-        links: links.length ? links : undefined,
+        links: context.length ? context.map(contextLabel) : undefined,
       },
       qp,
     );

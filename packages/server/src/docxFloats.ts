@@ -69,6 +69,150 @@ function dropQuartoCellCentring(content: string): string {
   );
 }
 
+/**
+ * OOXML requires a `<w:p>` after a nested table inside a `<w:tc>`, so Quarto's float wrapper ends with a
+ * dummy empty `<w:p />`. Once unwrapped into the body, that paragraph turns into a blank line between the
+ * table and its note (or the next paragraph). Drop it unless the unwrapped table sits right before `<w:sectPr>`
+ * or `</w:body>` (where OOXML still needs a paragraph).
+ */
+function dropTrailingBlankPara(content: string, after: string): string {
+  if (/^\s*(?:<w:sectPr\b|<\/w:body>)/.test(after)) return content;
+  // Preserve any <w:bookmarkEnd .../> that Quarto placed inside the trailing empty paragraph.
+  return content.replace(
+    /\s*(?:<w:p\s*\/>|<w:p(?:\s[^>]*)?>\s*(?:<w:pPr>[\s\S]*?<\/w:pPr>\s*)?((?:<w:bookmarkEnd\b[^>]*\/>\s*)*)<\/w:p>)\s*$/,
+    (_m, bm: string | undefined) => (bm ? bm.trim() : ''),
+  );
+}
+
+/**
+ * Style the leading label ("Table 1", "Figure 1") of caption paragraphs in Word (`bold` or `italic`),
+ * matching the visual preview and Typst PDF output. Also cleans up Quarto 1.8's duplicate `<w:pPr>` on
+ * unwrapped float captions. Null when nothing changed.
+ */
+export function styleDocxCaptionsXml(xml: string, labelStyle: 'bold' | 'italic' | 'plain' = 'bold'): string | null {
+  let changed = false;
+  const out = xml.replace(/<w:p(?=[\s>])[^>]*>[\s\S]*?<\/w:p>/g, (p) => {
+    const isCaption = /<w:pStyle\s+w:val="(?:TableCaption|ImageCaption|Caption)"/.test(p);
+    if (!isCaption) return p;
+    let next = p;
+    // Quarto 1.8 emits `<w:pPr><w:jc w:val="center" /></w:pPr><w:pPr>...</w:pPr>` on float captions;
+    // drop the duplicate first `<w:pPr>` so Word reads the real caption properties cleanly.
+    const dup = next.replace(/<w:pPr>\s*<w:jc\b[^>]*\/>\s*<\/w:pPr>\s*(?=<w:pPr>)/, '');
+    if (dup !== next) {
+      next = dup;
+      changed = true;
+    }
+    if (labelStyle === 'plain') return next;
+    const tag = labelStyle === 'bold' ? '<w:b /><w:bCs />' : '<w:i /><w:iCs />';
+    const hasTag = labelStyle === 'bold' ? /<w:b(?:\s|\/|>)/ : /<w:i(?:\s|\/|>)/;
+    // Match the first run whose text starts with "Table 1" / "Figure 1" / "Listing 1".
+    const runRe = /<w:r>(?:\s*<w:rPr>([\s\S]*?)<\/w:rPr>)?\s*<w:t([^>]*)>([\s\S]*?)<\/w:t>\s*<\/w:r>/;
+    const rm = runRe.exec(next);
+    if (!rm) return next;
+    const [full, rpr = '', tAttrs, text] = rm;
+    if (hasTag.test(rpr)) return next;
+    const lm = /^((?:Table|Figure|Listing)[\s\u00A0]+[A-Za-z0-9.]+)([\s\S]*)$/.exec(text);
+    if (!lm) return next;
+    const [, prefix, rest] = lm;
+    const styledRun = `<w:r><w:rPr>${rpr}${tag}</w:rPr><w:t xml:space="preserve">${prefix}</w:t></w:r>`;
+    const restRun = rest ? `<w:r>${rpr ? `<w:rPr>${rpr}</w:rPr>` : ''}<w:t${tAttrs || ' xml:space="preserve"'}>${rest}</w:t></w:r>` : '';
+    changed = true;
+    return next.slice(0, rm.index) + styledRun + restRun + next.slice(rm.index + full.length);
+  });
+  return changed ? out : null;
+}
+
+const GRID_BORDERS =
+  '<w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="999999" /><w:left w:val="single" w:sz="4" w:space="0" w:color="999999" /><w:bottom w:val="single" w:sz="4" w:space="0" w:color="999999" /><w:right w:val="single" w:sz="4" w:space="0" w:color="999999" /><w:insideH w:val="single" w:sz="4" w:space="0" w:color="999999" /><w:insideV w:val="single" w:sz="4" w:space="0" w:color="999999" /></w:tblBorders>';
+
+const HORIZ_BORDERS =
+  '<w:tblBorders><w:top w:val="single" w:sz="8" w:space="0" w:color="000000" /><w:left w:val="nil" /><w:bottom w:val="single" w:sz="8" w:space="0" w:color="000000" /><w:right w:val="nil" /><w:insideH w:val="single" w:sz="4" w:space="0" w:color="BBBBBB" /><w:insideV w:val="nil" /></w:tblBorders>';
+
+const TBL_MARK = /<w:bookmarkStart w:id="(\d+)" w:name="_qwtbl_([a-z_]+)"\s*\/>\s*<w:bookmarkEnd w:id="\1"\s*\/>/;
+
+/**
+ * Apply per-table border, stripe and page-alignment markers (`_qwtbl_*` bookmarks placed by
+ * TABLE_HEADER_FILTER) to each matching `<w:tbl>` and remove the hidden bookmark. Null when unchanged.
+ */
+export function applyTableStyleMarkersXml(xml: string): string | null {
+  if (!xml.includes('_qwtbl_')) return null;
+  const spans = allTables(xml);
+  // Process innermost-last in reverse position order; only touch tables whose own first cell holds the marker.
+  let out = xml;
+  let changed = false;
+  for (const [s, e] of [...spans].reverse()) {
+    const tbl = out.slice(s, e);
+    const m = TBL_MARK.exec(tbl);
+    if (!m) continue;
+    // Skip outer wrapper tables if the marker belongs to a nested table inside it.
+    if (tbl.slice(5, m.index).includes('<w:tbl>')) continue;
+    const flags = new Set(m[2].split('_'));
+    let next = tbl.slice(0, m.index) + tbl.slice(m.index + m[0].length);
+    const pr = /^<w:tbl>\s*<w:tblPr>([\s\S]*?)<\/w:tblPr>/.exec(next);
+    if (pr) {
+      let inner = pr[1];
+      const align = flags.has('left') ? 'left' : flags.has('right') ? 'right' : flags.has('center') ? 'center' : null;
+      if (align) {
+        inner = inner.replace(/<w:jc\b[^>]*\/>/g, '');
+        const before = /<w:(?:tblCellSpacing|tblInd|tblBorders|shd|tblLayout|tblCellMar|tblLook)\b/.exec(inner);
+        const jc = `<w:jc w:val="${align}" />`;
+        inner = before ? inner.slice(0, before.index) + jc + inner.slice(before.index) : inner + jc;
+      }
+      const borders = flags.has('borderless') ? NIL_BORDERS : flags.has('bordered') ? GRID_BORDERS : flags.has('horizontal') ? HORIZ_BORDERS : null;
+      if (borders) {
+        inner = inner.replace(/<w:tblBorders>[\s\S]*?<\/w:tblBorders>/g, '');
+        const before = /<w:(?:shd|tblLayout|tblCellMar|tblLook)\b/.exec(inner);
+        inner = before ? inner.slice(0, before.index) + borders + inner.slice(before.index) : inner + borders;
+        if (flags.has('borderless')) {
+          // Turn off firstRow conditional formatting so the Table style's header rules do not appear.
+          inner = inner.replace(/w:firstRow="1"/g, 'w:firstRow="0"');
+        }
+      }
+      next = next.slice(0, pr.index) + `<w:tbl><w:tblPr>${inner}</w:tblPr>` + next.slice(pr.index + pr[0].length);
+    }
+    if (flags.has('striped')) {
+      let rowIdx = 0;
+      next = next.replace(/<w:tr\b[^>]*>[\s\S]*?<\/w:tr>/g, (tr) => {
+        const idx = rowIdx++;
+        if (idx === 0 || idx % 2 === 0) return tr;
+        return tr.replace(/<w:tcPr\s*\/>|<w:tcPr>([\s\S]*?)<\/w:tcPr>/g, (tcpr, body?: string) => {
+          if (body && /<w:shd\b/.test(body)) return tcpr;
+          const shd = '<w:shd w:val="clear" w:color="auto" w:fill="F5F5F5" />';
+          return body !== undefined ? `<w:tcPr>${body}${shd}</w:tcPr>` : `<w:tcPr>${shd}</w:tcPr>`;
+        });
+      });
+    }
+    out = out.slice(0, s) + next + out.slice(e);
+    changed = true;
+  }
+  return changed ? out : null;
+}
+
+/**
+ * Centre data tables (`w:tblStyle w:val="Table"`) horizontally on the page when they carry no explicit
+ * `<w:jc>` of their own, matching the visual preview and Typst PDF output. Layout tables (no borders /
+ * firstRow="0" holding drawings/nested tables) are skipped. Null when nothing changed.
+ */
+export function centerDataTablesXml(xml: string): string | null {
+  const edits: Array<[number, string]> = [];
+  for (const [s, e] of allTables(xml)) {
+    const tbl = xml.slice(s, e);
+    const pr = /^<w:tbl>\s*<w:tblPr>([\s\S]*?)<\/w:tblPr>/.exec(tbl);
+    if (!pr || !/<w:tblStyle\s+w:val="Table"/.test(pr[1]) || /<w:jc\b/.test(pr[1])) continue;
+    // Skip layout wrapper tables that protectLayoutTablesXml marked borderless.
+    if (pr[1].includes(NIL_BORDERS)) continue;
+    // OOXML schema order inside tblPr: tblStyle, tblpPr, tblOverlap, bidiVisual, tblStyleRowBandSize,
+    // tblStyleColBandSize, tblW, jc, tblCellSpacing, tblInd, tblBorders, shd, tblLayout, tblCellMar, tblLook.
+    const before = /<w:(?:tblCellSpacing|tblInd|tblBorders|shd|tblLayout|tblCellMar|tblLook)\b/.exec(pr[1]);
+    const prStart = s + (pr[0].length - '</w:tblPr>'.length - pr[1].length);
+    edits.push([prStart + (before ? before.index : pr[1].length), '<w:jc w:val="center" />']);
+  }
+  if (!edits.length) return null;
+  let out = xml;
+  for (const [pos, ins] of edits.sort((a, b) => b[0] - a[0])) out = out.slice(0, pos) + ins + out.slice(pos);
+  return out;
+}
+
 /** document.xml with float wrapper tables removed; null when there were none. */
 export function unwrapFloatTablesXml(xml: string): string | null {
   let out = xml;
@@ -77,7 +221,8 @@ export function unwrapFloatTablesXml(xml: string): string | null {
     const content = wrapperContent(xml.slice(s, e));
     if (content === null) continue;
     const isFigure = /\bw:name="fig-/.test(content.slice(0, 300));
-    out = out.slice(0, s) + (isFigure ? keepImagesWithCaption(content) : dropQuartoCellCentring(content)) + out.slice(e);
+    const inner = isFigure ? keepImagesWithCaption(content) : dropTrailingBlankPara(dropQuartoCellCentring(content), out.slice(e));
+    out = out.slice(0, s) + inner + out.slice(e);
     changed = true;
   }
   const guarded = protectLayoutTablesXml(out);
@@ -162,18 +307,32 @@ export function pageBreaksBeforeXml(xml: string): string | null {
   return changed ? out + xml.slice(last) : null;
 }
 
-/** Rewrite word/document.xml in a .docx (float wrappers, page breaks, paragraph alignment); null when nothing changed. */
-export function unwrapDocxFloatTables(docx: Buffer): Buffer | null {
+export interface DocxPostOpts {
+  captionLabel?: 'bold' | 'italic' | 'plain';
+}
+
+/** Rewrite word/document.xml in a .docx (float wrappers, captions, table centering, page breaks, paragraph alignment); null when nothing changed. */
+export function unwrapDocxFloatTables(docx: Buffer, opts: DocxPostOpts = {}): Buffer | null {
   const entries = readZip(docx);
   const doc = entries.find((e) => e.name === 'word/document.xml');
   if (!doc) return null;
   const xml = doc.data().toString('utf8');
-  const unwrapped = unwrapFloatTablesXml(xml);
-  const broken = pageBreaksBeforeXml(unwrapped ?? xml);
-  const aligned = alignParagraphsXml(broken ?? unwrapped ?? xml);
-  const next = aligned ?? broken ?? unwrapped;
-  if (next === null) return null;
-  doc.replace(Buffer.from(next, 'utf8'));
+  let cur = xml;
+  let changed = false;
+  const step = (next: string | null) => {
+    if (next !== null) {
+      cur = next;
+      changed = true;
+    }
+  };
+  step(unwrapFloatTablesXml(cur));
+  step(styleDocxCaptionsXml(cur, opts.captionLabel ?? 'bold'));
+  step(applyTableStyleMarkersXml(cur));
+  step(centerDataTablesXml(cur));
+  step(pageBreaksBeforeXml(cur));
+  step(alignParagraphsXml(cur));
+  if (!changed) return null;
+  doc.replace(Buffer.from(cur, 'utf8'));
   return writeZip(entries);
 }
 

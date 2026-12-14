@@ -301,10 +301,10 @@ describe('Typst, HTML and _extension.yml generators', () => {
 
   it('_brand.yml and CSS carry the typography', () => {
     const b = YAML.parse(brandYml(spec));
-    expect(b.typography.base).toEqual({ family: 'Charter', size: '10pt', 'line-height': 1.8 });
+    expect(b.typography.base).toEqual({ family: 'Charter', size: '10pt', 'line-height': 1.77 });
     expect(b.typography.headings.family).toBe('Inter');
     const css = htmlCss(spec);
-    expect(css).toContain('font-family: "Charter", serif; font-size: 10pt; line-height: 1.8;');
+    expect(css).toContain('font-family: "Charter", serif; font-size: 10pt; line-height: 1.77;');
     expect(css).toContain('h1:not(.title) { font-size: 1.6em; font-weight: 700');
     expect(css).toContain('text-indent: 1.2em');
   });

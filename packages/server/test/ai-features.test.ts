@@ -344,17 +344,24 @@ Second sentence here. Third sentence here. Fourth sentence here. Fifth sentence 
     const logCount = (await run('git', ['--git-dir', pubBare, 'rev-list', '--count', 'refs/heads/publish'])).stdout.toString('utf8').trim();
     expect(logCount).toBe('2');
 
-    // POST /api/fs/new records mandatory purpose and optional links into qwrite front matter
+    // POST /api/fs/new records the optional details, purpose and context in the front matter
     const newDir = await tmpDir();
     dirs.push(newDir);
     const created = await api('/api/fs/new', {
       path: path.join(newDir, 'briefing.qmd'),
       purpose: 'Cabinet briefing on regional drought impacts for senior economists.',
-      links: ['data/rainfall.csv'],
+      subtitle: 'Regional outlook',
+      authors: ['Ada Example'],
+      date: '2026-12-14',
+      context: [{ path: 'data/rainfall.csv', description: 'Rainfall data' }, { path: ' ' }],
     });
     expect(created.path).toMatch(/briefing\.qmd$/);
     const createdText = await fs.readFile(created.path, 'utf8');
     expect(createdText).toContain('Cabinet briefing on regional drought impacts for senior economists.');
     expect(createdText).toContain('data/rainfall.csv');
+    expect(createdText).toContain('Rainfall data');
+    expect(createdText).toContain('Regional outlook');
+    expect(createdText).toContain('Ada Example');
+    expect(createdText).toContain('2026-12-14');
   }, 60_000);
 });

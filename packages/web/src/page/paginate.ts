@@ -9,12 +9,21 @@
  * split overflows (the next break follows it).
  */
 
+export interface FootnoteRef {
+  /** 0-based index of the footnote in the document's footnote list. */
+  id: number;
+  /** Measured height of the footnote item in px (including its bottom margin). */
+  h: number;
+  /** For a splittable paragraph, 0-based line index where this footnote marker sits. */
+  line?: number;
+}
+
 export interface BlockMeasure {
   /** Border-box height in px. */
   h: number;
   /** Margin between the previous block and this one, in px (dropped at a page top). */
   gapBefore: number;
-  /** Keep this block on the same page as the next one (headings). */
+  /** Keep this block on the same page as the next one (headings, table headers). */
   keepWithNext?: boolean;
   /** Start a new page after this block (explicit page break). */
   breakAfter?: boolean;
@@ -23,6 +32,10 @@ export interface BlockMeasure {
    * top (`top` of the first line is 0, `bottom` of the last is `h`).
    */
   lines?: Array<{ top: number; bottom: number }>;
+  /** Footnotes referenced inside this block (placed at the bottom of the page where referenced). */
+  footnotes?: FootnoteRef[];
+  /** Extra height (px) added when this block starts a new page (e.g. a repeated table header row). */
+  repeatHeadH?: number;
 }
 
 /** Vertical extent of one item of a list, in the same coordinates for all items and the list itself. */
@@ -50,8 +63,12 @@ export interface PageBreak {
   index: number;
   /** Set when the block is split: index of its first line on the new page. */
   line?: number;
-  /** Unused space below the last block of the page that ends here, in px. */
+  /** Unused space below the last block (and above any footnotes) of the page that ends here, in px. */
   fill: number;
+  /** Height reserved for footnotes (including separator rule) on the page that ends here, in px. */
+  fnH?: number;
+  /** Footnote ids (0-based) placed at the bottom of the page that ends here. */
+  footnotes?: number[];
   /** Page number of the page that ends here (1-based). */
   page: number;
 }
@@ -59,8 +76,12 @@ export interface PageBreak {
 export interface Pagination {
   breaks: PageBreak[];
   pages: number;
-  /** Unused space at the bottom of the last page, in px. */
+  /** Unused space at the bottom of the last page (above any last-page footnotes), in px. */
   trail: number;
+  /** Height reserved for footnotes on the last page, in px. */
+  lastFnH: number;
+  /** Footnote ids (0-based) placed at the bottom of the last page. */
+  lastFootnotes: number[];
   /** Page number (1-based) of each block. */
   pageOf: number[];
 }
@@ -75,31 +96,68 @@ export interface PaginateOpts {
   sticky?: ReadonlySet<number>;
   /** Hysteresis, px: a sticky block is pulled back up only if it fits with this much to spare. */
   slack?: number;
+  /** Height of the footnote separator rule + top spacing on any page with >= 1 footnote, in px. */
+  fnRuleH?: number;
 }
 
 export function paginate(blocks: BlockMeasure[], contentH: number, startY = 0, opts: PaginateOpts = {}): Pagination {
   const breaks: PageBreak[] = [];
   const pageOf: number[] = new Array(blocks.length).fill(1);
+  const fnRuleH = opts.fnRuleH ?? 16;
   let page = 1;
   let y = startY;
   let atTop = true;
   let forced = false;
-  const newPage = (index: number) => {
-    breaks.push({ index, fill: Math.max(0, contentH - y), page });
+  let pageFnH = 0;
+  let pageFns: number[] = [];
+
+  const fnCost = (fns: FootnoteRef[] | undefined, curFnH: number): number => {
+    if (!fns || !fns.length) return 0;
+    let s = curFnH === 0 ? fnRuleH : 0;
+    for (const f of fns) s += f.h;
+    return s;
+  };
+  const commitFns = (fns: FootnoteRef[] | undefined) => {
+    if (!fns || !fns.length) return;
+    if (pageFnH === 0) pageFnH += fnRuleH;
+    for (const f of fns) {
+      pageFnH += f.h;
+      pageFns.push(f.id);
+    }
+  };
+  const pushBreak = (index: number, fill: number, line?: number) => {
+    const br: PageBreak = { index, fill: Math.max(0, fill), page };
+    if (line !== undefined) br.line = line;
+    if (pageFns.length) {
+      br.fnH = pageFnH;
+      br.footnotes = pageFns;
+    }
+    breaks.push(br);
     page++;
     y = 0;
+    pageFnH = 0;
+    pageFns = [];
     atTop = true;
     forced = false;
   };
+  const newPage = (index: number) => pushBreak(index, contentH - y - pageFnH);
+
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i];
-    // Height of this block plus the blocks it must stay with (headings). As in Word, a heading only needs
-    // the first MIN_LINES lines of a splittable paragraph after it on the same page, not the whole paragraph.
-    let need = (atTop ? 0 : b.gapBefore) + b.h;
+    const bFns = b.footnotes;
+    const bFnH = fnCost(bFns, pageFnH);
+    // Height of this block plus the blocks it must stay with (headings, table headers). As in Word, a heading
+    // only needs the first MIN_LINES lines of a splittable paragraph after it on the same page.
+    let need = (atTop ? 0 : b.gapBefore) + b.h + bFnH;
+    let accFnH = pageFnH + bFnH;
     for (let j = i; j < blocks.length - 1 && blocks[j].keepWithNext && !blocks[j].breakAfter; j++) {
       const nb = blocks[j + 1];
-      const head = !nb.keepWithNext && !nb.breakAfter && nb.lines && nb.lines.length >= 2 * MIN_LINES ? nb.lines[MIN_LINES - 1].bottom : nb.h;
-      need += nb.gapBefore + head;
+      const splitNext = !nb.keepWithNext && !nb.breakAfter && nb.lines && nb.lines.length >= 2 * MIN_LINES;
+      const head = splitNext ? nb.lines![MIN_LINES - 1].bottom : nb.h;
+      const nbFns = splitNext ? nb.footnotes?.filter((f) => (f.line ?? 0) < MIN_LINES) : nb.footnotes;
+      const c = fnCost(nbFns, accFnH);
+      need += nb.gapBefore + head + c;
+      accFnH += c;
     }
     let brk = false;
     // An explicit page break ends the page it is on, as in Word: it never moves to the next page itself
@@ -112,16 +170,24 @@ export function paginate(blocks: BlockMeasure[], contentH: number, startY = 0, o
       // so a paragraph at the boundary does not flip between pages as it grows and shrinks by a line.
       const slack = opts.sticky?.has(i) ? (opts.slack ?? 0) : 0;
       if (forced) brk = true;
-      else if (y + need > contentH + EPS - slack && groupFitsAPage) brk = true;
-      else if (y + b.gapBefore + b.h > contentH + EPS) brk = true;
+      else if (y + pageFnH + need > contentH + EPS - slack && groupFitsAPage) brk = true;
+      else if (y + pageFnH + (atTop ? 0 : b.gapBefore) + b.h + bFnH > contentH + EPS) brk = true;
     }
     const lines = !b.keepWithNext && !b.breakAfter && b.lines && b.lines.length >= 2 * MIN_LINES ? b.lines : undefined;
+    const fnsIn = (lo: number, hi: number): FootnoteRef[] | undefined => {
+      if (!bFns || !bFns.length) return undefined;
+      return bFns.filter((f) => {
+        const ln = f.line ?? 0;
+        return ln >= lo && ln < hi;
+      });
+    };
     /** First line (>= from + MIN_LINES, leaving MIN_LINES after it) that starts the next page when the part from `top` gets `room` px; 0 = none. */
     const cut = (from: number, top: number, room: number): number => {
       if (!lines) return 0;
       let k = 0;
       for (let j = from + MIN_LINES; j <= lines.length - MIN_LINES; j++) {
-        if (lines[j - 1].bottom - top <= room + EPS) k = j;
+        const extraFn = fnCost(fnsIn(from, j), pageFnH);
+        if (lines[j - 1].bottom - top + extraFn <= room + EPS) k = j;
         else break;
       }
       return k;
@@ -130,16 +196,15 @@ export function paginate(blocks: BlockMeasure[], contentH: number, startY = 0, o
     let top = 0;
     let gap = atTop ? 0 : b.gapBefore;
     const split = (k: number) => {
-      breaks.push({ index: i, line: k, fill: Math.max(0, contentH - (y + gap + lines![k - 1].bottom - top)), page });
-      page++;
+      commitFns(fnsIn(from, k));
+      pushBreak(i, contentH - (y + gap + lines![k - 1].bottom - top) - pageFnH, k);
       from = k;
       top = lines![k].top;
-      y = 0;
       gap = 0;
     };
     if (brk) {
       // Split rather than move when the block itself does not fit (not only its heading group or the hysteresis).
-      const k = !forced && y + gap + b.h > contentH + EPS ? cut(0, 0, contentH - y - gap) : 0;
+      const k = !forced && y + pageFnH + gap + b.h + bFnH > contentH + EPS ? cut(0, 0, contentH - y - pageFnH - gap) : 0;
       if (k) split(k);
       else {
         newPage(i);
@@ -147,15 +212,19 @@ export function paginate(blocks: BlockMeasure[], contentH: number, startY = 0, o
       }
     }
     // A part still taller than the rest of its page (a paragraph longer than a page) is split again.
-    while (lines && y + gap + (b.h - top) > contentH + EPS) {
-      const k = cut(from, top, contentH - y - gap);
+    while (lines) {
+      const remFns = fnsIn(from, lines.length);
+      const remFnH = fnCost(remFns, pageFnH);
+      if (y + pageFnH + gap + (b.h - top) + remFnH <= contentH + EPS) break;
+      const k = cut(from, top, contentH - y - pageFnH - gap);
       if (!k) break;
       split(k);
     }
-    y += gap + (b.h - top);
+    commitFns(lines ? fnsIn(from, lines.length) : bFns);
+    y += (atTop && page > 1 ? (b.repeatHeadH ?? 0) : 0) + gap + (b.h - top);
     atTop = false;
     pageOf[i] = page;
     if (b.breakAfter && i < blocks.length - 1) forced = true;
   }
-  return { breaks, pages: page, trail: Math.max(0, contentH - y), pageOf };
+  return { breaks, pages: page, trail: Math.max(0, contentH - y - pageFnH), lastFnH: pageFnH, lastFootnotes: pageFns, pageOf };
 }

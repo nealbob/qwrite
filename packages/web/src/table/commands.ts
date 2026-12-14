@@ -4,7 +4,8 @@
  */
 import type { Editor } from '@tiptap/core';
 import { Fragment, Slice, type Node as PMNode, type Schema } from '@tiptap/pm/model';
-import { TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
+import { Selection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
+import type { EditorView } from '@tiptap/pm/view';
 import { isTableNoteNode, TABLE_NOTE_ATTR } from '../editor/paraStyle';
 import {
   CellSelection,
@@ -26,12 +27,14 @@ import {
   __pastedCells,
 } from '@tiptap/pm/tables';
 import type { PandocInline } from '@qwrite/core/types';
-import { columnSpecs, itemsToTail, layoutTable, setTailId, type ColSpecCell } from './pandoc';
+import { columnSpecs, itemsToTail, layoutTable, qwTableClasses, replaceTailClass, setTailClass, setTailId, type ColSpecCell } from './pandoc';
 
 export type Cmd = (state: EditorState, dispatch?: (tr: Transaction) => void) => boolean;
 
-/** The innermost qwTable around the selection. */
+/** The innermost qwTable around the selection (or the NodeSelection itself when the whole table is selected). */
 export function findQwTable(state: EditorState): { node: PMNode; pos: number } | null {
+  const sel = state.selection as { node?: PMNode; from: number; $from: EditorState['selection']['$from'] };
+  if (sel.node?.type.name === 'qwTable') return { node: sel.node, pos: sel.from };
   const $f = state.selection.$from;
   for (let d = $f.depth; d > 0; d--) {
     const n = $f.node(d);
@@ -74,8 +77,11 @@ export function buildTable(schema: Schema, o: NewTable): PMNode {
   for (let r = 0; r < o.rows; r++) {
     const cells: PMNode[] = [];
     for (let c = 0; c < o.cols; c++) {
-      const type = o.header && r === 0 ? N.tableHeader : N.tableCell;
-      const text = o.data?.[r]?.[c] ?? '';
+      const isHead = o.header && r === 0;
+      const type = isHead ? N.tableHeader : N.tableCell;
+      // Pandoc drops an all-empty header row when parsing markdown back (treating the table as headless).
+      // Pre-fill header placeholders (matching source mode) so the header row survives autosave if left blank.
+      const text = o.data ? (o.data[r]?.[c] ?? '') : isHead ? `Column ${c + 1}` : '';
       cells.push(type.create({ colspec: [[o.aligns?.[c] ?? 'AlignDefault', null]] }, N.paragraph.create({ plain: true }, textInlines(schema, text))));
     }
     rows.push(N.tableRow.create(null, cells));
@@ -109,9 +115,32 @@ export function insertTable(editor: Editor, o: NewTable): void {
   // First body (or header) cell: qwTable > caption > table > row > cell > paragraph
   const capSize = node.child(0).nodeSize;
   const cellText = at + 1 + capSize + 1 + 1 + 1 + 1;
-  tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(cellText, tr.doc.content.size))));
+  const firstCell = node.child(1).firstChild?.firstChild;
+  const firstPara = firstCell?.firstChild;
+  if (o.header && !o.data && firstPara && firstPara.content.size > 0) {
+    // Select the placeholder ("Column 1") so typing replaces it right away.
+    tr.setSelection(TextSelection.create(tr.doc, cellText, cellText + firstPara.content.size));
+  } else {
+    tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(cellText, tr.doc.content.size))));
+  }
   editor.view.dispatch(tr.scrollIntoView());
   editor.view.focus();
+}
+
+/**
+ * Put the cursor in a new paragraph after a table that ends the document (e.g. clicking below or to the
+ * right of a trailing table). Returns false when the document does not end with a qwTable.
+ */
+export function exitTrailingTable(view: EditorView): boolean {
+  const { state } = view;
+  if (state.doc.lastChild?.type.name !== 'qwTable') return false;
+  const para = state.schema.nodes.paragraph;
+  if (!para) return false;
+  const tr = state.tr.insert(state.doc.content.size, para.create());
+  tr.setSelection(Selection.atEnd(tr.doc));
+  view.dispatch(tr.scrollIntoView());
+  view.focus();
+  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -349,6 +378,76 @@ export function setLabel(label: string): Cmd {
     return true;
   };
 }
+
+// ---------------------------------------------------------------------------
+// Per-table border styles & page alignment (Quarto caption attribute classes)
+
+export type TableBorderStyle = 'default' | 'bordered' | 'horizontal' | 'borderless';
+export type TablePageAlign = 'left' | 'center' | 'right';
+
+const BORDER_CLASSES = ['bordered', 'grid', 'horizontal', 'borderless'] as const;
+const ALIGN_CLASSES = ['tbl-align-left', 'tbl-align-center', 'tbl-align-right'] as const;
+
+export function currentTableBorder(state: EditorState): TableBorderStyle | null {
+  const t = findQwTable(state);
+  if (!t) return null;
+  const cls = qwTableClasses(t.node);
+  if (cls.includes('borderless')) return 'borderless';
+  if (cls.includes('bordered') || cls.includes('grid')) return 'bordered';
+  if (cls.includes('horizontal')) return 'horizontal';
+  return 'default';
+}
+
+export function setTableBorder(style: TableBorderStyle): Cmd {
+  return (state, dispatch) => {
+    const t = findQwTable(state);
+    if (!t) return false;
+    if (dispatch) {
+      const next = replaceTailClass(t.node.attrs.capTail ?? [], BORDER_CLASSES, style === 'default' ? null : style);
+      dispatch(state.tr.setNodeAttribute(t.pos, 'capTail', next));
+    }
+    return true;
+  };
+}
+
+export function isTableStriped(state: EditorState): boolean {
+  const t = findQwTable(state);
+  return !!t && qwTableClasses(t.node).includes('striped');
+}
+
+export const toggleTableStriped: Cmd = (state, dispatch) => {
+  const t = findQwTable(state);
+  if (!t) return false;
+  if (dispatch) {
+    const on = !qwTableClasses(t.node).includes('striped');
+    const next = setTailClass(t.node.attrs.capTail ?? [], 'striped', on);
+    dispatch(state.tr.setNodeAttribute(t.pos, 'capTail', next));
+  }
+  return true;
+};
+
+export function currentTableAlign(state: EditorState): TablePageAlign | null {
+  const t = findQwTable(state);
+  if (!t) return null;
+  const cls = qwTableClasses(t.node);
+  if (cls.includes('tbl-align-left')) return 'left';
+  if (cls.includes('tbl-align-right')) return 'right';
+  return 'center';
+}
+
+export function setTableAlign(align: TablePageAlign): Cmd {
+  return (state, dispatch) => {
+    const t = findQwTable(state);
+    if (!t) return false;
+    if (dispatch) {
+      // Centre is the default across preview, PDF and Word, so omit the class for centre unless needed.
+      const cls = align === 'center' ? null : `tbl-align-${align}`;
+      const next = replaceTailClass(t.node.attrs.capTail ?? [], ALIGN_CLASSES, cls);
+      dispatch(state.tr.setNodeAttribute(t.pos, 'capTail', next));
+    }
+    return true;
+  };
+};
 
 /** Put the cursor in the caption (adding the caption node when missing). */
 export const editCaption: Cmd = (state, dispatch) => {

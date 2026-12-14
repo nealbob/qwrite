@@ -5,7 +5,7 @@ typography:
   base:
     family: Calibri
     size: 10.5pt
-    line-height: 1.38
+    line-height: 1.4
   headings:
     family: Calibri
     weight: normal

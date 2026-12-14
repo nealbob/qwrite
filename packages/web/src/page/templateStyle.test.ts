@@ -33,7 +33,7 @@ describe('preview defaults from a template', () => {
     near(s.margins.left, 25.4);
     expect(s.fontSizePt).toBe(12);
     expect(s.bodyFont).toContain('Times New Roman');
-    near(s.lineHeight, 1.8);
+    near(s.lineHeight, 1.16 * 1.5);
     near(s.paragraphGapEm, 0.5);
     near(s.headings.scale[0], 14 / 12);
     expect(s.headings.weight).toBe(700);
@@ -76,7 +76,7 @@ describe('preview defaults from a template', () => {
     const s = derivePageStyle(meta, 'html', null, templates);
     expect(s.paged).toBe(false);
     expect(s.bodyFont).toContain('Times New Roman');
-    near(s.lineHeight, 1.8);
+    near(s.lineHeight, 1.16 * 1.5);
   });
 
   it('ignores templates the previewed format does not use', () => {

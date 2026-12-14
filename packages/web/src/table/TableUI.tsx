@@ -21,18 +21,24 @@ import {
   autoWidths,
   cmds,
   currentColumnAlign,
+  currentTableAlign,
+  currentTableBorder,
   deleteTable,
   editCaption,
   equalWidths,
   findQwTable,
   inTable,
   insertTable,
+  isTableStriped,
   moveColumn,
   moveRow,
   normalizeLabel,
   setColumnAlign,
+  setTableAlign,
+  setTableBorder,
   toggleHeaderColumn,
   toggleHeaderRow,
+  toggleTableStriped,
   type Cmd,
 } from './commands';
 
@@ -82,6 +88,9 @@ type Entry = Item | 'sep';
 
 function items(editor: Editor, c: DocController): Entry[] {
   const align = currentColumnAlign(editor.state);
+  const border = currentTableBorder(editor.state);
+  const striped = isTableStriped(editor.state);
+  const tblAlign = currentTableAlign(editor.state);
   const sel = editor.state.selection;
   const openLabel: Cmd = (state, dispatch) => {
     const t = findQwTable(state);
@@ -113,6 +122,16 @@ function items(editor: Editor, c: DocController): Entry[] {
     { label: 'Align column centre', run: setColumnAlign('AlignCenter'), active: align === 'AlignCenter' },
     { label: 'Align column right', run: setColumnAlign('AlignRight'), active: align === 'AlignRight' },
     { label: 'Default alignment', run: setColumnAlign('AlignDefault'), active: align === 'AlignDefault' },
+    'sep',
+    { label: 'Align table left', run: setTableAlign('left'), active: tblAlign === 'left' },
+    { label: 'Align table centre', run: setTableAlign('center'), active: tblAlign === 'center' },
+    { label: 'Align table right', run: setTableAlign('right'), active: tblAlign === 'right' },
+    'sep',
+    { label: 'Borders: Default', run: setTableBorder('default'), active: border === 'default' },
+    { label: 'Borders: Grid', run: setTableBorder('bordered'), active: border === 'bordered' },
+    { label: 'Borders: Horizontal lines', run: setTableBorder('horizontal'), active: border === 'horizontal' },
+    { label: 'Borders: None', run: setTableBorder('borderless'), active: border === 'borderless' },
+    { label: 'Striped rows', run: toggleTableStriped, active: striped },
     'sep',
     { label: 'Move row up', run: moveRow(-1) },
     { label: 'Move row down', run: moveRow(1) },
@@ -234,12 +253,15 @@ const GRID_C = 10;
 
 function InsertDialog({ editor }: { editor: Editor | null }) {
   const c = useController();
-  const [hover, setHover] = useState<[number, number]>([3, 3]);
+  const [hover, setHover] = useState<[number, number] | null>(null);
+  const [locked, setLocked] = useState(false);
   const [rows, setRows] = useState(4);
   const [cols, setCols] = useState(3);
   const [header, setHeader] = useState(true);
   const [caption, setCaption] = useState('');
   const [label, setLabel] = useState('');
+  const shownR = !locked && hover ? hover[0] + 1 : rows;
+  const shownC = !locked && hover ? hover[1] + 1 : cols;
   const close = () => tableStore.set({ dialog: false });
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && close();
@@ -254,6 +276,12 @@ function InsertDialog({ editor }: { editor: Editor | null }) {
     }
     if (editor) insertTable(editor, { rows: r, cols: cc, header, caption, label });
   };
+  const onEnter = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      insert();
+    }
+  };
   return (
     <div className="qw-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div className="qw-modal" role="dialog" aria-label="Insert table">
@@ -264,44 +292,58 @@ function InsertDialog({ editor }: { editor: Editor | null }) {
           </button>
         </div>
         <div className="qw-modal-body">
-          <div className="qw-tgrid" onMouseLeave={() => setHover([rows - 1, cols - 1])}>
+          <div className={`qw-tgrid${locked ? ' is-locked' : ''}`} onMouseLeave={() => setHover(null)}>
             {Array.from({ length: GRID_R }, (_r, r) => (
               <div key={r} className="qw-tgrid-row">
-                {Array.from({ length: GRID_C }, (_c, cc) => (
-                  <button
-                    key={cc}
-                    className={`qw-tgrid-cell${r <= hover[0] && cc <= hover[1] ? ' is-on' : ''}`}
-                    aria-label={`${r + 1} by ${cc + 1}`}
-                    onMouseEnter={() => setHover([r, cc])}
-                    onClick={() => {
-                      setRows(r + 1);
-                      setCols(cc + 1);
-                      insert(r + 1, cc + 1);
-                    }}
-                  />
-                ))}
+                {Array.from({ length: GRID_C }, (_c, cc) => {
+                  const picked = r < rows && cc < cols;
+                  const preview = !locked && hover !== null && r <= hover[0] && cc <= hover[1];
+                  return (
+                    <button
+                      key={cc}
+                      type="button"
+                      className={`qw-tgrid-cell${picked ? ' is-picked' : ''}${preview ? ' is-hover' : ''}`}
+                      aria-label={`${r + 1} by ${cc + 1}`}
+                      title="Click to set size, double-click to insert"
+                      onMouseEnter={() => {
+                        if (!locked) setHover([r, cc]);
+                      }}
+                      onClick={() => {
+                        setRows(r + 1);
+                        setCols(cc + 1);
+                        setLocked(true);
+                        setHover(null);
+                      }}
+                      onDoubleClick={() => {
+                        setRows(r + 1);
+                        setCols(cc + 1);
+                        insert(r + 1, cc + 1);
+                      }}
+                    />
+                  );
+                })}
               </div>
             ))}
           </div>
           <div className="qw-small qw-muted">
-            {hover[0] + 1} × {hover[1] + 1} (rows × columns, including the header row)
+            {shownR} × {shownC} (rows × columns{header ? ', including the header row' : ''})
           </div>
           <div className="qw-row">
             <label>
-              Rows <input className="qw-input qw-input-num" type="number" min={1} max={200} value={rows} onChange={(e) => setRows(Math.max(1, Number(e.target.value) || 1))} />
+              Rows <input className="qw-input qw-input-num" type="number" min={1} max={200} value={rows} onChange={(e) => setRows(Math.max(1, Number(e.target.value) || 1))} onKeyDown={onEnter} />
             </label>
             <label>
-              Columns <input className="qw-input qw-input-num" type="number" min={1} max={40} value={cols} onChange={(e) => setCols(Math.max(1, Number(e.target.value) || 1))} />
+              Columns <input className="qw-input qw-input-num" type="number" min={1} max={40} value={cols} onChange={(e) => setCols(Math.max(1, Number(e.target.value) || 1))} onKeyDown={onEnter} />
             </label>
             <label>
               <input type="checkbox" checked={header} onChange={(e) => setHeader(e.target.checked)} /> Header row
             </label>
           </div>
           <div className="qw-row">
-            <input className="qw-input" placeholder="Caption (optional)" value={caption} onChange={(e) => setCaption(e.target.value)} />
+            <input className="qw-input" placeholder="Caption (optional)" value={caption} onChange={(e) => setCaption(e.target.value)} onKeyDown={onEnter} />
           </div>
           <div className="qw-row">
-            <input className="qw-input" placeholder="Label, e.g. tbl-prices (optional)" value={label} onChange={(e) => setLabel(e.target.value)} />
+            <input className="qw-input" placeholder="Label, e.g. tbl-prices (optional)" value={label} onChange={(e) => setLabel(e.target.value)} onKeyDown={onEnter} />
             <button className="qw-btn qw-btn-primary" onClick={() => insert()}>
               Insert
             </button>

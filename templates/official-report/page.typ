@@ -9,7 +9,7 @@ $if(page-numbering)$$else$  footer: { set text(size: 9pt); context if query(<qw-
 $if(logo)$
 #set page(background: align($logo.location$, box(inset: $logo.inset$, image("$logo.path$", width: $logo.width$$if(logo.alt)$, alt: "$logo.alt$"$endif$))))
 $endif$
-#set par(leading: 7.56pt, spacing: 7.56pt + 6pt)
+#set par(leading: 7.49pt, spacing: 7.49pt + 6pt)
 #show heading: set text(font: ("Calibri",), fill: rgb("#000000"))
 #let article = article.with(heading-family: ("Calibri",), title-size: 23pt, subtitle-size: 13pt)
 #let qw-title-article = article
@@ -51,8 +51,7 @@ $endif$
 #show heading.where(level: 6): set block(above: 16pt, below: 8.25pt)
 #show figure.caption: set text(size: 10pt)
 #show table: set text(size: 9.5pt)
-#show table: set par(leading: 5.7pt)
-#set table(inset: (x: 5.4pt, y: 4pt))
+#show table: set par(leading: 5.61pt)
 #show footnote.entry: set text(size: 8.5pt)
 #show raw: set text(font: ("Consolas",))
 #show link: set text(fill: rgb("#0563C1"))

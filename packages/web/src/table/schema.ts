@@ -18,7 +18,8 @@
  */
 import { Node, mergeAttributes } from '@tiptap/core';
 import { Table, TableCell, TableHeader, TableRow, TableView } from '@tiptap/extension-table';
-import type { PandocAttr } from '@qwrite/core/types';
+import type { PandocAttr, PandocInline } from '@qwrite/core/types';
+import { tailClasses } from './pandoc';
 
 const EMPTY: PandocAttr = ['', [], []];
 
@@ -148,8 +149,17 @@ export const QwTable = Node.create({
   parseHTML() {
     return [{ tag: 'div[data-qw="qwtable"]' }];
   },
-  renderHTML({ HTMLAttributes }) {
-    return ['div', mergeAttributes(HTMLAttributes, { 'data-qw': 'qwtable', class: 'qw-tbl' }), 0];
+  renderHTML({ node, HTMLAttributes }) {
+    const cls = [...((node.attrs.pattr as PandocAttr | undefined)?.[1] ?? []), ...tailClasses((node.attrs.capTail as PandocInline[]) ?? [])];
+    const extra: string[] = ['qw-tbl'];
+    if (cls.includes('borderless')) extra.push('qw-tbl-borderless');
+    else if (cls.includes('bordered') || cls.includes('grid')) extra.push('qw-tbl-bordered');
+    else if (cls.includes('horizontal')) extra.push('qw-tbl-horizontal');
+    if (cls.includes('striped')) extra.push('qw-tbl-striped');
+    if (cls.includes('tbl-align-left')) extra.push('qw-tbl-align-left');
+    else if (cls.includes('tbl-align-right')) extra.push('qw-tbl-align-right');
+    else if (cls.includes('tbl-align-center')) extra.push('qw-tbl-align-center');
+    return ['div', mergeAttributes(HTMLAttributes, { 'data-qw': 'qwtable', class: extra.join(' ') }), 0];
   },
 });
 

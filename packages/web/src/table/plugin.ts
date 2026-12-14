@@ -10,7 +10,7 @@ import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import { CellSelection, TableMap, __pastedCells, __insertCells, __clipCells, addRowAfter, addColumnAfter, isInTable, selectedRect } from '@tiptap/pm/tables';
 import { columnSpecs, columnPx, layoutTable, type ColSpecCell } from './pandoc';
-import { alignPastedTable, findQwTable, guessHeader, insertTable, numericAligns, parseTsv, pasteCellsInTable, selectLine } from './commands';
+import { alignPastedTable, exitTrailingTable, findQwTable, guessHeader, insertTable, numericAligns, parseTsv, pasteCellsInTable, selectLine } from './commands';
 import { tableStore } from './store';
 import { columnResizePlugin } from './resize';
 
@@ -365,6 +365,22 @@ export const TableBehaviour = Extension.create({
           handlePaste,
           transformPasted,
           handleDOMEvents: {
+            mousedown: (view, e) => {
+              if (e.button !== 0 || view.state.doc.lastChild?.type.name !== 'qwTable') return false;
+              const target = e.target as HTMLElement | null;
+              if (!target || target.closest('td, th, .qw-tcap, button, input')) return false;
+              const lastPos = view.state.doc.content.size - view.state.doc.lastChild.nodeSize;
+              const dom = view.nodeDOM(lastPos) as HTMLElement | null;
+              const tbl = dom?.querySelector('table');
+              if (!dom || !tbl) return false;
+              const tr = tbl.getBoundingClientRect();
+              // Click below the trailing table, or to its right inside its wrapper: create a paragraph below it.
+              if (e.clientY > tr.bottom || (dom.contains(target) && e.clientX > tr.right)) {
+                e.preventDefault();
+                return exitTrailingTable(view);
+              }
+              return false;
+            },
             contextmenu: (view, e) => {
               const cell = (e.target as HTMLElement).closest?.('td, th, .qw-tcap');
               if (!cell || !view.dom.contains(cell)) return false;

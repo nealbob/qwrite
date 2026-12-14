@@ -61,6 +61,8 @@ export function styleToVars(s: PageStyle, paged: boolean): Record<string, string
     if (s.table.padBottomPt != null) v['--pv-table-pb'] = pt(s.table.padBottomPt);
   }
   if (s.abstractPt) v['--pv-abstract-fs'] = `${+s.abstractPt.toFixed(2)}pt`;
+  if (s.footnotePt) v['--pv-fn-fs'] = `${+s.footnotePt.toFixed(2)}pt`;
+  if (s.captionPt) v['--pv-cap-fs'] = `${+s.captionPt.toFixed(2)}pt`;
   if (s.titleBlockPt) {
     v['--pv-tb-title'] = `${+s.titleBlockPt.title.toFixed(2)}pt`;
     v['--pv-tb-subtitle'] = `${+s.titleBlockPt.subtitle.toFixed(2)}pt`;

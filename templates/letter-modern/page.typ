@@ -7,7 +7,7 @@
 $if(logo)$
 #set page(background: align($logo.location$, box(inset: $logo.inset$, image("$logo.path$", width: $logo.width$$if(logo.alt)$, alt: "$logo.alt$"$endif$))))
 $endif$
-#set par(leading: 7.92pt, spacing: 7.92pt + 9pt)
+#set par(leading: 7.84pt, spacing: 7.84pt + 9pt)
 #show heading: set text(font: ("Calibri",), fill: rgb("#1F3864"))
 #let article = article.with(heading-family: ("Calibri",), title-size: 22pt, subtitle-size: 13pt)
 #let qw-title-article = article
@@ -49,8 +49,7 @@ $endif$
 #show heading.where(level: 6): set block(above: 15pt, below: 7.5pt)
 #show figure.caption: set text(size: 10pt)
 #show table: set text(size: 10pt)
-#show table: set par(leading: 5.4pt)
-#set table(inset: (x: 5.4pt, y: 3pt))
+#show table: set par(leading: 5.3pt)
 #show footnote.entry: set text(size: 9pt)
 #show raw: set text(font: ("Consolas",))
 #show link: set text(fill: rgb("#1F3864"))

@@ -8,6 +8,7 @@ import { useAppState, useController } from './context';
 import { CALLOUT_TYPES } from '../editor/nodeviews/BlockViews';
 import { ReviewToolbar } from '../review/ui';
 import { TableMenu, openInsertTable } from '../table/TableUI';
+import { currentTableAlign, setTableAlign } from '../table/commands';
 import { PageMenuItems } from './Page';
 import { insertLink, indent, outdent, setAlign as setSourceAlign, setHeading, setHeadingStyle, toggleList, toggleQuote, unwrapTableNote, wrapInline, wrapTableNote, type InlineKind } from '../source/commands';
 import { applyStyle, currentStyle, parseStyleId, styleLabel } from '../editor/paraStyle';
@@ -138,7 +139,7 @@ function useFormatState(editor: Editor | null) {
       return {
         level,
         style: currentStyle(e.state),
-        align: currentAlign(e.state),
+        align: ((e.state.selection as { node?: { type: { name: string } } }).node?.type.name === 'qwTable' ? currentTableAlign(e.state) : null) ?? currentAlign(e.state),
         bold: e.isActive('bold'),
         italic: e.isActive('italic'),
         underline: e.isActive('underline'),
@@ -453,13 +454,18 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
   };
   const v = (k: keyof NonNullable<typeof f>) => !source && !!f && !!f[k];
   const align: Align = source ? sf.align : (f?.align ?? 'left');
-  /** Left / Centre / Right on the selected paragraphs (a `::: {.center}` / `{.right}` div; Left removes it). */
+  /** Left / Centre / Right: on a selected table aligns the table on the page; otherwise aligns the selected paragraphs. */
   const alignTo = (a: Align) => () => {
     if (source) {
       c.sourceView?.run(setSourceAlign(a));
       return;
     }
     if (!editor) return;
+    if ((editor.state.selection as { node?: { type: { name: string } } }).node?.type.name === 'qwTable') {
+      setTableAlign(a)(editor.state, editor.view.dispatch);
+      editor.view.focus();
+      return;
+    }
     const tr = setAlign(editor.state, a);
     if (tr) editor.view.dispatch(tr);
     editor.view.focus();

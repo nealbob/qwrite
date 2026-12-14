@@ -14,9 +14,10 @@ import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import type { DocController } from '../editor/controller';
 import { Store } from '../state/store';
-import { MIN_LINES, listUnits, paginate, type BlockMeasure, type PageBreak } from './paginate';
+import { MIN_LINES, listUnits, paginate, type BlockMeasure, type FootnoteRef, type PageBreak } from './paginate';
 import { SHEET_GAP_PX } from './css';
 import { isSectionHeading, layoutSlides, startsSlide, type Slide, type SlideBlock } from './slides';
+import { rectOf } from '../editor/nodeviews/common';
 import type { SectionAlign } from '@qwrite/core/types';
 
 export interface PageConfig {
@@ -159,6 +160,8 @@ export interface PageLayout {
   starts: number[];
   /** Pages (1-based) drawn with no header or footer: the cover's and the imprint's. */
   quiet?: number[];
+  /** Footnote indices (0-based) placed at the bottom of the last page. */
+  lastFootnotes?: number[];
 }
 
 export const pageLayout = new Store<PageLayout>({ pages: 1, starts: [] });
@@ -205,16 +208,42 @@ function numberDecorations(c: DocController, doc: PMNode, depth: number): Decora
   return DecorationSet.create(doc, out);
 }
 
-/** The DOM of one page gap: bottom margin + footer of the page above, gap, top margin of the next. */
-export function breakDom(page: number, fill: number): HTMLElement {
+/** Height reserved for the footnote separator rule + top spacing on any page with footnotes, in px. */
+const FN_RULE_H_PX = 16;
+
+export interface PageFootnoteItem {
+  id: number;
+  pos: number;
+  el: HTMLElement;
+}
+
+function buildFootnotesDom(fns: PageFootnoteItem[], onClick: (pos: number, el: HTMLElement) => void): HTMLElement {
+  const wrap = document.createElement('div');
+  wrap.className = 'qw-pgb-fns';
+  for (const f of fns) {
+    const clone = f.el.cloneNode(true) as HTMLElement;
+    clone.addEventListener('mousedown', (e) => e.preventDefault());
+    clone.addEventListener('click', (e) => {
+      e.stopPropagation();
+      onClick(f.pos, clone);
+    });
+    wrap.appendChild(clone);
+  }
+  return wrap;
+}
+
+/** The DOM of one page gap: optional footnotes + bottom margin + footer of the page above, gap, top margin of the next. */
+export function breakDom(page: number, fill: number, fnH = 0, fns: PageFootnoteItem[] = [], onFnClick?: (pos: number, el: HTMLElement) => void): HTMLElement {
   const el = document.createElement('div');
   el.className = 'qw-pgbreak';
   el.contentEditable = 'false';
-  el.dataset.sig = `${page}:${Math.round(fill)}`;
+  el.dataset.sig = `${page}:${Math.round(fill)}:${Math.round(fnH)}`;
   el.style.setProperty('--fill', `${fill.toFixed(1)}px`);
+  if (fnH > 0) el.style.setProperty('--fnh', `${fnH.toFixed(1)}px`);
   el.style.setProperty('--gap', `${SHEET_GAP_PX}px`);
   const end = document.createElement('div');
   end.className = 'qw-pgb-end';
+  if (fns.length && onFnClick) end.appendChild(buildFootnotesDom(fns, onFnClick));
   end.appendChild(runningDom('footer', page));
   const gap = document.createElement('div');
   gap.className = 'qw-pgb-gap';
@@ -226,15 +255,31 @@ export function breakDom(page: number, fill: number): HTMLElement {
 }
 
 /** Attributes of the list item that starts a page: it is padded down by the break stack, which CSS draws (page.css). */
-export function liBreakAttrs(page: number, fill: number, gap: number, off: number): Record<string, string> {
+export function liBreakAttrs(page: number, fill: number, gap: number, off: number, fnH = 0): Record<string, string> {
   return {
     class: 'qw-li-brk',
     'data-pgnum': String(page),
     style: [
       `--fill:${fill.toFixed(1)}px`,
+      `--fnh:${fnH.toFixed(1)}px`,
       `--gap:${SHEET_GAP_PX}px`,
       `--lig:${gap.toFixed(1)}px`,
       `--lioff:${off.toFixed(1)}px`,
+    ].join(';'),
+  };
+}
+
+/** Attributes of a table row that starts a new page: its cells are padded down by the break stack + optional repeated header height (page.css). */
+export function trBreakAttrs(page: number, fill: number, off: number, fnH = 0, repH = 0): Record<string, string> {
+  return {
+    class: 'qw-tr-brk',
+    'data-pgnum': String(page),
+    style: [
+      `--fill:${fill.toFixed(1)}px`,
+      `--fnh:${fnH.toFixed(1)}px`,
+      `--gap:${SHEET_GAP_PX}px`,
+      `--troff:${off.toFixed(1)}px`,
+      `--rep-h:${repH.toFixed(1)}px`,
     ].join(';'),
   };
 }
@@ -369,6 +414,7 @@ export function pagePlugin(c: DocController): Plugin<PState> {
       let idle: number | undefined;
       let destroyed = false;
       let lastOutline = c.store.get().derived.outline;
+      let lastFootnotes = c.store.get().derived.footnotes;
       let lastDepth = pageConfig.get().secDepth;
       let lastPaging = pageConfig.get().paging;
       let lastContentH = pageConfig.get().contentHpx;
@@ -393,9 +439,9 @@ export function pagePlugin(c: DocController): Plugin<PState> {
         }, delay);
       };
 
-      // Breaks inside reference lists (end of page, or an in-flow `::: {#refs}` block) are plain DOM, not decorations.
+      // Breaks inside reference lists (end of page, or an in-flow `::: {#refs}` block) and overlays (footnotes, repeated table headers) are plain DOM, not decorations.
       const clearRefs = (article: Element | null) => {
-        const list = article?.querySelectorAll('.qw-references .qw-pgbreak, .qw-refs-block .qw-pgbreak, .qw-footnotes .qw-pgbreak');
+        const list = article?.querySelectorAll('.qw-references .qw-pgbreak, .qw-refs-block .qw-pgbreak, .qw-footnotes .qw-pgbreak, .qw-fn-overlay, .qw-tr-head-overlay');
         if (list?.length) list.forEach((e) => e.remove());
       };
 
@@ -415,7 +461,8 @@ export function pagePlugin(c: DocController): Plugin<PState> {
           if (pageKey.getState(view.state)?.sig) send({ breaks: DecorationSet.empty, sig: '' });
           clearRefs(article);
           (article as HTMLElement).style.removeProperty('--pv-trail');
-          if (pageLayout.get().pages !== 1 || pageLayout.get().starts.length) pageLayout.set({ pages: 1, starts: [] });
+          (article as HTMLElement).style.removeProperty('--pv-last-fnh');
+          if (pageLayout.get().pages !== 1 || pageLayout.get().starts.length || pageLayout.get().lastFootnotes?.length) pageLayout.set({ pages: 1, starts: [] });
           return;
         }
         if (cfg.slideLevel > 0) return runSlides(article as HTMLElement, cfg);
@@ -425,6 +472,51 @@ export function pagePlugin(c: DocController): Plugin<PState> {
         const viewDomRect = view.dom.getBoundingClientRect();
         const articleRect = article.getBoundingClientRect();
         const articlePadTop = parseFloat(getComputedStyle(article).paddingTop) || 0;
+        // Measure paged footnotes from the hidden FootnotesSection (at exact sheet text width and font size).
+        const fnByPos = new Map<number, { id: number; h: number; pos: number; el: HTMLElement }>();
+        const fnById = new Map<number, PageFootnoteItem>();
+        const fnSrc = article.querySelector('.qw-footnotes.is-paged-src');
+        if (fnSrc) {
+          for (const fel of Array.from(fnSrc.querySelectorAll<HTMLElement>('.qw-fn-item'))) {
+            const id = Number(fel.dataset.fnIdx);
+            const pos = Number(fel.dataset.fnPos);
+            if (!Number.isFinite(id) || !Number.isFinite(pos)) continue;
+            const fr = fel.getBoundingClientRect();
+            const fmb = Math.max(0, parseFloat(getComputedStyle(fel).marginBottom) || 0);
+            const h = fr.height / z + fmb;
+            fnByPos.set(pos, { id, h, pos, el: fel });
+            fnById.set(id, { id, pos, el: fel });
+          }
+        }
+        const collectFns = (node: PMNode, offset: number, ls?: LineBox[], el?: HTMLElement): FootnoteRef[] | undefined => {
+          if (!fnByPos.size) return undefined;
+          const out: FootnoteRef[] = [];
+          const domSups = ls && el ? Array.from(el.querySelectorAll<HTMLElement>('.qw-footnote')) : null;
+          let supIdx = 0;
+          node.descendants((child, rel) => {
+            if (child.type.name !== 'footnote') return;
+            const f = fnByPos.get(offset + 1 + rel);
+            let line: number | undefined;
+            if (ls && domSups && supIdx < domSups.length) {
+              const sr = domSups[supIdx].getBoundingClientRect();
+              const mid = (sr.top + sr.bottom) / 2;
+              let best = 0;
+              let bestDist = Infinity;
+              for (let k = 0; k < ls.length; k++) {
+                const lmid = (ls[k].top + ls[k].bottom) / 2;
+                const d = Math.abs(mid - lmid);
+                if (d < bestDist) {
+                  bestDist = d;
+                  best = k;
+                }
+              }
+              line = best;
+            }
+            supIdx++;
+            if (f) out.push(line !== undefined ? { id: f.id, h: f.h, line } : { id: f.id, h: f.h });
+          });
+          return out.length ? out : undefined;
+        };
         const blocks: BlockMeasure[] = [];
         // Per measured unit: the document offset of a top-level block (break = widget decoration),
         // or an element inside a reference list (break = DOM inserted before it).
@@ -434,6 +526,8 @@ export function pagePlugin(c: DocController): Plugin<PState> {
         const lineInfo = new Map<number, { offset: number; node: PMNode; boxes: LineBox[] }>();
         // Items of top-level lists after the first, by measured-unit index: the break is a node decoration on the <li>.
         const liAt = new Map<number, { from: number; to: number; gap: number; off: number }>();
+        // Rows of top-level tables after the first, by measured-unit index: the break is a node decoration on the <tr>.
+        const trAt = new Map<number, { from: number; to: number; off: number; repH: number; tableEl: HTMLTableElement | null; headRow: HTMLElement | null }>();
         let prevEl: HTMLElement | null = null;
         let prevMb = 0;
         let prevBottom = 0;
@@ -453,6 +547,32 @@ export function pagePlugin(c: DocController): Plugin<PState> {
           }
           // An in-flow reference list (`::: {#refs}`) is paginated per entry, like the end-of-page one.
           const entries = node.type.name === 'refsBlock' ? Array.from(el.querySelectorAll<HTMLElement>('.csl-entry')) : [];
+          // A top-level table with >= 3 rows and no rowspans is paginated per row so long tables split cleanly across pages.
+          let tblNode: PMNode | null = null;
+          let tblOff = 0;
+          let trs: HTMLElement[] = [];
+          if (node.type.name === 'qwTable') {
+            let childPos = offset + 1;
+            node.forEach((ch) => {
+              if (ch.type.name === 'table') {
+                tblNode = ch;
+                tblOff = childPos;
+              }
+              childPos += ch.nodeSize;
+            });
+            if (tblNode && (tblNode as PMNode).childCount > 2) {
+              let hasRowspan = false;
+              (tblNode as PMNode).forEach((row) => {
+                row.forEach((cell) => {
+                  if ((Number(cell.attrs.rowspan) || 1) > 1) hasRowspan = true;
+                });
+              });
+              if (!hasRowspan) {
+                const found = Array.from(el.querySelectorAll<HTMLElement>('tbody > tr'));
+                if (found.length === (tblNode as PMNode).childCount) trs = found;
+              }
+            }
+          }
           if (entries.length > 1) {
             entries.forEach((en, i) => {
               const er = en.getBoundingClientRect();
@@ -465,6 +585,43 @@ export function pagePlugin(c: DocController): Plugin<PState> {
               mbs.push(last ? mb : Math.max(0, parseFloat(ecs.marginBottom) || 0));
               prevBottom = bottom;
             });
+          } else if (tblNode && trs.length > 2) {
+            const trRects = trs.map((tr) => tr.getBoundingClientRect());
+            // Row 0 never carries qw-tr-brk; use its first cell's paddingTop as the natural top cell padding.
+            const baseCell = trs[0].firstElementChild as HTMLElement | null;
+            const normalPt = baseCell ? parseFloat(getComputedStyle(baseCell).paddingTop) || 0 : 0;
+            const naturalH = trs.map((tr, k) => {
+              let h = trRects[k].height / z;
+              if (k > 0 && tr.classList.contains('qw-tr-brk') && tr.firstElementChild) {
+                const cellPt = parseFloat(getComputedStyle(tr.firstElementChild).paddingTop) || 0;
+                h = Math.max(1, h - Math.max(0, cellPt - normalPt));
+              }
+              return h;
+            });
+            // Caption + table wrapper space above row 0 is charged to row 0 (kept with row 1).
+            const topExtra = Math.max(0, (trRects[0].top - r.top) / z);
+            const botExtra = Math.max(0, (r.bottom - trRects[trs.length - 1].bottom) / z);
+            const isHeaderRow = trs[0].children.length > 0 && Array.from(trs[0].children).every((ch) => ch.tagName === 'TH');
+            const repH = isHeaderRow ? naturalH[0] : 0;
+            const tableEl = el.querySelector<HTMLTableElement>('table');
+            let rowOff = tblOff + 1;
+            (tblNode as PMNode).forEach((rowNode, _o, k) => {
+              const last = k === trs.length - 1;
+              const h = naturalH[k] + (k === 0 ? topExtra : 0) + (last ? botExtra : 0);
+              const fns = collectFns(rowNode, rowOff);
+              blocks.push({
+                h,
+                gapBefore: k === 0 ? gap : 0,
+                keepWithNext: k === 0,
+                ...(k > 0 && repH > 0 ? { repeatHeadH: repH } : {}),
+                ...(fns ? { footnotes: fns } : {}),
+              });
+              targets.push(k === 0 ? offset : rowOff);
+              if (k > 0) trAt.set(blocks.length - 1, { from: rowOff, to: rowOff + rowNode.nodeSize, off: (trRects[k].left - viewDomRect.left) / z, repH, tableEl, headRow: isHeaderRow ? trs[0] : null });
+              mbs.push(last ? mb : 0);
+              rowOff += rowNode.nodeSize;
+            });
+            prevBottom = r.bottom;
           } else if (
             (node.type.name === 'bulletList' || node.type.name === 'orderedList') &&
             node.childCount > 1 &&
@@ -492,7 +649,8 @@ export function pagePlugin(c: DocController): Plugin<PState> {
             let childOff = offset + 1;
             node.forEach((child, _o, k) => {
               const u = units[k];
-              blocks.push(u);
+              const fns = collectFns(child, childOff);
+              blocks.push(fns ? { ...u, footnotes: fns } : u);
               targets.push(k === 0 ? offset : childOff);
               if (k > 0) liAt.set(blocks.length - 1, { from: childOff, to: childOff + child.nodeSize, gap: u.gapBefore, off: (rects[k].left - viewDomRect.left) / z });
               mbs.push(k === lis.length - 1 ? mb : Math.max(0, parseFloat(styles[k].marginBottom) || 0));
@@ -508,9 +666,11 @@ export function pagePlugin(c: DocController): Plugin<PState> {
             const m: BlockMeasure = { h: blockH, gapBefore: gap, keepWithNext: node.type.name === 'heading', breakAfter: pgb };
             // Skip expensive TreeWalker + Range.getClientRects() on short paragraphs that cannot reach 2 * MIN_LINES.
             const lh = parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) || 14) * 1.2;
+            let ls: LineBox[] | undefined;
             if (node.type.name === 'paragraph' && !pgb && blockH >= lh * (2 * MIN_LINES - 0.6)) {
-              const ls = textLines(el);
-              if (ls.length >= 2 * MIN_LINES) {
+              const found = textLines(el);
+              if (found.length >= 2 * MIN_LINES) {
+                ls = found;
                 // Client y -> px from the block top with the inner breaks taken out.
                 const at = (yc: number) => (yc - r.top - inner.reduce((a, w) => a + (w.bottom <= yc + 0.5 ? w.height : 0), 0)) / z;
                 const mids = ls.map((l) => at((l.top + l.bottom) / 2));
@@ -519,6 +679,8 @@ export function pagePlugin(c: DocController): Plugin<PState> {
                 lineInfo.set(blocks.length, { offset, node, boxes: ls });
               }
             }
+            const fns = collectFns(node, offset, ls, el);
+            if (fns) m.footnotes = fns;
             blocks.push(m);
             targets.push(offset);
             mbs.push(mb);
@@ -527,8 +689,8 @@ export function pagePlugin(c: DocController): Plugin<PState> {
           prevEl = el;
           prevMb = mb;
         });
-        // The generated reference list and the footnotes continue the flow after the editor.
-        for (const refs of Array.from(article.querySelectorAll('.qw-references, .qw-footnotes'))) {
+        // The generated reference list (and non-paged footnotes, if any) continue the flow after the editor.
+        for (const refs of Array.from(article.querySelectorAll('.qw-references, .qw-footnotes:not(.is-paged-src)'))) {
           const items = Array.from(refs.querySelectorAll<HTMLElement>(':scope > h2, .csl-entry, .qw-fn-item'));
           for (const el of items) {
             const r = el.getBoundingClientRect();
@@ -550,7 +712,7 @@ export function pagePlugin(c: DocController): Plugin<PState> {
         targets.forEach((t, i) => {
           if (typeof t === 'number' && prevAt.has(t)) sticky.add(i);
         });
-        const pg = paginate(blocks, cfg.contentHpx, startY, { sticky, slack: STICKY_SLACK_PX });
+        const pg = paginate(blocks, cfg.contentHpx, startY, { sticky, slack: STICKY_SLACK_PX, fnRuleH: FN_RULE_H_PX });
         // A split paragraph's break goes at the document position where its first line on the new page starts.
         const splitPos = new Map<PageBreak, number>();
         for (const b of pg.breaks) {
@@ -567,29 +729,92 @@ export function pagePlugin(c: DocController): Plugin<PState> {
         const pmBreaks = pg.breaks.filter((b) => typeof targets[b.index] === 'number' && (b.line === undefined || splitPos.has(b)));
         const refBreaks = pg.breaks.filter((b) => typeof targets[b.index] !== 'number');
         const offsetOf = (b: PageBreak) => splitPos.get(b) ?? (targets[b.index] as number);
-        // The margin above a list item is cancelled by the break's own box (negative margin), so nothing is subtracted.
-        const fillOf = (b: PageBreak) => Math.max(0, b.fill - (b.line !== undefined || liAt.has(b.index) ? 0 : (mbs[b.index - 1] ?? 0)));
-        const sig = pmBreaks.map((b) => `${offsetOf(b)}:${b.page}:${Math.round(fillOf(b))}${liAt.has(b.index) ? 'i' + Math.round(liAt.get(b.index)!.off) : ''}`).join('|');
+        // The margin above a list item or table row is not subtracted from fill.
+        const fillOf = (b: PageBreak) => Math.max(0, b.fill - (b.line !== undefined || liAt.has(b.index) || trAt.has(b.index) ? 0 : (mbs[b.index - 1] ?? 0)));
+        const fnItemsOf = (b: PageBreak): PageFootnoteItem[] => (b.footnotes ?? []).map((id) => fnById.get(id)).filter((x): x is PageFootnoteItem => !!x);
+        const onFnClick = (pos: number, el: HTMLElement) => c.openPopover({ kind: 'footnote', pos, rect: rectOf(el) });
+        const sig = pmBreaks
+          .map((b) => {
+            const fnSig = b.footnotes?.length ? `f${b.footnotes.join(',')}:${Math.round(b.fnH ?? 0)}` : '';
+            const kind = liAt.has(b.index) ? `i${Math.round(liAt.get(b.index)!.off)}` : trAt.has(b.index) ? `r${Math.round(trAt.get(b.index)!.off)}` : '';
+            return `${offsetOf(b)}:${b.page}:${Math.round(fillOf(b))}${kind}${fnSig}`;
+          })
+          .join('|');
         // Also when a break was lost in mapping (a node replaced whole, such as a div whose attributes
         // changed, takes the break at its end with it) though the computed breaks are the same.
         const kept = pageKey.getState(view.state)?.breaks.find().length ?? 0;
         if (sig !== (pageKey.getState(view.state)?.sig ?? '') || kept !== pmBreaks.length) {
           const decos = pmBreaks.map((b) => {
             const fill = fillOf(b);
+            const fnH = b.fnH ?? 0;
             const li = liAt.get(b.index);
-            if (li) return Decoration.node(li.from, li.to, liBreakAttrs(b.page, fill, li.gap, li.off), { key: `pgli${b.page}` });
-            return Decoration.widget(offsetOf(b), () => breakDom(b.page, fill), {
+            if (li) return Decoration.node(li.from, li.to, liBreakAttrs(b.page, fill, li.gap, li.off, fnH), { key: `pgli${b.page}` });
+            const tr = trAt.get(b.index);
+            if (tr) return Decoration.node(tr.from, tr.to, trBreakAttrs(b.page, fill, tr.off, fnH, tr.repH), { key: `pgtr${b.page}` });
+            const fns = fnItemsOf(b);
+            return Decoration.widget(offsetOf(b), () => breakDom(b.page, fill, fnH, fns, onFnClick), {
               side: -1,
-              key: `pg${b.page}:${Math.round(fill)}`,
+              key: `pg${b.page}:${Math.round(fill)}:${Math.round(fnH)}:${(b.footnotes ?? []).join(',')}`,
               ignoreSelection: true,
               stopEvent: () => true,
             });
           });
           send({ breaks: DecorationSet.create(doc, decos), sig });
         }
-        for (const b of refBreaks) (targets[b.index] as HTMLElement).before(breakDom(b.page, fillOf(b)));
+        // If a list-item or table-row break has footnotes on its page, place them in a positioned overlay over that break's reserved fnH band.
+        for (const b of pmBreaks) {
+          if ((!liAt.has(b.index) && !trAt.has(b.index)) || !b.footnotes?.length || !b.fnH) continue;
+          const fns = fnItemsOf(b);
+          if (!fns.length) continue;
+          const pos = liAt.get(b.index)?.from ?? trAt.get(b.index)?.from;
+          const nodeEl = pos !== undefined ? (view.nodeDOM(pos) as HTMLElement | null) : null;
+          if (!nodeEl) continue;
+          const nr = nodeEl.getBoundingClientRect();
+          const ar = article.getBoundingClientRect();
+          const fill = fillOf(b);
+          const ov = buildFootnotesDom(fns, onFnClick);
+          ov.classList.add('qw-fn-overlay');
+          ov.style.top = `${((nr.top - ar.top) / z + fill).toFixed(1)}px`;
+          article.appendChild(ov);
+        }
+        // Render repeated table header overlays at the top of continuation pages (as Word and Typst do).
+        const artCs = getComputedStyle(article);
+        const artMt = parseFloat(artCs.paddingTop) || 0;
+        const artMb = (cfg.contentHpx > 0 ? parseFloat(artCs.minHeight) - cfg.contentHpx - artMt : 0) || artMt;
+        for (const b of pmBreaks) {
+          const tr = trAt.get(b.index);
+          if (!tr || !tr.repH || !tr.tableEl || !tr.headRow) continue;
+          const rowEl = view.nodeDOM(tr.from) as HTMLElement | null;
+          if (!rowEl) continue;
+          const rr = rowEl.getBoundingClientRect();
+          const trTbl = tr.tableEl.getBoundingClientRect();
+          const ar = article.getBoundingClientRect();
+          const fill = fillOf(b);
+          const fnH = b.fnH ?? 0;
+          const ov = document.createElement('div');
+          ov.className = 'qw-tr-head-overlay';
+          ov.contentEditable = 'false';
+          ov.setAttribute('aria-hidden', 'true');
+          ov.style.top = `${((rr.top - ar.top) / z + fill + fnH + artMb + SHEET_GAP_PX + artMt).toFixed(1)}px`;
+          ov.style.left = `${((trTbl.left - ar.left) / z).toFixed(1)}px`;
+          ov.style.width = `${(trTbl.width / z).toFixed(1)}px`;
+          const tblClone = document.createElement('table');
+          if (tr.tableEl.getAttribute('style')) tblClone.setAttribute('style', tr.tableEl.getAttribute('style')!);
+          const colgroup = tr.tableEl.querySelector('colgroup');
+          if (colgroup) tblClone.appendChild(colgroup.cloneNode(true));
+          const tbody = document.createElement('tbody');
+          const rowClone = tr.headRow.cloneNode(true) as HTMLElement;
+          rowClone.querySelectorAll('.selectedCell').forEach((c) => c.classList.remove('selectedCell'));
+          tbody.appendChild(rowClone);
+          tblClone.appendChild(tbody);
+          ov.appendChild(tblClone);
+          article.appendChild(ov);
+        }
+        for (const b of refBreaks) (targets[b.index] as HTMLElement).before(breakDom(b.page, fillOf(b), b.fnH ?? 0, fnItemsOf(b), onFnClick));
         const trailVal = `${pg.trail.toFixed(1)}px`;
         if ((article as HTMLElement).style.getPropertyValue('--pv-trail') !== trailVal) (article as HTMLElement).style.setProperty('--pv-trail', trailVal);
+        const lastFnVal = `${pg.lastFnH.toFixed(1)}px`;
+        if ((article as HTMLElement).style.getPropertyValue('--pv-last-fnh') !== lastFnVal) (article as HTMLElement).style.setProperty('--pv-last-fnh', lastFnVal);
         const starts = pmBreaks.map(offsetOf);
         // Pages with no header or footer: the cover's and the imprint's (as in the exports).
         const quiet: number[] = [];
@@ -601,7 +826,14 @@ export function pagePlugin(c: DocController): Plugin<PState> {
           if (!quiet.includes(p)) quiet.push(p);
         });
         const prev = pageLayout.get();
-        if (prev.pages !== pg.pages || prev.starts.join() !== starts.join() || (prev.quiet ?? []).join() !== quiet.join()) pageLayout.set({ pages: pg.pages, starts, quiet });
+        if (
+          prev.pages !== pg.pages ||
+          prev.starts.join() !== starts.join() ||
+          (prev.quiet ?? []).join() !== quiet.join() ||
+          (prev.lastFootnotes ?? []).join() !== pg.lastFootnotes.join()
+        ) {
+          pageLayout.set({ pages: pg.pages, starts, quiet, lastFootnotes: pg.lastFootnotes });
+        }
         lastSize = article.getBoundingClientRect().height;
       };
 
@@ -729,11 +961,15 @@ export function pagePlugin(c: DocController): Plugin<PState> {
         }
       });
       const unsubStore = c.store.subscribe(() => {
-        const o = c.store.get().derived.outline;
-        if (o !== lastOutline) {
-          lastOutline = o;
+        const d = c.store.get().derived;
+        if (d.outline !== lastOutline) {
+          lastOutline = d.outline;
           if (pageConfig.get().secDepth) refreshNums();
           schedule();
+        }
+        if (d.footnotes !== lastFootnotes) {
+          lastFootnotes = d.footnotes;
+          schedule(100);
         }
       });
       const ro = new ResizeObserver(() => {

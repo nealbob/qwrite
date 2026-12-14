@@ -5,7 +5,7 @@ typography:
   base:
     family: Georgia
     size: 11pt
-    line-height: 1.44
+    line-height: 1.38
   headings:
     family: Georgia
     weight: bold

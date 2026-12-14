@@ -2,11 +2,35 @@
 
 .qw-doc .qw-tbl { margin: 1.2em 0; position: relative; }
 
-/* Caption above the table, like Quarto. */
-.qw-doc .qw-tcap { display: block; text-align: center; font-size: 14.5px; padding: 0 0 6px; line-height: 1.45; }
+/* Caption above the table, like Quarto. Empty captions stay quiet until hovered or focused, matching metadata fields. */
+.qw-doc .qw-tcap {
+  position: relative; display: block; text-align: center; font-size: 14.5px; padding: 0 0 6px; line-height: 1.45;
+  border-radius: 2px; transition: opacity 0.12s, background 0.12s;
+}
 .qw-doc .qw-tcap .qw-table-num { font-weight: 600; margin-right: 0.3em; user-select: none; }
-.qw-doc .qw-tcap-text { outline: none; min-width: 4em; display: inline-block; }
-.qw-doc .qw-tcap.is-empty .qw-tcap-text::before { content: 'Caption'; color: var(--qw-muted); font-style: italic; pointer-events: none; }
+.qw-doc .qw-tcap-text {
+  outline: none; min-width: 6em; display: inline-block; border-radius: 2px; padding: 0 4px;
+  transition: background 0.12s, box-shadow 0.12s;
+}
+.qw-doc .qw-tcap.is-empty:not(:has(.qw-table-num)) .qw-tcap-text { opacity: 0; }
+.qw-doc .qw-tbl:hover .qw-tcap.is-empty .qw-tcap-text,
+.qw-doc .qw-tbl.qw-label-active .qw-tcap.is-empty .qw-tcap-text,
+.qw-doc .qw-tcap.is-empty:focus-within .qw-tcap-text { opacity: 1; }
+.qw-doc .qw-tbl:hover .qw-tcap.is-empty .qw-tcap-text,
+.qw-doc .qw-tcap .qw-tcap-text:hover {
+  background: rgba(0, 0, 0, 0.03); box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.2);
+}
+.qw-doc .qw-tcap:focus-within .qw-tcap-text {
+  background: rgba(37, 99, 235, 0.08); box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25);
+}
+.qw-doc .qw-tcap.is-empty .qw-tcap-text::before {
+  content: 'Table caption'; color: var(--qw-muted); font: 12px var(--qw-sans); pointer-events: none;
+}
+.qw-doc .qw-tcap:focus-within::after {
+  content: 'Table caption'; position: absolute; left: 0; top: -18px; z-index: 5; padding: 0 6px;
+  border: 1px solid var(--qw-accent-line, #6ea0d6); border-radius: 9px; background: #fff; color: var(--qw-accent, #2f6fdb);
+  font: 11px/16px var(--qw-mono); font-style: normal; font-weight: normal; white-space: nowrap; pointer-events: none;
+}
 .qw-doc .qw-tcap-tools { margin-left: 0.5em; position: relative; white-space: nowrap; }
 .qw-doc .qw-tcap-label {
   font: 11.5px var(--qw-mono); color: var(--qw-muted); background: none; border: 1px dashed transparent;
@@ -32,6 +56,34 @@
 .qw-doc .qw-tbl th { font-weight: 600; border-bottom: 1px solid #333; }
 .qw-doc .qw-tbl tr:first-child > th, .qw-doc .qw-tbl tr:first-child > td { border-top: 1.5px solid #333; }
 .qw-doc .qw-tbl tr:last-child > td { border-bottom: 1.5px solid #333; }
+
+/* Global template border styles (applied on the sheet element) and per-table overrides. */
+.qw-tbl-global-grid .qw-doc .qw-tbl:not(.qw-tbl-borderless):not(.qw-tbl-horizontal) td,
+.qw-tbl-global-grid .qw-doc .qw-tbl:not(.qw-tbl-borderless):not(.qw-tbl-horizontal) th,
+.qw-doc .qw-tbl.qw-tbl-bordered td,
+.qw-doc .qw-tbl.qw-tbl-bordered th { border: 1px solid #999; }
+.qw-tbl-global-grid .qw-doc .qw-tbl:not(.qw-tbl-borderless):not(.qw-tbl-horizontal) th,
+.qw-doc .qw-tbl.qw-tbl-bordered th { border-bottom: 1.5px solid #333; }
+
+.qw-tbl-global-horizontal .qw-doc .qw-tbl:not(.qw-tbl-borderless):not(.qw-tbl-bordered) td,
+.qw-doc .qw-tbl.qw-tbl-horizontal td { border-bottom: 1px solid #bbb; }
+.qw-tbl-global-horizontal .qw-doc .qw-tbl:not(.qw-tbl-borderless):not(.qw-tbl-bordered) tr:last-child > td,
+.qw-doc .qw-tbl.qw-tbl-horizontal tr:last-child > td { border-bottom: 1.5px solid #333; }
+
+.qw-tbl-global-borderless .qw-doc .qw-tbl:not(.qw-tbl-bordered):not(.qw-tbl-horizontal) td,
+.qw-tbl-global-borderless .qw-doc .qw-tbl:not(.qw-tbl-bordered):not(.qw-tbl-horizontal) th,
+.qw-doc .qw-tbl.qw-tbl-borderless td,
+.qw-doc .qw-tbl.qw-tbl-borderless th { border: none; }
+
+.qw-doc .qw-tbl.qw-tbl-striped tr:nth-child(even) > td { background: rgba(0, 0, 0, 0.035); }
+
+/* Per-table horizontal alignment on the page (centre is the default). */
+.qw-doc .qw-tbl.qw-tbl-align-left table { margin-left: 0; margin-right: auto; }
+.qw-doc .qw-tbl.qw-tbl-align-left .qw-tcap { text-align: left; }
+.qw-doc .qw-tbl.qw-tbl-align-center table { margin-left: auto; margin-right: auto; }
+.qw-doc .qw-tbl.qw-tbl-align-center .qw-tcap { text-align: center; }
+.qw-doc .qw-tbl.qw-tbl-align-right table { margin-left: auto; margin-right: 0; }
+.qw-doc .qw-tbl.qw-tbl-align-right .qw-tcap { text-align: right; }
 .qw-doc .qw-tbl td > p, .qw-doc .qw-tbl th > p { margin: 0; }
 .qw-doc .qw-tbl td > * + *, .qw-doc .qw-tbl th > * + * { margin-top: 0.4em; }
 .qw-doc .qw-tbl td ul, .qw-doc .qw-tbl td ol { margin: 0; padding-left: 1.3em; }
@@ -83,7 +135,9 @@ body.qw-col-resizing, body.qw-col-resizing * { cursor: col-resize !important; us
 .qw-tgrid { display: inline-flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
 .qw-tgrid-row { display: flex; gap: 2px; }
 .qw-tgrid-cell { width: 18px; height: 18px; border: 1px solid var(--qw-line); background: var(--qw-page); padding: 0; border-radius: 2px; cursor: pointer; }
-.qw-tgrid-cell.is-on { background: var(--qw-accent-soft); border-color: var(--qw-accent); }
+.qw-tgrid-cell.is-hover { background: var(--qw-accent-soft); border-color: var(--qw-accent-line); }
+.qw-tgrid-cell.is-picked { background: color-mix(in srgb, var(--qw-accent) 28%, var(--qw-page)); border-color: var(--qw-accent); }
+.qw-tgrid.is-locked .qw-tgrid-cell:hover { border-color: var(--qw-accent); }
 .qw-input-num { width: 5em; }
 
 /* Review: a cell holding a tracked change. */

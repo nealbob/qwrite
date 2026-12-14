@@ -6,6 +6,8 @@ import { useAppState, useController } from '../ui/context';
 import { fileUrl } from '../editor/schema';
 import { closeFileDialog, fileUi, openFileDialog, openPath, relativeTo, useFileUi, type FileDialogMode } from './store';
 import { desktop } from '../desktop';
+import { newDocDetails, NewDocFields, useNewDocForm } from './NewDocFields';
+import type { NewDocDetails } from '../api';
 
 const TITLES: Record<FileDialogMode, string> = { open: 'Open document', new: 'Create new document folder', saveas: 'Save a copy (creates document folder)', folder: 'Select a folder', image: 'Choose an image', save: 'Save' };
 
@@ -30,30 +32,23 @@ export function FileDialog() {
   const startDir = useFileUi((s) => s.startDir);
   if (!mode) return null;
   if (desktop) {
-    if (mode === 'new') return <DesktopNewWithPurpose key={`new:${startDir ?? ''}`} />;
+    if (mode === 'new') return <DesktopNewWithDetails key={`new:${startDir ?? ''}`} />;
     return <NativeChooser key={`${mode}:${startDir ?? ''}`} mode={mode} />;
   }
   return <Chooser key={`${mode}:${startDir ?? ''}`} mode={mode} />;
 }
 
 /**
- * Desktop new-document flow: first ask for the document's mandatory Purpose (and optional linked
- * material), then open the native folder save picker to create the document folder.
+ * Desktop new-document flow: first ask for the document's details (all optional), then open the native folder
+ * save picker to create the document folder.
  */
-function DesktopNewWithPurpose() {
+function DesktopNewWithDetails() {
   const templateTitle = useFileUi((s) => s.templateTitle);
-  const template = useFileUi((s) => s.template);
-  const [title, setTitle] = useState('');
-  const [purpose, setPurpose] = useState('');
-  const [linksText, setLinksText] = useState('');
+  const [form, setForm] = useNewDocForm();
   const [picking, setPicking] = useState(false);
 
   if (picking) {
-    const links = linksText
-      .split(/\r?\n/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    return <NativeChooser mode="new" newOpts={{ title: template ? undefined : title.trim() || undefined, purpose: purpose.trim(), links }} />;
+    return <NativeChooser mode="new" newOpts={{ title: form.title.trim() || undefined, details: newDocDetails(form) }} />;
   }
 
   const heading = templateTitle ? `New document from “${templateTitle}”` : 'New document';
@@ -70,45 +65,15 @@ function DesktopNewWithPurpose() {
           className="qw-modal-body qw-form"
           onSubmit={(e) => {
             e.preventDefault();
-            if (purpose.trim()) setPicking(true);
+            setPicking(true);
           }}
         >
-          {!template && (
-            <label>
-              Title <span className="qw-muted">(optional)</span>
-              <input className="qw-input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Document title" />
-            </label>
-          )}
-          <label>
-            <span>
-              Purpose <span className="qw-missing-note">*</span>
-            </span>
-            <textarea
-              className="qw-input"
-              rows={4}
-              autoFocus
-              required
-              value={purpose}
-              onChange={(e) => setPurpose(e.target.value)}
-              placeholder="Why is this document being crafted, who is the audience, and what context applies? (e.g. Journal article for JQAS drawing on analysis in ../scripts/model.R, or ABARES report on basin allocations)"
-            />
-            <span className="qw-muted qw-small">Saved in the document&apos;s metadata so AI assistants always understand its goal and audience.</span>
-          </label>
-          <label>
-            Linked files or URLs <span className="qw-muted">(optional, one per line)</span>
-            <textarea
-              className="qw-input qw-mono"
-              rows={2}
-              value={linksText}
-              onChange={(e) => setLinksText(e.target.value)}
-              placeholder={'../scripts/analysis.R\ndata/summary.csv'}
-            />
-          </label>
+          <NewDocFields form={form} onChange={setForm} />
           <div className="qw-row" style={{ justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
             <button type="button" className="qw-btn" onClick={closeFileDialog}>
               Cancel
             </button>
-            <button type="submit" className="qw-btn qw-btn-primary" disabled={!purpose.trim()}>
+            <button type="submit" className="qw-btn qw-btn-primary">
               Choose folder &amp; create…
             </button>
           </div>
@@ -135,7 +100,7 @@ async function freeName(dir: string, base: string): Promise<string> {
  * is a folder: the save dialog asks for its place and name in one step (the name becomes the folder's and the
  * .qmd's). Open chooses the document's folder; the server opens the document in it.
  */
-function NativeChooser({ mode, newOpts }: { mode: FileDialogMode; newOpts?: { title?: string; purpose?: string; links?: string[] } }) {
+function NativeChooser({ mode, newOpts }: { mode: FileDialogMode; newOpts?: { title?: string; details?: NewDocDetails } }) {
   const c = useController();
   const current = useAppState((s) => s.payload);
   useEffect(() => {
@@ -157,7 +122,7 @@ function NativeChooser({ mode, newOpts }: { mode: FileDialogMode; newOpts?: { ti
             if (!alive || !target) break;
             await c.flush().catch(() => {});
             try {
-              if (mode === 'new') await api.fsNew(target, newOpts?.title, ui.template, undefined, newOpts?.purpose, newOpts?.links);
+              if (mode === 'new') await api.fsNew(target, newOpts?.title, ui.template, undefined, newOpts?.details);
               else for (const w of (await api.fsSaveAs(target)).warnings ?? []) c.toast(w);
               break;
             } catch (e) {
@@ -224,9 +189,7 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
   );
   const listFilter = mode === 'image' ? 'images' : mode === 'save' ? fileUi.get().filter : undefined;
   const heading = mode === 'new' && templateTitle ? `Create document folder from "${templateTitle}"` : (mode === 'save' && fileUi.get().title) || TITLES[mode];
-  const [title, setTitle] = useState('');
-  const [purpose, setPurpose] = useState('');
-  const [linksText, setLinksText] = useState('');
+  const [form, setForm] = useNewDocForm();
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -301,16 +264,8 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
       }
       if (mode === 'open') await openPath(c, target);
       else if (mode === 'new') {
-        if (!purpose.trim()) {
-          setError('Please enter a Purpose for this document.');
-          return;
-        }
         await c.flush().catch(() => {});
-        const links = linksText
-          .split(/\r?\n/)
-          .map((s) => s.trim())
-          .filter(Boolean);
-        await api.fsNew(target, template ? undefined : title, template, undefined, purpose.trim(), links);
+        await api.fsNew(target, form.title.trim() || undefined, template, undefined, newDocDetails(form));
       } else {
         await c.flush().catch(() => {});
         for (const w of (await api.fsSaveAs(target)).warnings ?? []) c.toast(w);
@@ -402,39 +357,7 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
                   The document gets a folder of this name, with its pictures and styles.
                 </p>
               )}
-              {mode === 'new' && !template && (
-                <label>
-                  Title <span className="qw-muted">(optional)</span>
-                  <input className="qw-input" value={title} onChange={(e) => setTitle(e.target.value)} />
-                </label>
-              )}
-              {mode === 'new' && (
-                <>
-                  <label>
-                    <span>
-                      Purpose <span className="qw-missing-note">*</span>
-                    </span>
-                    <textarea
-                      className="qw-input"
-                      rows={3}
-                      required
-                      value={purpose}
-                      onChange={(e) => setPurpose(e.target.value)}
-                      placeholder="Why is this document being crafted, who is the audience, and what context applies? (e.g. Journal article for JQAS drawing on ../scripts/model.R)"
-                    />
-                  </label>
-                  <label>
-                    Linked files or URLs <span className="qw-muted">(optional, one per line)</span>
-                    <textarea
-                      className="qw-input qw-mono"
-                      rows={2}
-                      value={linksText}
-                      onChange={(e) => setLinksText(e.target.value)}
-                      placeholder={'../scripts/analysis.R\ndata/summary.csv'}
-                    />
-                  </label>
-                </>
-              )}
+              {mode === 'new' && <NewDocFields form={form} onChange={setForm} />}
             </div>
           )}
           {mode !== 'image' && mode !== 'save' && <p className="qw-muted qw-small qw-fd-note">QWrite keeps a history of every edit in git (without committing to your branch until you choose Commit changes), and runs <code>git init</code> in the document&apos;s folder if it is not a repository yet.</p>}
@@ -454,7 +377,7 @@ function Chooser({ mode }: { mode: FileDialogMode }) {
                 Replace
               </button>
             ) : (
-              <button className="qw-btn qw-btn-primary" disabled={!target || busy || (mode === 'new' && !purpose.trim())} onClick={() => void submit()}>
+              <button className="qw-btn qw-btn-primary" disabled={!target || busy} onClick={() => void submit()}>
                 {mode === 'open' ? 'Open' : mode === 'image' ? 'Choose' : mode === 'new' || mode === 'saveas' ? 'Create folder' : mode === 'folder' ? 'Choose this folder' : 'Save'}
               </button>
             )}

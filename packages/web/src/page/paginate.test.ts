@@ -137,4 +137,72 @@ describe('paginate', () => {
       expect(r.pageOf).toEqual([1, 2, 3]);
     });
   });
+
+  describe('per-page footnotes', () => {
+    const lines = (n: number, lh = 20) => Array.from({ length: n }, (_, k) => ({ top: k * lh, bottom: (k + 1) * lh }));
+    it('reserves footnote space on the page where referenced and reduces trail', () => {
+      // Page height 500, fnRuleH 16. Block 0 (200) has a 40px footnote -> 200 + 16 + 40 = 256 used.
+      // Block 1 (240, gap 10) needs 250 -> 256 + 250 = 506 > 500, so it moves to page 2!
+      const r = paginate([b(200, { footnotes: [{ id: 0, h: 40 }] }), b(240)], 500, 0, { fnRuleH: 16 });
+      expect(r.pages).toBe(2);
+      expect(r.breaks).toEqual([{ index: 1, fill: 500 - 200 - 56, fnH: 56, footnotes: [0], page: 1 }]);
+      expect(r.lastFnH).toBe(0);
+      expect(r.lastFootnotes).toEqual([]);
+      expect(r.trail).toBe(500 - 240);
+    });
+    it('places last-page footnotes in lastFootnotes and subtracts their height from trail', () => {
+      const r = paginate([b(200, { footnotes: [{ id: 0, h: 30 }, { id: 1, h: 25 }] })], 500, 0, { fnRuleH: 15 });
+      expect(r.pages).toBe(1);
+      expect(r.lastFnH).toBe(15 + 30 + 25);
+      expect(r.lastFootnotes).toEqual([0, 1]);
+      expect(r.trail).toBe(500 - 200 - 70);
+    });
+    it('splits footnotes by line when a paragraph breaks across pages', () => {
+      // 300 used + gap 10 = 310 -> 190 left. Paragraph has 8 lines (20px each = 160px).
+      // Footnote 0 (50px) is on line 1, footnote 1 (50px) is on line 5.
+      // With fnRuleH=16, lines 0..5 (120px) + fn0 (66px) = 186px <= 190px; adding line 5's fn1 (50px) -> 236 > 190!
+      // So split at line 5: fn 0 stays on page 1, fn 1 moves to page 2.
+      const p = b(160, {
+        lines: lines(8, 20),
+        footnotes: [
+          { id: 0, h: 50, line: 1 },
+          { id: 1, h: 50, line: 5 },
+        ],
+      });
+      const r = paginate([b(300), p], 500, 0, { fnRuleH: 16 });
+      expect(r.pages).toBe(2);
+      expect(r.breaks[0]).toMatchObject({ index: 1, line: 5, footnotes: [0], fnH: 66 });
+      expect(r.lastFootnotes).toEqual([1]);
+      expect(r.lastFnH).toBe(66);
+    });
+  });
+
+  describe('table rows', () => {
+    it('keeps header row with first body row and splits remaining rows across pages', () => {
+      // Header row (50px, keepWithNext) + 8 body rows (60px each, gap 0).
+      const rows: BlockMeasure[] = [
+        { h: 50, gapBefore: 10, keepWithNext: true },
+        ...Array.from({ length: 8 }, () => ({ h: 60, gapBefore: 0 })),
+      ];
+      // After a 300px block on a 500px page: 300 + 10 + 50 + 60 = 420 fits, + 60 = 480 fits, + 60 = 540 breaks at row 3!
+      const r = paginate([b(300), ...rows], 500);
+      expect(r.pages).toBe(2);
+      expect(r.breaks.map((x) => x.index)).toEqual([4]);
+      expect(r.pageOf.slice(1, 4)).toEqual([1, 1, 1]);
+      expect(r.pageOf.slice(4)).toEqual([2, 2, 2, 2, 2, 2]);
+    });
+    it('reserves repeated header row height on continuation pages', () => {
+      // Page height 300. Header row (50px) + 10 body rows (50px each, repeatHeadH: 50).
+      // Page 1: header (50) + 5 body rows (250) = 300 -> breaks before row 6 (index 6).
+      // Page 2: repeated header (50) + 5 body rows (250) = 300 -> fits exactly, trail = 0!
+      const rows: BlockMeasure[] = [
+        { h: 50, gapBefore: 0, keepWithNext: true },
+        ...Array.from({ length: 10 }, () => ({ h: 50, gapBefore: 0, repeatHeadH: 50 })),
+      ];
+      const r = paginate(rows, 300);
+      expect(r.pages).toBe(2);
+      expect(r.breaks.map((x) => x.index)).toEqual([6]);
+      expect(r.trail).toBe(0);
+    });
+  });
 });

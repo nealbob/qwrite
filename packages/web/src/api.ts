@@ -2,6 +2,7 @@
  * Typed client for the qwrite server HTTP API (docs/ARCHITECTURE.md).
  * Same-origin only.
  */
+import type { ContextItem } from '@qwrite/core';
 import type {
   ApplyTemplateMode, ApplyTemplateResponse, PictureConflict, AttributeRequest,
   BibEntry,
@@ -123,6 +124,15 @@ export interface ProofResult {
   ms: number;
 }
 
+/** What the new-document dialog puts in the front matter; blank fields are left out. */
+export interface NewDocDetails {
+  subtitle?: string;
+  authors?: string[];
+  date?: string;
+  purpose?: string;
+  context?: ContextItem[];
+}
+
 /** The user's name (GET/PATCH /api/profile). */
 export interface ProfileInfo {
   /** The name the user chose, or null (git's is used). */
@@ -178,14 +188,14 @@ export const api = {
   fonts: (fresh = false) => call<FontsResponse>('GET', `/api/fonts${fresh ? '?fresh=1' : ''}`),
   selection: (info: SelectionInfo) => call<{ ok: true }>('POST', '/api/selection', info),
   // Files (File menu)
-  fsList: (dir: string, filter?: 'images' | 'html') => call<FsListResponse>('GET', `/api/fs/list?dir=${encodeURIComponent(dir)}${filter ? `&filter=${filter}` : ''}`),
+  fsList: (dir: string, filter?: 'images' | 'html' | 'all') => call<FsListResponse>('GET', `/api/fs/list?dir=${encodeURIComponent(dir)}${filter ? `&filter=${filter}` : ''}`),
   fsRecent: () => call<{ current: string | null; recent: RecentDoc[] }>('GET', '/api/fs/recent'),
   /** The start screen's gallery: recent documents as cards. */
   fsRecentCards: () => call<{ cards: RecentCard[] }>('GET', '/api/fs/recent-cards?draw=1'),
   fsOpen: (path: string) => call<{ path: string }>('POST', '/api/fs/open', { path }),
   /** `folder`: `path` is the document's folder, and the file takes its name. */
-  fsNew: (path: string, title?: string, template?: string, folder?: boolean, purpose?: string, links?: string[]) =>
-    call<{ path: string }>('POST', '/api/fs/new', { path, title, template, folder, purpose, links }),
+  fsNew: (path: string, title?: string, template?: string, folder?: boolean, details?: NewDocDetails) =>
+    call<{ path: string }>('POST', '/api/fs/new', { path, title, template, folder, ...details }),
   /** The proof pane: render the real output (server/src/proof.ts). */
   proof: (format: 'pdf' | 'docx' | 'html' | 'pptx') => call<ProofResult>('POST', '/api/proof', { format }),
   /** File > Save as template: the open document into My templates. */

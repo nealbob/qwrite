@@ -105,15 +105,18 @@ describe('docx and html', () => {
     near(s.paper.widthMm, 210);
     near(s.margins.left, 30);
     expect(s.bodyFont).toMatch(/^"Times New Roman"/);
-    near(s.lineHeight, 1.8);
+    near(s.lineHeight, 1.16 * 1.5);
     near(s.paragraphGapEm, 0.5);
     near(s.headings.scale[0], 14 / 12);
     expect(s.headings.weight).toBe(700);
     expect(s.headings.italicFrom).toBe(3);
+    expect(s.headings.marginsEm).toBeDefined();
+    near(s.headings.marginsEm![0][0], 18 / 14);
+    near(s.headings.marginsEm![1][0], 0);
     expect(s.title).toMatchObject({ sizePt: 16, weight: 400 });
     expect(derivePageStyle({}, 'docx').title).toBeUndefined();
     expect(s.table).toMatchObject({ fontPt: 10, padTopPt: 3, padBottomPt: 3 });
-    near(s.table!.lineHeight!, 1.8);
+    near(s.table!.lineHeight!, 1.16 * 1.5);
     // Other targets ignore it.
     expect(derivePageStyle({}, 'pdf', ref).paper.widthMm).not.toBe(210);
   });
@@ -140,5 +143,12 @@ describe('lengths and paper', () => {
     expect(paperSize('a5')?.widthMm).toBe(148);
     expect(paperSize('us-letter')?.name).toBe('letter');
     expect(paperSize('nonsense')).toBeNull();
+  });
+});
+
+describe('caption position', () => {
+  it('defaults to figures below and tables above; the front matter moves them', () => {
+    expect(derivePageStyle({}, 'pdf').captions).toEqual({ figure: 'below', table: 'above' });
+    expect(derivePageStyle({ 'cap-location': 'top', format: { typst: { 'tbl-cap-location': 'bottom' } } }, 'pdf').captions).toEqual({ figure: 'above', table: 'below' });
   });
 });

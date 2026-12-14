@@ -5,7 +5,7 @@ typography:
   base:
     family: Times New Roman
     size: 11pt
-    line-height: 1.38
+    line-height: 1.33
   headings:
     family: Arial
     weight: bold

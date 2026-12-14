@@ -1,3 +1,4 @@
+import { contextItems, contextLabel, type ContextItem } from '@qwrite/core';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -171,27 +172,23 @@ async function deckSummary(ctx: AppContext, text: string): Promise<string> {
   }
 }
 
-/** Extract document purpose (`qwrite.purpose`, fallback legacy `qwrite.about`) and linked reference paths/URLs (`qwrite.links`). */
-export function documentBackground(meta: Record<string, unknown>): { purpose: string; about: string; links: string[] } {
+/** Extract document purpose (`qwrite.purpose`, fallback legacy `qwrite.about`) and context (`qwrite.context`, fallback legacy `qwrite.links`); `links` are its paths/URLs. */
+export function documentBackground(meta: Record<string, unknown>): { purpose: string; about: string; context: ContextItem[]; links: string[] } {
   const q = meta.qwrite && typeof meta.qwrite === 'object' && !Array.isArray(meta.qwrite) ? (meta.qwrite as Record<string, unknown>) : null;
   const purpose = (typeof q?.purpose === 'string' ? q.purpose.trim() : '') || (typeof q?.about === 'string' ? q.about.trim() : '');
-  const rawLinks = q?.links;
-  const links = (Array.isArray(rawLinks) ? rawLinks : typeof rawLinks === 'string' ? rawLinks.split(/\r?\n/) : [])
-    .filter((x): x is string => typeof x === 'string')
-    .map((x) => x.trim())
-    .filter(Boolean);
-  return { purpose, about: purpose, links };
+  const context = contextItems(q);
+  return { purpose, about: purpose, context, links: context.map((c) => c.path).filter(Boolean) };
 }
 
 async function backgroundSummary(ctx: AppContext): Promise<string> {
   try {
-    const { purpose, links } = documentBackground(await ctx.doc.getMeta());
-    if (!purpose && !links.length) return '';
+    const { purpose, context } = documentBackground(await ctx.doc.getMeta());
+    if (!purpose && !context.length) return '';
     const lines: string[] = [];
     if (purpose) lines.push(`Document purpose: ${purpose}`);
-    if (links.length) {
-      lines.push(`Linked reference material (use read_linked_file for local paths):`);
-      for (const l of links) lines.push(`  - ${l}`);
+    if (context.length) {
+      lines.push(`Context (use read_linked_file for local paths):`);
+      for (const c of context) lines.push(`  - ${contextLabel(c)}`);
     }
     return `\n${lines.join('\n')}\n`;
   } catch {
@@ -405,7 +402,7 @@ export const QWRITE_MCP_INSTRUCTIONS = [
   '- Never write CriticMarkup change syntax ({++ ++}, {-- --}, {~~ ~> ~~}). Just edit the text with `propose_edit`.',
   '- Always start NEW documents with `create_document` (never with your own file-writing tools), so QWrite credits your draft to you as a reviewable tracked change. Pass `template` for reports, briefs, preprints, working papers, CVs, letters, or slide decks.',
   '- Read writing memory with `get_memory` before drafting or rewording (`get_document` reports how many memories apply). Precedence: project > template > user. Propose lasting preferences via `propose_memory_update`, never edit memory files directly.',
-  '- If `get_document` lists a document `Purpose` or linked reference material (code, data, notes), respect that context and use `read_linked_file` to inspect local linked files when relevant.',
+  '- If `get_document` lists a document `Purpose` or `Context` (described code, data, notes, URLs), respect that context and use `read_linked_file` to inspect local linked files when relevant.',
   '- Respect the document history digest in `get_document` (and `get_history` when you need more): do not re-propose edits the author already rejected or rewrote by hand unless asked.',
   '- Make minimal, targeted edits: quote the smallest unique span in `propose_edit`, split unrelated edits into separate calls, and write a specific one-sentence rationale. Preserve the author\'s wrapping, emphasis style, citations ([@key]), cross-refs (@sec-/@fig-/@tbl-/@eq-), callouts, YAML front matter, and code chunks.',
   '- Never run `git commit`, `git push`, `git pull`, `git rebase`, or modify `refs/qwrite/*` or `.qwrite/`. Committing and syncing are the human\'s decisions.',
@@ -496,10 +493,10 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
     'read_linked_file',
     {
       description:
-        'Read a local file or list a local folder explicitly linked in this document\'s Details > Background & linked material (`qwrite.links` in front matter). ' +
-        'Only paths listed in `qwrite.links` (or files directly inside a linked folder) can be read. Useful for inspecting related analysis scripts, data schemas, or notes.',
+        'Read a local file or list a local folder explicitly linked in this document\'s Details > Context (`qwrite.context` in front matter). ' +
+        'Only paths listed in `qwrite.context` (or files directly inside a linked folder) can be read. Useful for inspecting related analysis scripts, data schemas, or notes.',
       inputSchema: {
-        path: z.string().min(1).describe('One of the linked local paths from `qwrite.links` (or a file inside a linked folder).'),
+        path: z.string().min(1).describe('One of the local paths from `qwrite.context` (or a file inside a linked folder).'),
         max_chars: z.number().int().min(500).max(60000).optional().describe('Maximum characters to return (default: 20000).'),
       },
     },
@@ -510,7 +507,7 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
         }
         const { links } = documentBackground(await doc.getMeta());
         const localLinks = links.filter((l) => !/^https?:\/\//i.test(l));
-        if (!localLinks.length) throw new Error('This document has no local linked files in Details > Background & linked material (`qwrite.links`).');
+        if (!localLinks.length) throw new Error('This document has no local files in Details > Context (`qwrite.context`).');
         const resolveLink = (p: string) => path.resolve(doc.dir, p);
         const norm = (p: string) => (process.platform === 'win32' ? p.toLowerCase() : p);
         const targetAbs = resolveLink(wanted.trim());
@@ -537,7 +534,7 @@ export function createMcpServer(ctx: AppContext, opts: { /** Default author of t
           }
         }
         if (!allowed) {
-          throw new Error(`Path "${wanted}" is not listed in this document's linked files (${localLinks.join(', ')}).`);
+          throw new Error(`Path "${wanted}" is not listed in this document's context (${localLinks.join(', ')}).`);
         }
 
         const st = await fs.promises.stat(targetAbs);

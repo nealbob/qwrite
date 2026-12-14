@@ -5,7 +5,7 @@ typography:
   base:
     family: Segoe UI
     size: 25pt
-    line-height: 1.32
+    line-height: 1.46
   headings:
     family: Segoe UI
     weight: bold

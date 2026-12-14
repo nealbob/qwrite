@@ -387,7 +387,8 @@ ${source}`;
     }
     if (ok && ext === 'docx') {
       try {
-        const next = unwrapDocxFloatTables(await fs.readFile(outPath));
+        const spec = await templateSpecFor(this.doc.dir, formatKey);
+        const next = unwrapDocxFloatTables(await fs.readFile(outPath), { captionLabel: spec?.captions.label ?? 'bold' });
         if (next) await fs.writeFile(outPath, next);
       } catch (e) {
         notes.push(`QWrite: could not take figures and tables out of Quarto's wrapper tables (${(e as Error).message}); the Word file is as Quarto wrote it.`);

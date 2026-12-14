@@ -5,7 +5,7 @@ typography:
   base:
     family: Segoe UI
     size: 24pt
-    line-height: 1.44
+    line-height: 1.6
   headings:
     family: Georgia
     weight: normal

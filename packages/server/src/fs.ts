@@ -115,7 +115,7 @@ export async function places(currentDir?: string): Promise<FsPlace[]> {
 
 /** List a directory: sub-folders plus .qmd/.md files. Empty `dir` lists the drives / root. */
 export async function listDir(dir: unknown, currentDir?: string, filter?: unknown): Promise<FsListResponse> {
-  const fileOk = filter === 'images' ? (n: string) => IMAGE_EXT.test(n) : filter === 'html' ? (n: string) => /\.html?$/i.test(n) : isDocPath;
+  const fileOk = filter === 'all' ? () => true : filter === 'images' ? (n: string) => IMAGE_EXT.test(n) : filter === 'html' ? (n: string) => /\.html?$/i.test(n) : isDocPath;
   const pl = await places(currentDir);
   if (dir === undefined || dir === null || dir === '') {
     return { dir: '', parent: null, entries: await roots(), places: pl };

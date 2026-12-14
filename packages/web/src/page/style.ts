@@ -22,8 +22,8 @@
  */
 import { parseFontSize, parseLength } from './lengths';
 import { paperSize, type Paper } from './paper';
-import type { ReferenceDocStyle, SectionAlign, TemplateCover, TemplateHeaderFooter, TemplateSpec } from '@qwrite/core/types';
-import { defaultCover, isSlideFormat, splitExtensionFormat } from '@qwrite/core';
+import type { ReferenceDocStyle, SectionAlign, TableBorders, TemplateCover, TemplateHeaderFooter, TemplateSpec } from '@qwrite/core/types';
+import { defaultCover, fontLineMetrics, isSlideFormat, splitExtensionFormat } from '@qwrite/core';
 
 export type PreviewTarget = 'pdf' | 'docx' | 'html';
 export type Engine = 'typst' | 'latex' | 'docx' | 'html' | 'slides';
@@ -73,16 +73,22 @@ export interface PageStyle {
   toc: { enabled: boolean; depth: number; title: string };
   columns: number;
   lang: string;
+  /** Where figure and table captions sit (`fig-cap-location` / `tbl-cap-location` / `cap-location`, else the template's). */
+  captions: { figure: CaptionPlace; table: CaptionPlace };
   /** Title-block presentation when the user asks to see it. */
   titleStyle: 'center' | 'left';
   /** The title's own style, when a Word reference document defines it (otherwise the CSS default for the engine). */
   title?: { sizePt: number; weight: number; font: string; color: string | null; align: 'left' | 'center' | 'right' | 'justify'; spaceAfterPt: number };
   /** The abstract's text size (a qwrite template's sizes.abstract). */
   abstractPt?: number;
+  /** Footnote text size (a qwrite template's sizes.footnote). */
+  footnotePt?: number;
+  /** Figure and table caption text size (template or reference doc). */
+  captionPt?: number;
   /** Sizes of a `::: {.title-block}`'s title, subtitle and notes (a qwrite template's title, subtitle and caption sizes). */
   titleBlockPt?: { title: number; subtitle: number; note: number };
-  /** Table text, when a Word reference document is read (otherwise the editor's defaults). */
-  table?: { fontPt: number | null; lineHeight: number | null; padTopPt: number | null; padBottomPt: number | null };
+  /** Table text and borders, from the template or Word reference document (otherwise editor defaults). */
+  table?: { fontPt: number | null; lineHeight: number | null; padTopPt: number | null; padBottomPt: number | null; borders?: TableBorders };
   /**
    * How a `::: {.cover}` div is drawn: the template's cover (or the default one) when the previewed format
    * comes from a qwrite template, whose filter makes the div a cover page; null otherwise (a plain div).
@@ -95,6 +101,17 @@ export interface PageStyle {
    * Typst print them. Undefined / null: only a page number at the foot (no template).
    */
   running?: { header: TemplateHeaderFooter; footer: TemplateHeaderFooter; sizePt: number } | null;
+}
+
+export type CaptionPlace = 'above' | 'below';
+
+/** The front matter over the template over Quarto's defaults (figures below, tables above). `margin` keeps the default. */
+function captionPlaces(s: Scope, spec: TemplateSpec | undefined): PageStyle['captions'] {
+  const place = (kind: 'fig' | 'tbl', dflt: CaptionPlace): CaptionPlace => {
+    const v = opt(s, `${kind}-cap-location`) ?? opt(s, 'cap-location');
+    return v === 'top' ? 'above' : v === 'bottom' ? 'below' : dflt;
+  };
+  return { figure: place('fig', spec?.captions.figure ?? 'below'), table: place('tbl', spec?.captions.table ?? 'above') };
 }
 
 export interface SlideView {
@@ -207,6 +224,7 @@ export function deriveSlideStyle(metaIn: Meta | null | undefined, templates?: Re
   const fontSizePt = has(s, 'fontsize') ? style.fontSizePt : spec ? spec.sizes.body : REVEAL_DEFAULT.fontPx;
   return {
     ...style,
+    captions: captionPlaces(s, spec),
     engine: 'slides',
     paged: true,
     paper: { name: 'slides', widthMm: w * PT_MM, heightMm: h * PT_MM },
@@ -384,9 +402,9 @@ export function derivePageStyle(
   const meta = isObj(metaIn) ? metaIn : {};
   const s = scopeFor(meta, target);
   const engine = s.engine;
-  const style = derivePlain(meta, s, target);
   const tname = s.key ? splitExtensionFormat(s.key)?.template : undefined;
   const spec = tname ? templates?.[tname] : undefined;
+  const style = { ...derivePlain(meta, s, target), captions: captionPlaces(s, spec) };
   // qwrite's export draws the Word cover as Typst does (cover.ts), so every format shows the same cover.
   const cover = spec ? (spec.cover ?? defaultCover(spec)) : null;
   if (engine === 'docx') {
@@ -395,7 +413,8 @@ export function derivePageStyle(
     const out = ref ? applyReferenceDoc(style, ref) : style;
     // The template's header and footer are in its reference.docx; a reference-doc of the front matter has its own.
     const running = spec && !refDoc ? { header: spec.header, footer: spec.footer, sizePt: spec.sizes.headerFooter } : null;
-    return { ...(spec && !has(s, 'number-sections') ? { ...out, sectionNumbers: { ...out.sectionNumbers, enabled: spec.headings.numbered } } : out), cover, running };
+    const withBorders = spec && out.table ? { ...out, table: { ...out.table, borders: spec.tables?.borders ?? 'booktabs' } } : out;
+    return { ...(spec && !has(s, 'number-sections') ? { ...withBorders, sectionNumbers: { ...withBorders.sectionNumbers, enabled: spec.headings.numbered } } : withBorders), ...(spec ? { footnotePt: spec.sizes.footnote } : {}), cover, running };
   }
   // Typst: a `page-numbering` in the front matter replaces the template's footer with Quarto's page number.
   const running =
@@ -470,7 +489,8 @@ function applyTemplate(base: PageStyle, spec: TemplateSpec, s: Scope): PageStyle
   if (!has(s, 'mainfont')) out.bodyFont = fontStack(spec.fonts.body, 'serif', base.bodyFont);
   if (!has(s, 'heading-family')) out.headingFont = fontStack(spec.fonts.heading, 'serif', base.headingFont);
   if (!has(s, 'monofont')) out.monoFont = fontStack(spec.fonts.mono, 'mono', base.monoFont);
-  if (!has(s, 'linestretch')) out.lineHeight = spec.spacing.lineExactPt != null ? spec.spacing.lineExactPt / body : WORD_LINE * (spec.spacing.line ?? 1);
+  const wordSingle = fontLineMetrics(spec.fonts.body).wordSingle;
+  if (!has(s, 'linestretch')) out.lineHeight = spec.spacing.lineExactPt != null ? spec.spacing.lineExactPt / body : wordSingle * (spec.spacing.line ?? 1);
   out.justify = spec.justify;
   out.paragraphGapEm = Math.max(spec.spacing.beforePt, spec.spacing.afterPt) / body;
   out.paragraphIndentEm = spec.spacing.indentPt / body;
@@ -491,8 +511,10 @@ function applyTemplate(base: PageStyle, spec: TemplateSpec, s: Scope): PageStyle
   if (!has(s, 'number-sections')) out.sectionNumbers = { ...base.sectionNumbers, enabled: spec.headings.numbered };
   if (base.engine === 'typst') out.title = { sizePt: spec.sizes.title, weight: 700, font: out.headingFont, color: null, align: 'center', spaceAfterPt: 18 };
   out.abstractPt = spec.sizes.abstract;
+  out.footnotePt = spec.sizes.footnote;
+  out.captionPt = spec.sizes.caption;
   out.titleBlockPt = { title: spec.sizes.title, subtitle: spec.sizes.subtitle, note: spec.sizes.caption };
-  out.table = { fontPt: spec.sizes.table, lineHeight: WORD_LINE * spec.spacing.tableLine, padTopPt: spec.spacing.tablePaddingPt, padBottomPt: spec.spacing.tablePaddingPt };
+  out.table = { fontPt: spec.sizes.table, lineHeight: wordSingle * spec.spacing.tableLine, padTopPt: spec.spacing.tablePaddingPt, padBottomPt: spec.spacing.tablePaddingPt, borders: spec.tables?.borders ?? 'booktabs' };
   return out;
 }
 
@@ -505,7 +527,8 @@ export function applyReferenceDoc(base: PageStyle, ref: ReferenceDocStyle): Page
   const { body } = ref;
   const bodyPt = body.sizePt > 0 ? body.sizePt : base.fontSizePt;
   const font = (name: string | null, dflt: 'serif' | 'sans', fallback: string) => (name ? fontStack(name, dflt, fallback) : fallback);
-  const lineHeight = body.lineMultiple != null ? WORD_LINE * body.lineMultiple : body.lineExactPt != null ? body.lineExactPt / bodyPt : base.lineHeight;
+  const wordSingle = fontLineMetrics(body.font).wordSingle;
+  const lineHeight = body.lineMultiple != null ? wordSingle * body.lineMultiple : body.lineExactPt != null ? body.lineExactPt / bodyPt : base.lineHeight;
   const h1 = ref.headings[0] ?? body;
   const italicLevel = ref.headings.findIndex((h) => h.italic);
   // Word puts the larger of one paragraph's space after and the next one's space before between them.
@@ -518,13 +541,14 @@ export function applyReferenceDoc(base: PageStyle, ref: ReferenceDocStyle): Page
       fontPt: ref.tableSizePt,
       lineHeight:
         ref.tableLineMultiple != null
-          ? WORD_LINE * ref.tableLineMultiple
+          ? wordSingle * ref.tableLineMultiple
           : ref.tableLineExactPt != null
             ? ref.tableLineExactPt / (ref.tableSizePt ?? bodyPt)
             : null,
       padTopPt: ref.tablePadTopPt,
       padBottomPt: ref.tablePadBottomPt,
     },
+    captionPt: ref.caption.sizePt > 0 ? ref.caption.sizePt : undefined,
     title: {
       sizePt: ref.title.sizePt > 0 ? ref.title.sizePt : bodyPt,
       weight: ref.title.bold ? 700 : 400,
@@ -549,12 +573,10 @@ export function applyReferenceDoc(base: PageStyle, ref: ReferenceDocStyle): Page
       styles: ref.headings.map((h) => (h.italic ? 'italic' : 'normal')),
       marginTopEm: h1.spaceBeforePt / (h1.sizePt || bodyPt),
       marginBottomEm: h1.spaceAfterPt / (h1.sizePt || bodyPt),
+      marginsEm: ref.headings.map((h) => [h.spaceBeforePt / (h.sizePt || bodyPt), h.spaceAfterPt / (h.sizePt || bodyPt)]),
     },
   };
 }
-
-/** Word's single line spacing as a multiple of the font size (roughly; it depends on the font). */
-const WORD_LINE = 1.2;
 
 function derivePlain(meta: Meta, s: Scope, target: PreviewTarget): PageStyle {
   const engine = s.engine;
@@ -610,7 +632,7 @@ function derivePlain(meta: Meta, s: Scope, target: PreviewTarget): PageStyle {
   // --- spacing / alignment -----------------------------------------------
   const stretch = Number(opt(s, 'linestretch'));
   const k = Number.isFinite(stretch) && stretch > 0.5 && stretch < 4 ? stretch : 1;
-  const base = { typst: 1.31, latex: 1.236, docx: 1.2, html: 1.5, slides: 1.3 }[engine];
+  const base = { typst: 1.31, latex: 1.236, docx: 1.22, html: 1.5, slides: 1.3 }[engine];
   const lineHeight = base * k;
   const justify = serifish;
   const indent = engine === 'latex' && truthy(opt(s, 'indent')) ? 1.5 : 0;
@@ -663,6 +685,7 @@ function derivePlain(meta: Meta, s: Scope, target: PreviewTarget): PageStyle {
     toc,
     columns,
     lang,
+    captions: captionPlaces(s, undefined),
     titleStyle: engine === 'html' ? 'left' : 'center',
   };
 }

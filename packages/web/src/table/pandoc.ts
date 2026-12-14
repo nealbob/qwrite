@@ -158,6 +158,36 @@ export function tailId(tail: PandocInline[]): string {
   return it ? it.raw.slice(1) : '';
 }
 
+/** Class names (without leading `.`) in a caption tail. */
+export function tailClasses(tail: PandocInline[]): string[] {
+  return tailItems(tail)
+    .filter((x) => x.kind === 'class')
+    .map((x) => x.raw.slice(1));
+}
+
+/** Add or remove a single `.class` in a caption tail. */
+export function setTailClass(tail: PandocInline[], cls: string, on: boolean): PandocInline[] {
+  const items = tailItems(tail);
+  const raw = `.${cls}`;
+  const i = items.findIndex((x) => x.kind === 'class' && x.raw === raw);
+  if (on) {
+    if (i >= 0) return tail;
+    items.push({ kind: 'class', raw });
+  } else {
+    if (i < 0) return tail;
+    items.splice(i, 1);
+  }
+  return itemsToTail(items);
+}
+
+/** Replace any class from `group` in a caption tail with `cls` (or remove all when null). */
+export function replaceTailClass(tail: PandocInline[], group: readonly string[], cls: string | null): PandocInline[] {
+  const drop = new Set(group.map((c) => `.${c}`));
+  const items = tailItems(tail).filter((x) => !(x.kind === 'class' && drop.has(x.raw)));
+  if (cls) items.push({ kind: 'class', raw: `.${cls}` });
+  return itemsToTail(items);
+}
+
 /** `tbl-colwidths` of a caption tail as numbers, or null. */
 export function tailColWidths(tail: PandocInline[]): number[] | null {
   const v = tailItems(tail).find((x) => x.kind === 'kv' && x.key === 'tbl-colwidths')?.value;
@@ -521,4 +551,11 @@ export function qwTableLabel(n: PMNode): string | null {
   const id = (n.attrs.pattr as PandocAttr)?.[0];
   if (id) return id;
   return tailId(n.attrs.capTail ?? []) || null;
+}
+
+/** Effective classes of a qwTable (from its Table attr and caption tail). */
+export function qwTableClasses(n: PMNode): string[] {
+  const own = ((n.attrs.pattr as PandocAttr | undefined)?.[1] ?? []) as string[];
+  const tail = tailClasses((n.attrs.capTail as PandocInline[]) ?? []);
+  return [...new Set([...own, ...tail])];
 }

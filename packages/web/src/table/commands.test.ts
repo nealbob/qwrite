@@ -5,7 +5,7 @@ import { undo, history } from '@tiptap/pm/history';
 import { EditorState as CMState } from '@codemirror/state';
 import { pmToBlocks } from '../pandoc/blocks';
 import { pandoc, schema } from '../pandoc/testutil';
-import { buildTable, guessHeader, numericAligns, parseTsv, setColumnAlign, toggleHeaderColumn, toggleHeaderRow, pasteCellsInTable, moveRow } from './commands';
+import { buildTable, currentTableAlign, currentTableBorder, guessHeader, isTableStriped, numericAligns, parseTsv, setColumnAlign, setTableAlign, setTableBorder, toggleHeaderColumn, toggleHeaderRow, toggleTableStriped, pasteCellsInTable, moveRow } from './commands';
 import { inserts } from '../source/commands';
 
 function stateWith(node = buildTable(schema, { rows: 3, cols: 3, header: true, caption: 'Prices', label: 'prices' })) {
@@ -68,6 +68,40 @@ describe('table commands', () => {
     expect(tableOf(u)).toEqual(tableOf(stateWith()));
     void before;
     cells = [];
+  });
+
+  it('pre-fills header placeholders so empty headers survive markdown round-trip', () => {
+    const t = tableOf(stateWith());
+    const headText = JSON.stringify(t.c[3][1][0]);
+    expect(headText).toContain('Column');
+    expect(headText).toContain('1');
+  });
+
+  it('sets per-table border styles, striped rows, and horizontal page alignment', () => {
+    let s = stateWith();
+    expect(currentTableBorder(s)).toBe('default');
+    expect(isTableStriped(s)).toBe(false);
+    expect(currentTableAlign(s)).toBe('center');
+
+    s = run(s, setTableBorder('bordered'));
+    expect(currentTableBorder(s)).toBe('bordered');
+    expect(JSON.stringify(tableOf(s).c[1][1])).toContain('.bordered');
+
+    s = run(s, toggleTableStriped);
+    expect(isTableStriped(s)).toBe(true);
+    expect(JSON.stringify(tableOf(s).c[1][1])).toContain('.striped');
+
+    s = run(s, setTableAlign('left'));
+    expect(currentTableAlign(s)).toBe('left');
+    expect(JSON.stringify(tableOf(s).c[1][1])).toContain('.tbl-align-left');
+
+    s = run(s, setTableAlign('center'));
+    expect(currentTableAlign(s)).toBe('center');
+    expect(JSON.stringify(tableOf(s).c[1][1])).not.toContain('tbl-align-');
+
+    s = run(s, setTableBorder('default'));
+    expect(currentTableBorder(s)).toBe('default');
+    expect(JSON.stringify(tableOf(s).c[1][1])).not.toContain('.bordered');
   });
 
   it('moves rows', () => {

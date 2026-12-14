@@ -15,6 +15,9 @@ code, pre, kbd, samp { font-family: "Consolas", monospace; }
 h1.title { font-size: 1.55em; }
 figcaption, .figure-caption, caption { font-size: 0.91em; }
 #quarto-document-content table { font-size: 0.91em; }
+#quarto-document-content table.tbl-align-left { margin-left: 0; margin-right: auto; }
+#quarto-document-content table.tbl-align-center { margin-left: auto; margin-right: auto; }
+#quarto-document-content table.tbl-align-right { margin-left: auto; margin-right: 0; }
 .footnotes { font-size: 0.82em; }
 /* captions.label: bold applies to Typst only (HTML captions have no separate label element). */
 body:has(.cover) #title-block-header, body:has(.title-block) #title-block-header { display: none; }
