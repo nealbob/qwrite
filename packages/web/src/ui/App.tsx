@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import type { DocController } from '../editor/controller';
 import { editorExtensions } from '../editor/extensions';
-import { ControllerContext, useAppState } from './context';
+import { ControllerContext, useAppState, useController } from './context';
 import { Toolbar } from './Toolbar';
 import { PageSheet } from './Page';
 import { LeftPanel, RightPanel, type SidePanelTab } from './SidePanel';
@@ -37,6 +37,34 @@ import { aiTab } from '../ai/AiTab';
 import { desktop } from '../desktop';
 import { useStore } from '../state/store';
 
+/**
+ * Shown in Visual mode when one or more non-code blocks could not be isolated by Pandoc
+ * (e.g. an unclosed `:::` fence or unsupported Markdown), giving the user a clear explanation
+ * and a one-click jump to that location in Source mode.
+ */
+function ParseFallbackBanner() {
+  const c = useController();
+  const mode = useAppState((s) => s.mode);
+  const blocks = useAppState((s) => s.payload?.blocks);
+  if (mode !== 'visual' || !blocks?.length) return null;
+  const locked = blocks.filter((b) => b.ast === null && b.kind !== 'code');
+  if (!locked.length) return null;
+  const first = locked[0];
+  const n = locked.length;
+  return (
+    <div className="qw-banner qw-banner-warn" role="status">
+      <span>
+        {n === 1 ? 'A section of this document' : `${n} sections of this document`} couldn't be rendered in Visual mode
+        (often due to an unclosed <code>:::</code> fence or complex Markdown) and {n === 1 ? 'is' : 'are'} shown as
+        read-only source below.
+      </span>
+      <button type="button" className="qw-banner-btn" onClick={() => void c.setMode('source', first.start)}>
+        Fix in Source mode
+      </button>
+    </div>
+  );
+}
+
 function Desk({ editor }: { editor: ReturnType<typeof useEditor> }) {
   const mode = useAppState((s) => s.mode);
   const loadError = useAppState((s) => s.loadError);
@@ -56,6 +84,7 @@ function Desk({ editor }: { editor: ReturnType<typeof useEditor> }) {
       )}
       {!loaded && !loadError && !noDocument && <div className="qw-banner">Loading…</div>}
       {loaded && <CodeTrustBanner />}
+      {loaded && <ParseFallbackBanner />}
       {noDocument && <StartScreen />}
       <PageSheet editor={editor} visible={mode === 'visual' && loaded} />
       {sourceOpened.current && (

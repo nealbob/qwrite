@@ -1,0 +1,320 @@
+---
+title: Getting Started with QWrite
+toc-depth: 2
+number-sections: true
+bibliography: references.bib
+format:
+  article-typst: default
+  article-docx: default
+  article-html: default
+author: Neal Hughes
+toc: false
+---
+
+
+::::: cover
+::: center
+[{{< meta title >}}]{.tb-title}
+:::
+
+&nbsp;
+
+::: center
+![](assets/qwrite.png){width="33%"}
+:::
+:::::
+
+::: toc-here
+:::
+
+{{< pagebreak >}}
+
+# Welcome 
+
+Welcome to **QWrite**! This document serves as both a brief manual for QWrite and a live editable demo. Feel free to edit the text, accept or reject changes, reply to comments,
+
+tweak styles, or export this file to PDF, Word, or HTML. You can always open a fresh copy from the **File** menu or the start screen later.
+
+::: {.callout-tip title="Two ways to work in QWrite"}
+-   **Familiar with Microsoft Word or Google Docs?** Stay in the **Visual editor** (@fig-editor_toggle). You can format text, insert figures and tables, review tracked changes, and adjust layout without ever looking at or using Markdown code.
+-   **Familiar with Quarto Markdown?** Toggle the **Source editor** button in the top toolbar (@fig-editor_toggle) at any time to see the plain `.qmd` file underneath.
+:::
+
+![Toggle between Visual editor and Source editor](assets/visual_source.gif){#fig-editor_toggle width="100%"}
+
+{{< pagebreak >}}
+
+# Purpose of QWrite {#sec-purpose}
+
+## Why QWrite?
+
+QWrite is a desktop Word-like visual editor for documents and presentations that is built on the Quarto Markdown (`.qmd`) format. QWrite attempts to achieve three things:
+
+1.  **A fully-featured visual document editing system:** in the style of Microsoft Word and Google docs, with track changes, comments, intuitive point-and-and click controls and (as much as possible) a What You See is What You Get (WYSIWYG) experience
+
+2.  **Adherence to the Quarto Markdown format:** with content stored in plain text (`.qmd`) and full access to the Quarto Markdown feature set including Markdown headings, captions, cross-references, citations, tables, latex equations, code blocks and execution.
+
+3.  **Seamless integration with AI:** ability for AI agents to connect with your document via MCP, and collaborate with you via track changes and comments as a human co-author would
+
+Most writing tools involve trade-offs: standard word processors are comfortable to read and write in, but their file formats (e.g., `.docx`) are harder for version control systems and AI to work with and important aspects of technical reports (e.g., equations, cross-references, citations etc.) can be difficult to insert and edit. Plain-text Latex and Markdown editors are well suited to technical documents, and are great for version control and AI, but often lack visual layout, track changes, and approachable formatting. QWrite tries to bridge this gap.
+
+In the spirit of the [Julia Programming Language](https://julialang.org/blog/2012/02/why-we-created-julia/), QWrite is all about being 'Greedy': why not have the best of Microsoft Word and the best of Quarto Markdown in one-place?
+
+## Key features
+
+-   **Human readable file format:** Your `.qmd` file stays plain text on your computer—compatible with `quarto render`, Git, and any other text or Markdown editor. QWrite documents are stored as folders containing, the `.qmd` source and related artefacts (e.g., images, references, templates etc.)
+-   **Visual and/or Source editing:** Switch between a formatted page view and syntax-highlighted Markdown whenever you like. Do everything in visual mode if you want to, or jump into source mode when that is more convenient.
+-   **Git-backed tracked changes and collaboration:** See word-level track-changes attributed to you, collaborators, or specific AI agents—without cluttering your `.qmd` file with markup or polluting your Git branch.
+Work entirely locally, or sync your document online to enable multi-author collaboration.
+
+<!-- -->
+
+-   **AI built into the workflow:** Connect Claude, Gemini, ChatGPT or other MCP-compatible AI agents, run scoped Quick Actions, leave `@ai` comments, and maintain a shared **Writing memory**.
+
+<!-- -->
+
+-   **One source, many outputs:** Export cleanly to PDF, Word (`.docx`), HTML, or for slide decks (Reveal.js and PowerPoint) using reusable QWrite templates.
+
+<!-- TODO: Replace with cropped screenshot of the QWrite workspace (left pane, visual page, right pane). -->
+
+![The QWrite workspace: Outline, Metadata, and Styles on the left; Visual/Source editor in the centre; AI, Changes, and Comments on the right.](assets/menu_panes.gif){#fig-workspace width="100%"}
+
+As shown in @fig-workspace, the workspace is organised into three areas: the left menu pane (**Outline**, **Metadata**, **Styles**), the visual or source editor in the centre, and the right menu pane (**Track changes**, **Comments**, **AI**).
+
+## Limitations of QWrite
+
+Of course while would like to be 'greedy' there are inevitably some trade-offs to manage:
+
+-   The QWrite Visual editor has been designed to offer Word-like experience, with the visual editor matching the page (i.e., printable output formats `.docx`, `.pdf`) as close as possible but it is not yet 100 per cent WYSIWYG, more like 90 per cent or What You See is **Almost **What you Get (WYSIAWYG). In practice, small differences in pagination can occur between the visual preview and the paged output formats (i.e., `.docx`, `.pdf`).
+
+<!-- -->
+
+-   Being based on Quarto Markdown, QWrite doesn't offer as much flexibility as Word and in terms of formatting. For example, Markdown forces the application of defined text styles (such as heading styles) preventing users from applying some custom formatting. While this limits flexibility, it adds "safety" (i.e., no more breaking the Table of Contents with non-styled headings).
+-   In order to offer a more Word-like experience QWrite applies some extensions to the underlying Quarto Markdown format, including a custom template system. This means that QWrite (`.qmd`) files have a little more detail than normal (e.g., cover pages, page breaks, and in-line comments etc.). this ensures a tighter mapping between the source and visual editor, such that users can access the same functionality in either mode.
+
+{{< pagebreak >}}
+
+# A brief introduction to Quarto Markdown {#sec-quarto-intro}
+
+[Quarto](https://quarto.org/) [@allaire2024quarto] is an open-source publishing system built on [Pandoc](https://pandoc.org/) [@macfarlane2024pandoc]. A Quarto document is simply a plain-text file ending in `.qmd` with two parts:
+
+1.  **YAML front matter** at the very top, fenced by `---` lines. This holds document metadata such as `title`, `author`, `date`, `bibliography`, and export `format` options. In QWrite, you can edit these fields using the **Metadata** tab on the left without memorising YAML syntax.
+2.  **Markdown body text** below it. Markdown uses lightweight punctuation for structure—`#` for headings, `**bold**`, `*italic*`, `-` for bullet lists, and `>` for block quotes.
+
+You do not need to learn Markdown to use QWrite—the toolbar and **Insert** menu write it for you—but knowing a handful of patterns can be helpful. Like similar Markdown editors QWrite supports use of Markdown syntax within the visual editor for convenience (e.g., type `# Heading text` for a new heading or type @ to insert a cross reference, see @tbl-markdown).
+
+| What you want   | Markdown syntax                   | How to do it in Visual mode                           |
+|:----------------|:----------------------------------|:------------------------------------------------------|
+| Section heading | `## Heading text`                 | Choose a heading from the **Paragraph style** menu    |
+| Bold / Italic   | `**bold**` and `*italic*`         | `Ctrl+B` / `Ctrl+I` or toolbar buttons                |
+| Metadata field  | `{{< meta title >}}`              | **Insert** menu; shown as a chip in Visual mode       |
+| Cross-reference | `@fig-workspace`, `@tbl-markdown` | **References** menu (updates numbering automatically) |
+| Citation        | `[@allaire2024quarto]`            | **References** menu or Zotero panel in **Metadata**   |
+| Callout box     | `::: {.callout-note} ... :::`     | **Insert** menu                                       |
+
+: Common Quarto Markdown elements and their Visual editor equivalents. {#tbl-markdown}
+
+&nbsp;
+
+Toggle to the **Source editor** to compare the Markdown code to the corresponding **Visual Editor **view. For more detail on the syntax read the [Quarto documentation](https://quarto.org/docs/authoring/markdown-basics.html).
+
+::: {.callout-note title="Executable code chunks"}
+Quarto can also run Python or R code chunks (`{python}`, `{r}`) during export and embed the resulting tables and charts directly into your PDF, Word, or HTML output. Under **Settings \> Code**, you can choose your Python/R environment, toggle code execution on or off, and control whether AI agents are permitted to run code when checking a render.
+:::
+
+------------------------------------------------------------------------
+
+# Styles, Figures, Tables, and Citations {#sec-writing}
+
+## Formatting and Styles
+
+Drawing on Quarto Markdown, QWrite involves some separation between **content** (headings, body paragraphs, block quotes, captions) and **styles** (fonts, margins, page size, colours).
+
+Open the **Styles** tab in the left pane to adjust:
+
+-   **Page:** paper size, orientation, and margins.
+-   **Fonts & Other sizes:** body font, heading font, monospace font, and sizes (using fonts installed on your computer).
+-   **Paragraphs & Headings:** line spacing, indentation, justification, and automatic section numbering.
+-   **Cover page, Header, and Footer:** running headers, page numbers, and cover layouts.
+
+Every document starts from a template (via **File \> New from template…** or **Change template…** in the Styles tab) and keeps its own copy of the styles in `_extensions/qwrite/`. When you export, QWrite automatically generates the matching Typst, Word (`reference.docx`), HTML CSS, and Reveal.js theme files so your output matches the page view.
+
+## Figures, Tables, and Cross-References
+
+Use the **Insert** menu (or paste an image directly) to add a figure. Give a figure a label starting with `fig-` (such as `#fig-workspace`) and a table a label starting with `tbl-` (such as `#tbl-markdown`).
+
+Once labelled, you can cross-reference them anywhere in the prose—like @fig-workspace in @sec-purpose or @tbl-markdown in @sec-quarto-intro. Quarto automatically numbers figures, tables, and sections and keeps every reference in sync if you reorder them.
+
+## Citations and Bibliographies
+
+QWrite reads standard `.bib` bibliography files (set in the **Metadata** tab) and integrates with **Zotero** (configured in **Settings** and accessible from the **Metadata** tab).
+
+To cite a source, use the **References** menu or type `@` in the editor to search your bibliography. For example, Quarto builds on Pandoc's Markdown and filter pipeline [@allaire2024quarto; @macfarlane2024pandoc]. When you export, Quarto formats the in-text citations and appends a formatted reference list at the end of the document.
+
+{{< pagebreak >}}
+
+# Collaboration: Tracked Changes, Comments, and Git {#sec-collaboration}
+
+QWrite is designed so multiple people—and multiple AI assistants—can edit the same `.qmd` file without stepping on each other's toes.
+
+## Tracked Changes Without Cluttering the File
+
+Unlike Word, QWrite never embeds tracked-change XML inside your document. Instead, it records every save, AI edit, and external edit in its own private Git history (`refs/qwrite/...`) and compares the current file against your last reviewed baseline.
+
+-   Use the **Review view** selector in the toolbar to switch between **All markup** (redlines), **No markup** (clean page), and **Authorship** (text tinted by who wrote each passage).
+-   Every author gets a distinct colour: you, each human collaborator, each AI agent (e.g. `Claude`, `Claude Code`, `Cursor`), and any **Outside edit** made in another editor.
+-   Click any change card in the right pane to **Accept** (moves your review baseline forward) or **Reject** (reverts that edit and logs your decision).
+
+::: {.callout-tip title="Try it now"}
+If you opened this guide with sample tracked changes enabled, try switching between **All markup**, **No markup**, and **Authorship** in the toolbar, then accept or reject one of the sample edits in the right pane.
+:::
+
+## Comments and `@ai` Mentions
+
+Comments are stored inline using CriticMarkup so they travel with the `.qmd` file and remain readable in plain text. Select any phrase and press `Ctrl+Alt+M` (or click **Comment**) to attach a note.
+
+You can address a comment to a person or directly to **`@ai`**. Here is a live example you can inspect and resolve right now:
+
+{==QWrite turns asynchronous comments into a lightweight review loop with both human co-authors and AI assistants.==}{>>@author to @ai (2026-12-14T09:00) #c1: Can we make this sentence a little punchier and mention that comments stay readable in plain text?<<}{>>@Claude (2026-12-14T09:02): Sure—how about: "Comments travel inside the plain-text file, letting humans and AI agents review and reply in the same thread." Let me know if you'd like me to apply that edit.<<}
+
+Try clicking that highlighted sentence to open the thread, add a reply, or resolve it. (In Source mode, you can hide raw CriticMarkup via **Settings \> Editor \> Hide comments**.)
+
+<!-- TODO: Replace with cropped screenshot of the Changes / Comments panel showing an author badge and @ai thread. -->
+
+## Working with Git (Without Breaking Your Repo)
+
+If you are a Git user, QWrite follows strict guardrails:
+
+-   **Your branch is untouched:** Autosaves and AI edits live on private `refs/qwrite/` refs—never on your checked-out branch, index, or staging area.
+-   **Explicit commits only:** QWrite never commits, pushes, pulls, or rebases automatically, and never lets an AI agent commit or push on your behalf.
+-   **Minimal diffs:** Saving only rewrites the lines you changed, preserving your line wrapping and Markdown conventions.
+
+{{< pagebreak >}}
+
+# Working with AI in QWrite {#sec-ai}
+
+QWrite treats AI as a visible, accountable co-author rather than a black box.
+
+## Connecting AI Agents (MCP Setup)
+
+Open **Settings \> Connections** (or click the Connections icon on the start screen) to see which AI apps are detected on your computer—such as **Claude Desktop**, **Claude Code**, or other MCP clients.
+
+-   Click **Connect** to configure QWrite's local MCP server (`qwrite mcp`) automatically, or **Copy config** to paste the setup into another MCP-compatible client.
+-   Once connected, the agent can read your open document, inspect your selection and comments, propose edits (which appear immediately as tracked changes under that agent's name), and check rendered output.
+
+## The AI Tab: Scope, Quick Actions, and Prompts
+
+Open the **AI** tab in the right pane to run tasks directly from QWrite:
+
+1.  **Scope bar (`Document` / `Section` / `Selection`):** Automatically adapts to what you have highlighted or which heading your cursor is in, with one-click manual override.
+2.  **Quick Actions:** Ready-made workflows including **Copyedit**, **Rewrite**, **First draft**, **Address comments**, and **Update writing memory**—plus any custom actions you add yourself. Each action has both **Run** (executes via your connected agent) and **Copy prompt** (copies a ready-to-paste prompt if you prefer another chat window).
+3.  **Free-text Prompt:** Write any custom instruction, pick a model **Tier** (`Default`, `Small`, `Medium`, `Large`), and run or copy it.
+
+## Writing Memory
+
+**Writing memory** helps AI assistants learn your voice, preferences, and house style so you don't repeat the same instructions in every document.
+
+-   Assistants read your memory before drafting and can suggest new rules via proposals—nothing is saved until you review and accept it under **Settings \> Writing memory** (or **File \> Writing memory…**).
+-   Memories are layered in three scopes:
+    -   **You** (`~/.qwrite/memory/`): your personal voice and style preferences.
+    -   **Template** (`<template>/memory/`): house rules for a specific journal, organisation, or genre (such as concise slide rules for talks).
+    -   **Project** (`.qwrite/memory/`): decisions specific to the current document.
+
+## AI as Collaborator and Writing Statistics
+
+Because every edit is attributed by author in QWrite's history, you always have a transparent record of human versus AI contributions:
+
+-   Switch the review view to **Authorship** to see colour-coded provenance across the page.
+-   Open the **Statistics** view to see word counts, section breakdowns, and **authorship statistics** showing the share of text written by you, collaborators, and each AI agent. (For presentations, Statistics also estimates talk time and flags slides that are missing speaker notes or overflowing.)
+
+![Demonstrate of AI quick action in QWrite: Copy-editing for typos using a small model (in this case Claude Haiku). AI edits appear with track changes.](assets/ai_demo.gif){#fig-ai_demo width="100%"}
+
+{{< pagebreak >}}
+
+# Saving, Exporting, and Sharing {#sec-saving}
+
+## Folders, Not Just Loose Files
+
+A QWrite document is best thought of as a **project folder**, not a single isolated file. Alongside your `.qmd` file, the folder may hold:
+
+-   `images/` or figure assets referenced in the document
+-   `references.bib` for citations
+-   `_extensions/qwrite/` for the document's styles and template files
+-   `.qwrite/` for review logs, attribution corrections, and project writing memory
+-   `.git/` for version history
+
+When you create a new document from the start screen, QWrite sets up a clean folder for you automatically. Keep related files inside that folder so links, figures, and exports stay portable.
+
+## Saved vs. Committed vs. Synced vs. Exported
+
+If you are new to Git or Quarto, @tbl-saving summarises the four actions you will see in QWrite:
+
+| Action             | Where it is                                  | What it does                                                                                                                                      |
+|:-------------------|:---------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------|
+| **Saved**          | Automatic (status bar)                       | Writes your edits to the `.qmd` file on disk and records a private tracked-change snapshot.                                                       |
+| **Commit changes** | Left pane **Source control** / **File** menu | Creates a clean Git checkpoint on your branch containing only the document and its supporting files.                                              |
+| **Sync**           | Left pane **Source control** / **File** menu | Commits if needed, pulls collaborators' commits from your Git remote, and pushes yours. Incoming edits appear as tracked changes by their author. |
+| **Export**         | **File \> Export**                           | Renders the `.qmd` through Quarto into a finished **PDF**, **Word (`.docx`)**, **HTML**, or **PowerPoint (`.pptx`)** file.                        |
+
+: How saving, committing, syncing, and exporting relate in QWrite. {#tbl-saving}
+
+## Exporting (PDF, HTML, Word)
+
+Choose **File \> Export** (or open **Reading view**) to render your document with Quarto:
+
+-   **PDF:** Typeset via Typst (fast, modern layout driven by your **Styles** tab).
+-   **Word (`.docx`):** Styled using your template's generated `reference.docx`, with an option to include pending QWrite changes as native Word tracked changes.
+-   **HTML:** Clean, responsive web page using your template's CSS and brand settings.
+
+## Sharing via a Git Remote
+
+To collaborate with colleagues across computers, connect the document's folder to a Git remote (such as GitHub, GitLab, or a local server) or use **File \> Clone repository…** to pull down an existing repository.
+
+-   Click **Sync** in the **Source control** panel to send and receive updates.
+-   Changes committed by colleagues arrive as tracked changes attributed to their name and colour—even when **Track changes** is turned off for your own typing.
+-   In **Settings \> Repository**, you can optionally share review state across computers or keep `.qwrite/` excluded from Git on your machine.
+
+{{< pagebreak >}}
+
+&nbsp;
+
+# Presentations {#sec-presentations}
+
+QWrite isn't just for papers and reports—it also edits **Quarto Reveal.js and PowerPoint slide decks** using the same `.qmd` workflow.
+
+Start a deck from the start screen (**New presentation**) or choose one of the bundled talk templates (`talk`, `talk-dark`, `talk-academic`, `talk-executive`, `talk-field`, `talk-studio`).
+
+## Editing Slides in QWrite
+
+When you open a presentation, QWrite automatically switches into deck mode:
+
+-   **One slide per sheet:** Headings (typically `##`) or horizontal rules (`---`) start a new slide. By default, **View \> One slide at a time** centres the current slide on screen; use `Page Up` / `Page Down` or the scroll wheel to move between slides.
+-   **Visual slide Outline:** The left **Outline** tab shows scaled previews of your slides—click to jump, or drag to reorder slides along with their content.
+-   **Overflow warning:** If a slide has too much content to fit, QWrite marks the slide edge with a red line and shades the overflow so you can trim it before presenting.
+-   **Slide menu:** Adds **New slide**, **New section**, **Appears on a click** (`::: {.fragment}`), **List one item at a time** (`::: {.incremental}`), **Two columns**, and **Speaker notes**.
+-   **Speaker notes pane:** A collapsible pane beneath the slide edits that slide's `::: notes` block in plain text without cluttering the slide itself.
+-   **Slide styles:** The **Styles** tab adapts to decks, letting you configure aspect ratio, slide numbers, footer, logo, transitions, and title-slide colours.
+
+## Presenting and Exporting Decks
+
+-   Click **Presentation mode** in the toolbar to render and present full-screen Reveal.js slides (press `S` for Reveal.js presenter view with speaker notes and timer; `Esc` to exit).
+-   Choose **File \> Export** to produce:
+    -   **HTML (Reveal.js slides):** Self-contained interactive web deck.
+    -   **PowerPoint (`.pptx`):** Styled from a generated `reference.pptx` matching your QWrite deck's fonts, colours, and aspect ratio.
+    -   **PDF:** Print-ready slide handout.
+
+{{< pagebreak >}}
+
+# Next Steps {#sec-next}
+
+Now that you've toured the workspace:
+
+1.  Toggle between **Visual editor** and **Source editor** to see how this document is written.
+2.  Open **Styles** in the left pane and change a font or margin to watch the page update live.
+3.  Click the highlighted comment in @sec-collaboration and try resolving it.
+4.  Choose **File \> Export** to build a PDF or Word copy of this guide.
+5.  Open **Settings \> Connections** to connect your preferred AI assistant, then start a real project from **File \> New document**.
+
+{{< pagebreak >}}
+
+# References {#sec-references}

@@ -93,3 +93,47 @@ describe('controller: unsaved edits vs. queued reloads', () => {
     c.dispose();
   });
 });
+
+describe('controller: insertPageBreak cursor placement', () => {
+  const setupDoc = (text: string) => {
+    server.text = text;
+    const c = new DocController();
+    const ed = fakeEditor();
+    ed.view.focus = () => {};
+    c.store.set({ payload: payload(server.text) });
+    c.attachEditor(ed);
+    return { c, ed };
+  };
+
+  const types = (ed: ReturnType<typeof fakeEditor>) => {
+    const out: string[] = [];
+    ed.state.doc.forEach((n: any) => out.push(n.type.name === 'pageBreak' ? 'pageBreak' : `${n.type.name}:${n.textContent}`));
+    return out;
+  };
+
+  it('inserts before a paragraph when cursor is at offset 0 (e.g. start of paragraph below a heading)', () => {
+    const { c, ed } = setupDoc('# Heading\n\nBody paragraph.\n\n');
+    const secondStart = ed.state.doc.child(0).nodeSize + 1; // offset 0 inside Body paragraph
+    ed.view.dispatch(ed.state.tr.setSelection(TextSelection.create(ed.state.doc, secondStart)));
+    c.insertPageBreak();
+    expect(types(ed)).toEqual(['heading:Heading', 'pageBreak', 'paragraph:Body paragraph.']);
+    c.dispose();
+  });
+
+  it('inserts after a heading when cursor is at the end of the heading', () => {
+    const { c, ed } = setupDoc('# Heading\n\nBody paragraph.\n\n');
+    const endOfHeading = ed.state.doc.child(0).nodeSize - 1;
+    ed.view.dispatch(ed.state.tr.setSelection(TextSelection.create(ed.state.doc, endOfHeading)));
+    c.insertPageBreak();
+    expect(types(ed)).toEqual(['heading:Heading', 'pageBreak', 'paragraph:Body paragraph.']);
+    c.dispose();
+  });
+
+  it('splits a paragraph when cursor is in the middle', () => {
+    const { c, ed } = setupDoc('Hello world.\n\n');
+    ed.view.dispatch(ed.state.tr.setSelection(TextSelection.create(ed.state.doc, 7))); // after "Hello "
+    c.insertPageBreak();
+    expect(types(ed)).toEqual(['paragraph:Hello ', 'pageBreak', 'paragraph:world.']);
+    c.dispose();
+  });
+});

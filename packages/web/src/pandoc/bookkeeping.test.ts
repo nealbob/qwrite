@@ -88,10 +88,13 @@ describe('keep / edited / new / deleted bookkeeping', () => {
     expect(kind(t.items())).toEqual(['keep:y', 'keep:a', 'new', 'keep:b', 'keep:fn', 'keep:c']);
   });
 
-  it('empty new paragraphs are not sent', () => {
+  it('empty new paragraphs persist as blank-line markers', () => {
     const t = setup(base());
     t.apply((s) => s.tr.insert(s.doc.content.size, schema.nodes.paragraph.create()));
-    expect(kind(t.items())).toEqual(['keep:y', 'keep:a', 'keep:b', 'keep:fn', 'keep:c']);
+    const items = t.items();
+    expect(kind(items)).toEqual(['keep:y', 'keep:a', 'keep:b', 'keep:fn', 'keep:c', 'new']);
+    const added = items[items.length - 1] as { ast: any[] };
+    expect(added.ast).toEqual([{ t: 'Para', c: [{ t: 'Str', c: '\u00a0' }] }]);
   });
 
   it('deleting a block omits it; hidden blocks follow the nearest present predecessor', () => {

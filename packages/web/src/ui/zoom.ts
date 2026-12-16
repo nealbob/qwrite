@@ -46,6 +46,8 @@ export function installZoom(c: DocController): () => void {
   let last = 0;
   const onWheel = (e: WheelEvent) => {
     if (!(e.ctrlKey || e.metaKey) || !c.store.get().payload) return;
+    // Let the proof pane handle its own Ctrl/⌘ + wheel zoom.
+    if (e.target instanceof Element && e.target.closest('.qw-proof')) return;
     e.preventDefault();
     const now = performance.now();
     if (now - last > 400) acc = 0;

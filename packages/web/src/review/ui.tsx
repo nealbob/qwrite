@@ -23,6 +23,7 @@ import { mentionsAi } from './mentions';
 import { dateTime, rationale, relTime,showMine, threadForAi, threadIsAi, waitingForAi, type ReviewState, type ReviewView } from './review';
 import { byFilter, commentAuthors, countsByAuthor, threadMatchesFilter, type AuthorBook } from './authors';
 import { PageStatus } from '../ui/Page';
+import { ProofStatus } from '../proof/ProofPane';
 import { ContextMenu } from '../ui/ContextMenu';
 import './review.css';
 import { openStats } from '../stats/store';
@@ -1206,6 +1207,7 @@ export function StatusBar({ editor }: { editor: Editor | null }) {
         </span>
       )}
       <div className="qw-tb-spacer" />
+      <ProofStatus />
       {loaded && <PresentButton />}
       <span className={connected ? 'qw-conn' : 'qw-conn is-off'}>{connected ? '● Connected' : '○ Not connected'}</span>
     </footer>

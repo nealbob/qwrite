@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import { EditorContent } from '@tiptap/react';
 import { Selection } from '@tiptap/pm/state';
 import type { Editor } from '@tiptap/core';
@@ -27,6 +28,9 @@ import { deckHasCover } from '../page/deck';
 import { metaFieldChanged, registerMetaField } from '../find/metaFind';
 import { exitTrailingColumns } from '../editor/columns';
 import { exitTrailingTable } from '../table/commands';
+import { tocEnabled } from '../page/frontmatter';
+import { MenuView, type MenuItem } from './ContextMenu';
+import { Settings2 } from 'lucide-react';
 import '../page/page.css';
 
 const mod = isMac ? '⌘' : 'Ctrl';
@@ -352,6 +356,26 @@ function AddTitle() {
 }
 
 /**
+ * On a qwrite template the front matter's title is not printed (the exports agree): "Add title" writes a
+ * `::: {.title-block}` with it into the text. Hidden once the document has a title block or a cover (page.css).
+ */
+function AddTitleBlock() {
+  const c = useController();
+  return (
+    <button
+      type="button"
+      className="qw-title-add"
+      contentEditable={false}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => void c.insertTitleBlock()}
+      title="Add a title block to the text: the title, authors and date from the front matter, as printed"
+    >
+      Add title
+    </button>
+  );
+}
+
+/**
  * The title block as the selected format would print it. The title itself is always shown (and
  * editable) when the front matter has one; the rest (subtitle, authors, date, abstract) only with
  * View > "Show authors and date (as printed)". Plain-text values are edited in place; the others
@@ -470,17 +494,104 @@ function TitleBlock({ meta, showRest }: { meta: Record<string, unknown>; showRes
   );
 }
 
-/** A generated, clickable table of contents (uses the same outline and numbers as the side panel). */
-function Toc({ editor, depth, title, numbered, withPages }: { editor: Editor | null; depth: number; title: string; numbered: boolean; withPages: boolean }) {
+/** Quarto's own default title (English), which the exports print. */
+const TOC_TITLE = 'Table of contents';
+
+/**
+ * Does the document use qwrite styles (`<name>-docx` etc.)? Their filter places a `::: {.toc-here}` div, and
+ * prints the title only where the document writes it (a cover or `::: {.title-block}`), never from the front matter.
+ */
+export function usesQwriteStyles(meta: Record<string, unknown> | undefined): boolean {
+  const f = meta?.format;
+  const keys = Array.isArray(f) ? f.flatMap((e) => (e && typeof e === 'object' ? Object.keys(e) : typeof e === 'string' ? [e] : [])) : f && typeof f === 'object' ? Object.keys(f) : typeof f === 'string' ? [f] : [];
+  return keys.some((k) => /-(docx|typst|html|pdf)$/.test(k));
+}
+
+/**
+ * A generated, clickable table of contents (uses the same outline and numbers as the side panel). Its settings
+ * (levels, title, where it goes, off) are on the hover button and on right-click; a double-click renames it.
+ * `placedAt`: the position of its `::: {.toc-here}` div, when it is placed in the text.
+ */
+function Toc({ editor, depth, title, numbered, withPages, placedAt }: { editor: Editor | null; depth: number; title: string; numbered: boolean; withPages: boolean; placedAt?: () => number | undefined }) {
+  const c = useController();
   const outline = useAppState((s) => s.derived.outline);
   const meta = useAppState((s) => s.payload?.meta) as Record<string, unknown> | undefined;
   const layout = useStore(pageLayout, (l) => l);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [renaming, setRenaming] = useState(false);
   const items = outline.filter((h) => h.level <= depth);
   if (!items.length) return null;
   const go = (pos: number) => editor?.chain().focus().setTextSelection(pos + 1).scrollIntoView().run();
+  const save = (set: Record<string, unknown>, unset: string[] = []) =>
+    void c.saveFrontMatter(set, unset).catch((e) => c.toast(e instanceof Error ? e.message : String(e)));
+  /** Quarto's `toc:` off: at the top level here; under a format it is the writer's to change. */
+  const tocOff = () => {
+    if (!tocEnabled(meta)) return;
+    if (meta && 'toc' in meta) save({}, ['toc']);
+    else c.toast('The table of contents is turned on under format: in the front matter; remove toc: there.');
+  };
+  const placed = !!placedAt;
+  const levels: MenuItem[] = [1, 2, 3, 4, 5].map((n) => ({
+    label: `${n === depth ? '✓ ' : '\u2003'}${n === 1 ? 'Level 1 headings' : `Levels 1–${n}`}`,
+    run: () => save({ 'toc-depth': n }),
+  }));
+  const menuItems: MenuItem[] = [
+    { label: 'Levels shown', sub: levels },
+    { label: 'Rename…', hint: 'double-click', run: () => setRenaming(true) },
+    'sep',
+    ...(placed ? [{ label: 'Move to the cursor', hint: 'click there first', run: () => c.insertToc(true) }] : []),
+    { label: 'Remove table of contents', run: () => (placed ? c.removeToc() : tocOff()) },
+  ];
+  const finishRename = (v: string) => {
+    setRenaming(false);
+    const t = v.trim();
+    if (t === title) return;
+    if (!t || t === TOC_TITLE) {
+      if (meta && 'toc-title' in meta) save({}, ['toc-title']);
+    } else save({ 'toc-title': t });
+  };
   return (
-    <nav className="qw-toc" contentEditable={false} aria-label="Table of contents (generated)">
-      <div className="qw-toc-title">{title}</div>
+    <nav
+      className="qw-toc"
+      contentEditable={false}
+      aria-label="Table of contents (generated)"
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setMenu({ x: e.clientX, y: e.clientY });
+      }}
+    >
+      {renaming ? (
+        <input
+          className="qw-toc-title qw-toc-title-input"
+          defaultValue={title}
+          autoFocus
+          aria-label="Title of the table of contents"
+          onFocus={(e) => e.currentTarget.select()}
+          onBlur={(e) => finishRename(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === 'Enter') e.currentTarget.blur();
+            else if (e.key === 'Escape') setRenaming(false);
+          }}
+        />
+      ) : (
+        <div className="qw-toc-title" title="Double-click to rename" onDoubleClick={() => setRenaming(true)}>
+          {title}
+        </div>
+      )}
+      <button
+        type="button"
+        className="qw-toc-opts"
+        title="Table of contents options (or right-click)"
+        aria-label="Table of contents options"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          setMenu({ x: r.left, y: r.bottom + 2 });
+        }}
+      >
+        <Settings2 aria-hidden size={14} />
+      </button>
       <ul>
         {items.map((h, i) => (
           <li key={i} style={{ paddingLeft: `${(h.level - 1) * 1.5}em` }}>
@@ -499,6 +610,8 @@ function Toc({ editor, depth, title, numbered, withPages }: { editor: Editor | n
           </li>
         ))}
       </ul>
+      {/* In the body: the page sheet is scaled (a transform), which would move a fixed menu. */}
+      {menu && createPortal(<MenuView menu={{ ...menu, items: menuItems }} onClose={() => setMenu(null)} />, document.body)}
     </nav>
   );
 }
@@ -507,17 +620,16 @@ function Toc({ editor, depth, title, numbered, withPages }: { editor: Editor | n
  * A `::: {.toc-here}` div: the table of contents where the writer put it (cover.ts makes it a Word TOC
  * field, Typst's outline, an HTML list). Depth and title from `toc-depth` / `toc-title`.
  */
-export function PlacedToc({ editor }: { editor: Editor | null }) {
+export function PlacedToc({ editor, getPos }: { editor: Editor | null; getPos?: () => number | undefined }) {
   const meta = useAppState((s) => s.payload?.meta) as Record<string, unknown> | undefined;
   const paging = useStore(pageConfig, (c) => c.paging);
   // Numbers only when the previewed format numbers its sections (the page sheet sets secDepth).
   const numbered = useStore(pageConfig, (c) => c.secDepth > 0);
   const depth = Number(metaString(meta?.['toc-depth'])) || 3;
-  // Quarto's own default title (English), which the exports print.
-  const title = metaString(meta?.['toc-title']) || 'Table of contents';
+  const title = metaString(meta?.['toc-title']) || TOC_TITLE;
   return (
     <div className="qw-toc-placed" contentEditable={false}>
-      <Toc editor={editor} depth={depth} title={title} numbered={numbered} withPages={paging} />
+      <Toc editor={editor} depth={depth} title={title} numbered={numbered} withPages={paging} placedAt={getPos ?? (() => undefined)} />
     </div>
   );
 }
@@ -723,8 +835,11 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
           if (!exitTrailingColumns(editor.view) && !exitTrailingTable(editor.view)) editor.chain().focus('end').run();
         }}
       >
-        {meta && !deckCover && <TitleBlock meta={meta} showRest={prefs.titleBlock} />}
-        {style.toc.enabled && <Toc editor={editor} depth={style.toc.depth} title={style.toc.title} numbered={style.sectionNumbers.enabled} withPages={paging} />}
+        {meta && !deckCover && (style.slides || !usesQwriteStyles(meta) ? <TitleBlock meta={meta} showRest={prefs.titleBlock} /> : <AddTitleBlock />)}
+        {/* On a qwrite template only a ::: {.toc-here} div in the text makes a table of contents (the exports agree). */}
+        {style.toc.enabled && (style.slides || !usesQwriteStyles(meta as Record<string, unknown> | undefined)) && (
+          <Toc editor={editor} depth={style.toc.depth} title={style.toc.title} numbered={style.sectionNumbers.enabled} withPages={paging} />
+        )}
         <EditorContent editor={editor} />
         <ReferencesSection />
         <FootnotesSection editor={editor} paged={paging && !style.slides} />

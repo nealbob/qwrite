@@ -18,7 +18,7 @@ figcaption, .figure-caption, caption { font-size: 0.92em; }
 #quarto-document-content table.tbl-align-center { margin-left: auto; margin-right: auto; }
 #quarto-document-content table.tbl-align-right { margin-left: auto; margin-right: 0; }
 .footnotes { font-size: 0.83em; }
-body:has(.cover) #title-block-header, body:has(.title-block) #title-block-header { display: none; }
+#title-block-header { display: none; }
 .title-block { text-align: center; margin: 0 0 2em; }
 #quarto-document-content .title-block p, .title-block p { text-align: center; text-indent: 0; margin: 0 0 0.4em; }
 .tb-title { display: block; font-family: "Times New Roman", serif; font-size: 1.5em; font-weight: 700; line-height: 1.2; color: #000000; }

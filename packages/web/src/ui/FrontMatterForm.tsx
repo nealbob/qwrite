@@ -77,8 +77,8 @@ interface UndoStep {
 
 /**
  * Edit the YAML front matter (saved via PATCH /api/doc/frontmatter): only the fields changed are sent. A field
- * saves itself when you press Enter or leave it (a checkbox, list or remove button at once); Undo takes back the
- * saves one at a time.
+ * saves itself when you press Enter or leave it (a checkbox, list or remove button at once); Ctrl+Z in the form
+ * takes back the saves one at a time (while a field still has unsaved typing, Ctrl+Z undoes that typing instead).
  */
 export function FrontMatterForm() {
   const c = useController();
@@ -266,6 +266,13 @@ export function FrontMatterForm() {
         if (row && row.contains(e.relatedTarget as Node | null)) return;
         if (changed) void save();
       }}
+      onKeyDown={(e) => {
+        // Ctrl+Z takes back the last saved change, unless there is unsaved typing for the field's own undo.
+        if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z') return;
+        if (changed || !undo.length) return;
+        e.preventDefault();
+        void undoLast();
+      }}
     >
       {tailored('title') && (
         <label>
@@ -364,14 +371,7 @@ export function FrontMatterForm() {
           requestSave();
         }} />
       {err && <p className="qw-error-text">{err}</p>}
-      <div className="qw-row qw-fm-status">
-        <button className="qw-btn" type="button" disabled={!undo.length || busy} onClick={() => void undoLast()} title="Take back the last change to the details">
-          Undo
-        </button>
-        <span className="qw-muted qw-small" aria-live="polite">
-          {busy ? 'Saving…' : saved ? 'Saved' : 'Changes save when you press Enter or leave a field.'}
-        </span>
-      </div>
+      <span className="qw-visually-hidden" aria-live="polite">{busy ? 'Saving…' : saved ? 'Saved' : ''}</span>
     </form>
   );
 }
@@ -389,7 +389,14 @@ function GenericField(props: {
   const text = typeof value === 'string' ? value : '';
   const head = (
     <div className="qw-fm-head">
-      <span className="qw-fm-key">{x.key}</span>
+      {x.kind === 'boolean' && !removed ? (
+        <label className="qw-fm-check">
+          {x.key}
+          <input type="checkbox" checked={value === true} onChange={(e) => onChange(e.target.checked)} />
+        </label>
+      ) : (
+        <span className="qw-fm-key">{x.key}</span>
+      )}
       {x.kind === 'list' && <span className="qw-muted qw-small">(one per line)</span>}
       {removed ? (
         <button type="button" className="qw-link-btn qw-small" onClick={() => onRemove(false)}>
@@ -421,11 +428,7 @@ function GenericField(props: {
       );
       break;
     case 'boolean':
-      control = (
-        <label className="qw-fm-check">
-          <input type="checkbox" checked={value === true} onChange={(e) => onChange(e.target.checked)} /> {value === true ? 'true' : 'false'}
-        </label>
-      );
+      control = null; // the checkbox sits beside the name, in the head
       break;
     case 'number':
       control = <input className="qw-input" type="number" step="any" value={text} onChange={(e) => onChange(e.target.value)} aria-label={x.key} />;

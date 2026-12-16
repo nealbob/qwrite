@@ -95,7 +95,7 @@ describe('cover generators', () => {
 
   it('HTML: hides the title block and styles the cover', () => {
     const css = coverCss(s);
-    expect(css).toContain('body:has(.cover) #title-block-header, body:has(.title-block) #title-block-header { display: none; }');
+    expect(css).toContain('#title-block-header { display: none; }');
     expect(css).toContain('background: var(--qw-cover-bg, #1F3A5F);');
     // The template's image placement is the default; a cover block's class switches it.
     expect(css).toContain('.cover:not(.qw-cover-pagewidth):not(.qw-cover-fullwidth) img.qw-cover-image { position: absolute;');
@@ -135,7 +135,7 @@ describe('title block written in the document (::: {.title-block})', () => {
     expect(typ).toContain('size: 17pt');
     const w = docxCoverStyles(s);
     for (const id of ['BlockTitle', 'BlockSubtitle', 'BlockAuthor', 'BlockNote', 'AbstractHeading', 'BlockAbstract']) expect(w[id]).toContain(`w:styleId="${id}"`);
-    expect(coverCss(s)).toContain('body:has(.title-block) #title-block-header { display: none; }');
+    expect(coverCss(s)).toContain('#title-block-header { display: none; }');
     const styles =
       '<w:styles><w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title" /><w:rPr><w:b /><w:sz w:val="56" /></w:rPr></w:style>' +
       '<w:style w:type="paragraph" w:styleId="BodyText"><w:name w:val="Body Text" /></w:style></w:styles>';

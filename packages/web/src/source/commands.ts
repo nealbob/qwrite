@@ -375,6 +375,16 @@ export const inserts = {
     const at = line.text.trim() === '' ? line.from : line.to;
     return block('::: {#refs}\n:::', '', {})(state.update({ selection: { anchor: at } }).state);
   },
+  /** `::: {.toc-here}`: the table of contents goes here (a qwrite template); an existing one is selected. */
+  tocDiv: (): SourceCommand => (state) => {
+    const doc = state.doc;
+    const existing = /^[ \t]{0,3}:{3,}[ \t]*(\{[^}\n]*\.toc-here\b[^}\n]*\}|toc-here)[ \t]*$/m.exec(doc.toString());
+    if (existing) return { selection: { anchor: existing.index, head: existing.index + existing[0].length }, scrollIntoView: true };
+    let line = doc.lineAt(state.selection.main.head);
+    if (line.text.trim() !== '') while (line.number < doc.lines && doc.line(line.number + 1).text.trim() !== '') line = doc.line(line.number + 1);
+    const at = line.text.trim() === '' ? line.from : line.to;
+    return block('::: {.toc-here}\n:::', '', {})(state.update({ selection: { anchor: at } }).state);
+  },
   /** Line block: `| ` in front of every selected line (or one empty `| ` line). */
   lineBlock: (): SourceCommand => (state) => {
     if (state.selection.main.empty) return block('| ', '', {})(state);

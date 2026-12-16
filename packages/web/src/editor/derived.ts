@@ -61,6 +61,8 @@ export interface Derived {
   citeRaws: string[];
   /** Position of the first `::: {#refs}` div (refsBlock, or a div with id refs), else null. */
   refsPos: number | null;
+  /** Position of the first `::: {.toc-here}` div (the placed table of contents), else null. */
+  tocPos: number | null;
 }
 
 export function xrefKind(key: string): XrefKind | null {
@@ -109,6 +111,7 @@ export function computeDerived(doc: PMNode): Derived {
   const footnotes: number[] = [];
   const citeRaws: string[] = [];
   let refsPos: number | null = null;
+  let tocPos: number | null = null;
   const seenRaw = new Set<string>();
   const counters: Record<XrefKind, number> = { fig: 0, tbl: 0, eq: 0, sec: 0, lst: 0 };
   const sec = [0, 0, 0, 0, 0, 0];
@@ -142,10 +145,14 @@ export function computeDerived(doc: PMNode): Derived {
       case 'refsBlock':
         if (refsPos === null) refsPos = pos;
         break;
+      case 'tocBlock':
+        if (tocPos === null) tocPos = pos;
+        break;
       case 'div':
       case 'callout': {
         const id = a.pattr?.[0] as string;
         if (id === 'refs' && refsPos === null) refsPos = pos;
+        if (tocPos === null && (a.pattr?.[1] as string[] | undefined)?.includes('toc-here')) tocPos = pos;
         const k = id ? xrefKind(id) : null;
         if (k === 'fig' || k === 'tbl') add(id, k, pos, node.textContent.slice(0, 80));
         break;
@@ -177,7 +184,7 @@ export function computeDerived(doc: PMNode): Derived {
     }
     return true;
   });
-  return { xrefs, outline, footnotes, citeRaws, refsPos };
+  return { xrefs, outline, footnotes, citeRaws, refsPos, tocPos };
 }
 
 /** Display text of a cross-reference cite, e.g. 'Figure 2' or 'Figures 1, 2'. */

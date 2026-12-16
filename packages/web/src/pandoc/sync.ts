@@ -194,6 +194,15 @@ export function syncWithServer(
     const untouched =
       startsOk && endsOk && ks.length === sentGap.length && ks.every((idx, n) => sameAst(curNodes[idx], sentGap[n]));
     if (!untouched) continue;
+    // Never delete an empty paragraph that currently holds the user's cursor.
+    if (
+      newNodes.length === 0 &&
+      sentGap.every((n) => n.type.name === 'paragraph' && n.childCount === 0) &&
+      tr.selection.from >= from &&
+      tr.selection.to <= to
+    ) {
+      continue;
+    }
     // Same shape: patch inside each node so the cursor stays where it is.
     const sameShape = newNodes.length === ks.length && newNodes.every((n, i) => n.type === curNodes[ks[i]].type);
     replacements.push({ from, to, nodes: newNodes, inner: sameShape ? ks.map((idx) => curNodes[idx]) : undefined });

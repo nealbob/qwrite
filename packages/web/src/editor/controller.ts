@@ -20,7 +20,7 @@ import { syncWithServer } from '../pandoc/sync';
 import { createAppStore, type AppStore, type PopoverTarget } from '../state/app';
 import { computeDerived, isUnnumberedSec, isXrefCite } from './derived';
 import { buildCitations, citeMarkdown, citeNodeData, keyRef, nextStyle, parseCite, type CiteModel } from './citeModel';
-import { insertRefsTr } from './refs';
+import { findTocHere, insertRefsTr, insertTocTr } from './refs';
 import { allSuggestions, type SuggestMatch } from './suggest';
 import { EMPTY_ATTR, bumpAsset, fileUrl } from './schema';
 import { ReviewController } from '../review/review';
@@ -535,9 +535,12 @@ export class DocController {
     });
   }
 
-  async setMode(mode: 'visual' | 'source'): Promise<void> {
+  async setMode(mode: 'visual' | 'source', sourceOffset?: number): Promise<void> {
     const cur = this.store.get().mode;
-    if (mode === cur) return;
+    if (mode === cur) {
+      if (mode === 'source' && sourceOffset !== undefined) this.sourceView?.goTo(sourceOffset);
+      return;
+    }
     this.openPopover(null);
     if (mode === 'source') {
       await this.flush();
@@ -545,7 +548,7 @@ export class DocController {
       if (!payload) return;
       this.sourceText = payload.text;
       this.sourceDirty = false;
-      this.sourceCursor = this.blockOffsetAtSelection();
+      this.sourceCursor = sourceOffset ?? this.blockOffsetAtSelection();
       this.store.set({ mode, popover: null });
     } else {
       await this.flushSource();
@@ -1000,6 +1003,54 @@ export class DocController {
   }
 
   /**
+   * The title block written in the document (`::: {.title-block}`): on a qwrite template the title is printed
+   * only where the document writes it. Placed first in the text (after a cover, if any), with the title,
+   * subtitle, authors and date as `{{< meta >}}` fields; a document without a title gets `title: Title`.
+   * When there is one already, the cursor goes to it.
+   */
+  async insertTitleBlock(): Promise<void> {
+    const editor = this.editor;
+    if (!editor) return;
+    const isDiv = (n: PMNode | null | undefined, cls: string) => n?.type.name === 'div' && ((n.attrs.pattr as [string, string[]] | undefined)?.[1] ?? []).includes(cls);
+    let existing = -1;
+    let after = 0;
+    editor.state.doc.forEach((n, off, i) => {
+      if (existing < 0 && isDiv(n, 'title-block')) existing = off;
+      if (i === 0 && isDiv(n, 'cover')) after = n.nodeSize;
+    });
+    if (existing >= 0) {
+      editor.view.dispatch(editor.state.tr.setSelection(TextSelection.near(editor.state.doc.resolve(existing + 2))).scrollIntoView());
+      editor.view.focus();
+      return;
+    }
+    let meta = (this.store.get().payload?.meta ?? {}) as Record<string, unknown>;
+    if (meta.title == null) {
+      try {
+        await this.saveFrontMatter({ title: 'Title' }, []);
+      } catch (e) {
+        this.toast(errMsg(e));
+        return;
+      }
+      meta = (this.store.get().payload?.meta ?? {}) as Record<string, unknown>;
+    }
+    const { state } = editor;
+    const { schema } = state;
+    const field = (key: string, cls: string) =>
+      schema.nodes.paragraph.create(null, schema.nodes.shortcode.create({ text: `{{< meta ${key} >}}`, orig: null }, null, [schema.marks.span.create({ pattr: ['', [cls], []] })]));
+    const paras = [field('title', 'tb-title')];
+    if (meta.subtitle != null) paras.push(field('subtitle', 'tb-subtitle'));
+    const a = meta.author;
+    if (typeof a === 'string') paras.push(field('author', 'tb-author'));
+    else if (Array.isArray(a)) a.forEach((x, i) => paras.push(field(x && typeof x === 'object' ? `author.${i + 1}.name` : `author.${i + 1}`, 'tb-author')));
+    else if (a && typeof a === 'object') paras.push(field('author.name', 'tb-author'));
+    if (meta.date != null) paras.push(field('date', 'tb-note'));
+    const div = schema.nodes.div.create({ pattr: ['', ['title-block'], []] }, paras);
+    const tr = state.tr.insert(after, div);
+    editor.view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(after + div.nodeSize))).scrollIntoView());
+    editor.view.focus();
+  }
+
+  /**
    * A deck's cover (its title slide, server/src/cover.ts deck_cover): a `::: {.cover}` block first in the text,
    * with the title, subtitle and authors as fields (those the front matter has) and a line of free text, selected.
    * When there is one already, the cursor goes to it.
@@ -1185,35 +1236,107 @@ export class DocController {
     this.scrollToPos(editor.state.selection.from);
   }
 
+  /**
+   * The table of contents at the cursor: a `::: {.toc-here}` div (on a qwrite template the only kind printed). It
+   * goes after the top-level block holding the cursor, so never inside the cover; an existing one is selected, or
+   * moved here with `move`. Quarto's own (`toc: true` at the top of the front matter) is removed, so it is not twice.
+   */
+  insertToc(move = false): void {
+    if (!this.inSource(inserts.tocDiv())) {
+      const editor = this.editor;
+      if (!editor) return;
+      const tr = insertTocTr(editor.state, move);
+      if (!tr) return;
+      editor.view.dispatch(tr);
+      editor.view.focus();
+      this.scrollToPos(editor.state.selection.from);
+    }
+    this.dropQuartoToc();
+  }
+
+  /** Remove the table of contents: the `::: {.toc-here}` div and `toc:` at the top of the front matter. */
+  removeToc(): void {
+    const editor = this.editor;
+    const pos = editor && this.store.get().mode === 'visual' ? findTocHere(editor.state.doc) : null;
+    if (editor && pos !== null) {
+      const node = editor.state.doc.nodeAt(pos)!;
+      editor.view.dispatch(editor.state.tr.delete(pos, pos + node.nodeSize));
+    }
+    this.dropQuartoToc();
+  }
+
+  /** `toc:` off the top of the front matter (under `format:` it stays: the writer's to change). */
+  private dropQuartoToc(): void {
+    const meta = this.store.get().payload?.meta as Record<string, unknown> | undefined;
+    if (meta && 'toc' in meta) void this.saveFrontMatter({}, ['toc']).catch((e) => this.toast(errMsg(e)));
+  }
+
   insertRule(): void {
     if (this.inSource(inserts.horizontalRule())) return;
     this.editor?.chain().focus().setHorizontalRule().run();
   }
 
   /**
-   * `{{< pagebreak >}}` in its own paragraph after the enclosing top-level block (or in the current
-   * top-level paragraph if it is empty), with the cursor in a new empty paragraph after it.
+   * Insert a `{{< pagebreak >}}` block at the cursor:
+   * - On an empty paragraph: replaces it with the page break.
+   * - At the start of a textblock (offset 0): inserts before it (pushing it to the next page).
+   * - At the end of a textblock: inserts after it.
+   * - In the middle of a paragraph/heading: splits the block at the cursor and inserts between the halves.
+   * - Inside a block container (div/callout/blockquote): inserts at the cursor inside the container.
+   * Places the cursor at the start of the following textblock if one exists, or in a new empty paragraph.
    */
   insertPageBreak(): boolean {
     if (this.inSource(inserts.pageBreak())) return true;
     const editor = this.editor;
     if (!editor) return false;
     const { state } = editor;
-    const { paragraph, shortcode } = state.schema.nodes;
-    const brk = paragraph.create(null, shortcode.create({ text: '{{< pagebreak >}}', orig: null }));
+    const { paragraph, pageBreak } = state.schema.nodes;
+    const brk = pageBreak.create({ orig: null });
     const sel = state.selection;
     let tr = state.tr;
-    let at: number;
-    if (sel.$from.depth === 0) at = sel.to;
-    else {
-      const top = sel.$from.node(1);
-      if (top.type === paragraph && top.content.size === 0) {
-        at = sel.$from.before(1);
-        tr = tr.delete(at, at + top.nodeSize);
-      } else at = sel.$from.after(1);
+    let brkPos: number;
+
+    const canHoldBreak = (node: PMNode) => node.type.name === 'doc' || node.type.name === 'div' || node.type.name === 'callout' || node.type.name === 'blockquote';
+
+    if (sel.$from.depth === 0) {
+      brkPos = sel instanceof NodeSelection ? sel.to : sel.$from.pos;
+      tr = tr.insert(brkPos, brk);
+    } else {
+      // Find the innermost block container that can hold a pageBreak (doc, div, callout, blockquote).
+      let d = sel.$from.depth;
+      while (d > 1 && !canHoldBreak(sel.$from.node(d - 1))) d--;
+      const block = sel.$from.node(d);
+      const isTextblock = d === sel.$from.depth && block.isTextblock;
+
+      if (isTextblock && block.type === paragraph && block.content.size === 0) {
+        brkPos = sel.$from.before(d);
+        tr = tr.replaceWith(brkPos, brkPos + block.nodeSize, brk);
+      } else if (isTextblock && sel.$from.parentOffset === 0) {
+        brkPos = sel.$from.before(d);
+        tr = tr.insert(brkPos, brk);
+      } else if (isTextblock && sel.$from.parentOffset < block.content.size) {
+        // Middle of a paragraph/heading: delete selection if any, split at cursor, insert break between halves.
+        if (!sel.empty) tr = tr.deleteSelection();
+        const splitAt = tr.selection.from;
+        tr = tr.split(splitAt);
+        // After split, cursor is at the start of the second half; insert break right before it.
+        const $after = tr.doc.resolve(tr.selection.from);
+        brkPos = $after.before(d);
+        tr = tr.insert(brkPos, brk);
+      } else {
+        brkPos = sel.$from.after(d);
+        tr = tr.insert(brkPos, brk);
+      }
     }
-    tr = tr.insert(at, [brk, paragraph.create()]);
-    tr = tr.setSelection(TextSelection.create(tr.doc, at + brk.nodeSize + 1)).scrollIntoView();
+
+    const afterBrk = brkPos + brk.nodeSize;
+    const next = tr.doc.resolve(afterBrk).nodeAfter;
+    if (next && next.isTextblock) {
+      tr = tr.setSelection(TextSelection.create(tr.doc, afterBrk + 1)).scrollIntoView();
+    } else {
+      tr = tr.insert(afterBrk, paragraph.create());
+      tr = tr.setSelection(TextSelection.create(tr.doc, afterBrk + 1)).scrollIntoView();
+    }
     editor.view.dispatch(tr);
     editor.view.focus();
     return true;

@@ -36,6 +36,9 @@ import { setSourcePrefs, sourcePrefs } from '../source/prefs';
 import { inCover } from '../editor/cover';
 import { lookupMeta, metaKeys } from '../pandoc/shortcode';
 import { openCoverSettings } from '../editor/nodeviews/CoverView';
+import { usesQwriteStyles } from './Page';
+import { isDeck } from '../page/style';
+import { tocEnabled } from '../page/frontmatter';
 import { aiUi, openAiPrompt, startAiRun } from '../ai/store';
 import type { DocController } from '../editor/controller';
 import type { PopoverTarget } from '../state/app';
@@ -44,7 +47,7 @@ export type MenuItem = { label: string; hint?: string; run?: () => void; disable
 
 const mod = isMac ? '⌘' : 'Ctrl+';
 type EditCmd = 'cut' | 'copy' | 'paste' | 'pasteAndMatchStyle' | 'selectAll';
-const PARA_STYLES = ['0', '1', '2', '3', '4', '1u', '2u', '3u', 'note'];
+const PARA_STYLES = ['0', '1', '2', '3', '4', '1u', '2u', '3u', 'note', 'tb-title', 'tb-subtitle'];
 /** Node types with an editor of their own (left-click opens it). */
 const OBJECTS = new Set(['cite', 'footnote', 'mathInline', 'equation', 'figure', 'image']);
 
@@ -329,9 +332,28 @@ export function editorItems(c: DocController, editor: Editor, hit: EditorHit, sp
       });
   }
   if (!obj && !link) {
+    const docMeta = c.store.get().payload?.meta as Record<string, unknown> | undefined;
+    const deck = isDeck(docMeta);
+    const derived = c.store.get().derived;
+    // On a qwrite template the table of contents is placed here (::: {.toc-here}); otherwise Quarto's (toc: true).
+    const tocItem: MenuItem = usesQwriteStyles(docMeta)
+      ? { label: 'Table of contents', hint: derived.tocPos !== null ? 'go to existing' : undefined, run: () => c.insertToc() }
+      : {
+          label: 'Table of contents',
+          hint: tocEnabled(docMeta) ? 'on' : undefined,
+          disabled: tocEnabled(docMeta),
+          run: () => void c.saveFrontMatter({ toc: true }, []).catch((e) => c.toast(errText(e))),
+        };
     out.push({
       label: 'Insert',
       sub: [
+        ...(deck
+          ? []
+          : [
+              tocItem,
+              { label: 'Reference list', hint: derived.refsPos !== null ? 'go to existing' : undefined, run: () => c.insertRefs() },
+              'sep' as const,
+            ]),
         { label: 'Citation…', run: () => c.store.set({ dialog: 'cite' }) },
         { label: 'Cross-reference…', run: () => c.store.set({ dialog: 'xref' }) },
         { label: 'Footnote', run: () => c.insertFootnote() },

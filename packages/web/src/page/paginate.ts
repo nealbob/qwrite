@@ -150,7 +150,7 @@ export function paginate(blocks: BlockMeasure[], contentH: number, startY = 0, o
     // only needs the first MIN_LINES lines of a splittable paragraph after it on the same page.
     let need = (atTop ? 0 : b.gapBefore) + b.h + bFnH;
     let accFnH = pageFnH + bFnH;
-    for (let j = i; j < blocks.length - 1 && blocks[j].keepWithNext && !blocks[j].breakAfter; j++) {
+    for (let j = i; j < blocks.length - 1 && blocks[j].keepWithNext && !blocks[j].breakAfter && !blocks[j + 1].breakAfter; j++) {
       const nb = blocks[j + 1];
       const splitNext = !nb.keepWithNext && !nb.breakAfter && nb.lines && nb.lines.length >= 2 * MIN_LINES;
       const head = splitNext ? nb.lines![MIN_LINES - 1].bottom : nb.h;

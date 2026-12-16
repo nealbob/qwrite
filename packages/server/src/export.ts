@@ -305,6 +305,8 @@ ${source}`;
     if (ext === 'docx') args.push('-M', 'qwrite-export:true');
     // A template's generated files (reference.docx, Typst partials, CSS) are rebuilt when its spec changed.
     const templateNotes = await refreshUsedTemplates(meta, this.doc.dir);
+    // On a qwrite template the table of contents is a ::: {.toc-here} div in the text, never Quarto's own (toc: true).
+    if (!/(^|-)(revealjs|pptx)$/.test(formatKey) && (await templateSpecFor(this.doc.dir, formatKey))) args.push('-M', 'toc:false');
     args.push('--output', printSlides ? slidesName : outName);
     // Same prefix as the temp copy, so cleanup removes it too.
     const filterName = `.${this.stem()}.qwrite-export-table-note.lua`;
@@ -419,8 +421,9 @@ ${source}`;
         notes.push(`QWrite: could not take the header and footer off the imprint page in the Word file (${(e as Error).message}).`);
       }
     }
-    if (ok && ext === 'docx' && (usesTitleBlock(source) || usesCover(source))) {
-      // The document has a cover or writes its own title block: Pandoc's, made from the metadata, is hidden.
+    if (ok && ext === 'docx' && (usesTitleBlock(source) || usesCover(source) || (await templateSpecFor(this.doc.dir, formatKey)))) {
+      // On a qwrite template the title shows only where the document writes it (a cover or ::: {.title-block}):
+      // Pandoc's title block, made from the metadata, is hidden.
       try {
         const entries = readZip(await fs.readFile(outPath));
         const st = entries.find((e) => e.name === 'word/styles.xml');

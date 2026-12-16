@@ -771,11 +771,16 @@ export class DocService {
       }
       if (swallowed >= 0 && groups.length > 1) {
         const g = Math.min(swallowed, groups.length - 2);
-        groups.splice(g, 2, [...groups[g], ...groups[g + 1]]);
+        // If multiple sentinels were swallowed at once (e.g. an unclosed `:::` div), merge the whole
+        // swallowed span in one step instead of burning one Pandoc invocation per block.
+        const missing = Math.max(1, groups.length - segs.length);
+        const span = Math.min(groups.length - g, missing + 1);
+        const merged = groups.slice(g, g + span).flat();
+        groups.splice(g, span, merged);
         continue;
       }
       if (segs.length !== groups.length) {
-        // Cannot attribute: fall back to a single group.
+        // Cannot attribute: fall back to a single group (which matches `whole` directly).
         groups = [idx];
         continue;
       }

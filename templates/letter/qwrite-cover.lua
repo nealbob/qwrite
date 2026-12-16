@@ -428,9 +428,16 @@ function Pandoc(doc)
   for _, b in ipairs(doc.blocks) do
     if b.t == 'Div' and b.classes:includes('cover') and not cover then
       cover = true
+      -- A table of contents does not go on the cover: one placed in it is printed after it.
+      local inner, tocs = pandoc.List(), 0
+      for _, c in ipairs(b.content) do
+        if c.t == 'Div' and c.classes:includes('toc-here') then tocs = tocs + 1 else inner:insert(c) end
+      end
+      b.content = inner
       if fmt == 'typst' then blocks:extend(cover_typst(b))
       elseif fmt == 'docx' then blocks:extend(cover_docx(b))
       else blocks:extend(cover_html(b)) end
+      if tocs > 0 then blocks:extend(toc_blocks(doc)) end
     elseif b.t == 'Div' and b.classes:includes('title-block') and not tblock then
       tblock = true
       blocks:extend(title_block(b, fmt))
@@ -445,11 +452,10 @@ function Pandoc(doc)
     end
   end
   doc.blocks = blocks
-  -- The title block is not printed when there is a cover: page.typ checks this flag (Typst); qwrite's export
-  -- (Word) and the CSS hide it. The metadata stays, so {title} in a header still works.
-  -- A title block written in the document replaces Quarto's in the same way (Word: qwrite's export hides
-  -- Pandoc's title-block styles, see hideTitleBlockStyles).
-  if cover or tblock then
+  -- Quarto's title block (made from the front matter) is never printed: the title shows only where the document
+  -- writes it, on a cover or in a ::: {.title-block}. page.typ checks this flag (Typst); qwrite's export (Word,
+  -- see hideTitleBlockStyles) and the CSS hide it. The metadata stays, so {title} in a header still works.
+  do
     doc.meta['qwrite-cover'] = true
     -- A plain quarto render: Word would print the title block from the metadata as well. (qwrite's own export
     -- keeps the metadata, for TITLE fields, and hides the styles.)

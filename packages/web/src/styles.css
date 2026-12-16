@@ -359,6 +359,7 @@ textarea.qw-input { min-height: 0; resize: vertical; }
 .qw-icon-btn:hover { background: var(--qw-hover); color: var(--qw-ink); }
 .qw-muted { color: var(--qw-muted); }
 .qw-small { font-size: var(--qw-fs-sm); }
+.qw-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .qw-error-text { color: var(--qw-red); font-size: var(--qw-fs-sm); }
 .qw-form label { display: block; margin-bottom: 10px; font-size: var(--qw-fs-sm); color: #3b4048; }
 .qw-form label > .qw-input { margin-top: 3px; }
@@ -373,12 +374,13 @@ textarea.qw-input { min-height: 0; resize: vertical; }
 .qw-fm-generic, .qw-fm-added { margin-bottom: 10px; font-size: var(--qw-fs-sm); color: #3b4048; }
 .qw-fm-generic > .qw-input, .qw-fm-added > .qw-input { margin-top: 3px; }
 .qw-fm-head { display: flex; align-items: center; gap: 6px; }
-.qw-fm-key { font: 12px var(--qw-mono); color: #3b4048; }
+.qw-fm-key { color: #3b4048; }
 .qw-fm-remove { margin-left: auto; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--qw-muted); cursor: pointer; font-size: 14px; line-height: 20px; }
 .qw-fm-remove:hover { color: var(--qw-red); background: rgba(180, 35, 24, 0.08); }
 .qw-fm-head .qw-link-btn { margin-left: auto; }
 .qw-fm-generic.is-removed .qw-fm-key { text-decoration: line-through; color: var(--qw-muted); }
-.qw-fm-check { display: flex; align-items: center; gap: 6px; margin-top: 3px; }
+.qw-form label.qw-fm-check { display: inline-flex; align-items: center; gap: 6px; margin: 0; cursor: pointer; }
+.qw-fm-check > input { margin: 0; }
 .qw-fm-yaml > summary { cursor: pointer; margin-top: 3px; color: var(--qw-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qw-fm-yaml > .qw-input { margin-top: 4px; }
 .qw-form .qw-mono { font-family: var(--qw-mono); font-size: 12px; }
@@ -665,17 +667,82 @@ textarea.qw-input { min-height: 0; resize: vertical; }
 .qw-proof { position: relative; flex: none; display: flex; flex-direction: column; min-width: 280px; min-height: 0; background: var(--qw-chrome); border-left: 1px solid var(--qw-line); }
 .qw-proof-resize { position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 2; }
 .qw-proof-resize:hover { background: var(--qw-accent-soft); }
-.qw-proof-head { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid var(--qw-line); }
+.qw-proof-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 5px 8px; border-bottom: 1px solid var(--qw-line); }
 .qw-proof-formats { display: inline-flex; border: 1px solid var(--qw-line); border-radius: 6px; overflow: hidden; }
-.qw-proof-formats button { border: 0; background: none; padding: 3px 10px; font: 12px var(--qw-sans); cursor: pointer; color: inherit; }
+.qw-proof-formats button { border: 0; background: none; padding: 3px 9px; font: 12px var(--qw-sans); cursor: pointer; color: inherit; }
 .qw-proof-formats button + button { border-left: 1px solid var(--qw-line); }
 .qw-proof-formats button.is-active { background: var(--qw-accent-soft); font-weight: 600; }
 .qw-proof-head .qw-btn { display: inline-flex; align-items: center; gap: 5px; }
-.qw-proof-auto { display: inline-flex; align-items: center; gap: 4px; margin-right: auto; }
-.qw-proof-status { padding: 4px 10px; min-height: 18px; border-bottom: 1px solid var(--qw-line-soft); }
+.qw-proof-auto { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.qw-proof-controls { display: inline-flex; align-items: center; gap: 6px; }
+.qw-proof-close { margin-left: auto; }
+.qw-proof-zoom { display: inline-flex; align-items: center; border: 1px solid var(--qw-line); border-radius: 5px; overflow: hidden; }
+.qw-proof-ctrl-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  border: 0; background: none; color: var(--qw-ink-2); padding: 2px 6px; height: 22px;
+  font: 11px var(--qw-sans); cursor: pointer; white-space: nowrap;
+}
+.qw-proof-ctrl-btn:hover { background: var(--qw-hover); color: var(--qw-ink); }
+.qw-proof-zoom .qw-proof-ctrl-btn + .qw-proof-ctrl-btn { border-left: 1px solid var(--qw-line); }
+.qw-proof-zoom-val { min-width: 36px; font-variant-numeric: tabular-nums; }
+.qw-proof-zoom-val.is-fit { color: var(--qw-accent); font-weight: 600; }
+.qw-proof-sync { border: 1px solid var(--qw-line); border-radius: 5px; padding: 2px 7px; }
+.qw-proof-sync.is-active { background: var(--qw-accent-soft); border-color: var(--qw-accent-line); color: var(--qw-accent); font-weight: 600; }
+.qw-status-proof { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .qw-proof-stale { color: #b45309; font-weight: 600; }
 .qw-proof-body { flex: 1; min-height: 0; position: relative; background: var(--qw-desk); }
 .qw-proof-frame { width: 100%; height: 100%; border: 0; display: block; background: #fff; }
+.qw-proof-html-stack { position: relative; width: 100%; height: 100%; }
+.qw-proof-frame-staging { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
+.qw-pdf-scroll {
+  width: 100%; height: 100%; overflow: auto; background: var(--qw-desk);
+  padding: 14px; box-sizing: border-box;
+}
+.qw-pdf-pages {
+  display: flex; flex-direction: column; align-items: center; gap: 14px;
+  min-width: fit-content;
+}
+.qw-pdf-page {
+  position: relative; background: #fff; flex: none;
+  box-shadow: 0 1px 4px rgba(15, 18, 24, 0.14), 0 0 0 1px rgba(15, 18, 24, 0.06);
+}
+.qw-pdf-canvas { display: block; width: 100%; height: 100%; }
+/* PDF.js v6 TextLayer rules (scoped to .qw-pdf-page so text selection aligns cleanly). */
+.qw-pdf-page .textLayer {
+  color-scheme: only light;
+  position: absolute; text-align: initial; inset: 0; overflow: clip; opacity: 1;
+  line-height: 1; letter-spacing: normal; word-spacing: normal;
+  -webkit-text-size-adjust: none; text-size-adjust: none; forced-color-adjust: none;
+  transform-origin: 0 0; caret-color: CanvasText; z-index: 2;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.qw-pdf-page .textLayer :is(span, br) {
+  color: transparent; position: absolute; white-space: pre; cursor: text;
+  transform-origin: 0% 0%; -webkit-user-select: text; user-select: text;
+}
+.qw-pdf-page .textLayer > :not(.markedContent),
+.qw-pdf-page .textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.qw-pdf-page .textLayer .markedContent { display: contents; }
+.qw-pdf-page .textLayer span[role="img"] { -webkit-user-select: none; user-select: none; cursor: default; }
+.qw-pdf-page .textLayer ::selection {
+  background: rgba(31, 91, 196, 0.28);
+  color: transparent;
+}
+.qw-pdf-page .textLayer br::selection { background: transparent; }
+.qw-pdf-page .textLayer .endOfContent {
+  display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default;
+  -webkit-user-select: none; user-select: none;
+}
+.qw-pdf-page .textLayer.selecting .endOfContent { top: 0; }
 .qw-proof-error { padding: 12px; overflow: auto; max-height: 100%; }
 .qw-proof-error pre { white-space: pre-wrap; max-height: 40vh; overflow: auto; }
 .qw-proof-wait { padding: 16px; }
@@ -766,7 +833,18 @@ textarea.qw-input { min-height: 0; resize: vertical; }
 .qw-pagebreak-x { display: none; position: absolute; top: -0.85em; right: 0; width: 18px; height: 18px; padding: 0; border: 1px solid #c7ced6; border-radius: 9px; background: var(--qw-page-bg, #fff); color: var(--qw-muted); font: 13px/16px var(--qw-sans); line-height: 16px; text-align: center; cursor: pointer; }
 .qw-shortcode.qw-pagebreak:hover .qw-pagebreak-x, .qw-shortcode.qw-pagebreak.is-selected .qw-pagebreak-x { display: block; }
 .qw-pagebreak-x:hover { color: #b3261e; border-color: #b3261e; }
+.qw-locked-btn { background: none; border: 1px solid var(--qw-border); border-radius: 3px; padding: 1px 7px; font: inherit; color: var(--qw-accent); cursor: pointer; }
+.qw-locked-btn:hover { background: var(--qw-hover); }
+.qw-banner-warn { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: #fff8e6; color: #5c4400; border-bottom: 1px solid #e6c670; }
+.qw-banner-btn { flex: none; padding: 3px 10px; border: 1px solid #c58b00; border-radius: 4px; background: #fff; color: #5c4400; font: 12px var(--qw-sans); font-weight: 500; cursor: pointer; }
+.qw-banner-btn:hover { background: #fff3cc; }
 .qw-shortcode.qw-pagebreak:only-child.is-selected { outline: none; border-top-color: var(--qw-accent-line); }
+/* standalone block-level pageBreak node */
+.qw-pagebreak-block { position: relative; margin: 0.6em 0; text-align: center; user-select: none; cursor: pointer; line-height: 0; }
+.qw-pagebreak-rule { display: block; border-top: 1px dashed #b9c0c9; font-size: 0; line-height: 0; color: transparent; }
+.qw-pagebreak-rule::after { content: 'Page break'; display: inline-block; position: relative; top: -0.65em; padding: 0 10px; font: 11px var(--qw-sans); letter-spacing: 0.04em; color: var(--qw-muted); background: var(--qw-page-bg, #fff); }
+.qw-pagebreak-block.is-selected .qw-pagebreak-rule { border-top-color: var(--qw-accent-line); }
+.qw-pagebreak-block:hover .qw-pagebreak-x, .qw-pagebreak-block.is-selected .qw-pagebreak-x { display: block; }
 
 /* review toolbar: room between the markup dropdown and the tracking switch */
 .qw-view-select + .qw-switch { margin-left: var(--qw-s4); }
@@ -1008,7 +1086,8 @@ body.is-pane-resizing { cursor: col-resize; user-select: none; }
 .qw-te .qw-input { box-sizing: border-box; }
 .qw-te-head { padding-bottom: 8px; border-bottom: 1px solid var(--qw-line-soft); }
 /* The template and its actions stay in reach while the settings scroll under them. */
-.qw-te-head { position: sticky; top: calc(-1 * var(--qw-s3)); z-index: 25; margin: calc(-1 * var(--qw-s3)) calc(-1 * var(--qw-s3)) 0; padding: var(--qw-s3) var(--qw-s3) 8px; background: var(--qw-pane); }
+/* z-index stays under the toolbar (20) so the File/Edit menus drop over it, not under it. */
+.qw-te-head { position: sticky; top: calc(-1 * var(--qw-s3)); z-index: 10; margin: calc(-1 * var(--qw-s3)) calc(-1 * var(--qw-s3)) 0; padding: var(--qw-s3) var(--qw-s3) 8px; background: var(--qw-pane); }
 .qw-te-title { font-weight: 600; padding: 6px 2px; color: var(--qw-ink); }
 .qw-te-name { padding: 0 2px; }
 .qw-te-tools { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 2px; }

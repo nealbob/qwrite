@@ -78,7 +78,7 @@ export const initialState: AppState = {
   citeText: {},
   missingKeys: [],
   bibliographyHtml: '',
-  derived: { xrefs: {}, outline: [], footnotes: [], citeRaws: [], refsPos: null },
+  derived: { xrefs: {}, outline: [], footnotes: [], citeRaws: [], refsPos: null, tocPos: null },
   toast: null,
   popover: null,
   suggest: { active: false, query: '', from: 0, to: 0, rect: null, index: 0, bracket: false },

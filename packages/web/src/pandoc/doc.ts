@@ -18,7 +18,8 @@
  *   with the same origin (copy, drag-duplicate) is new content `{ast}`.
  *   So `keep` is never emitted twice for one id.
  * - Nodes without a (known) origin are new content; consecutive ones are sent
- *   as one `{ast}` item. Empty paragraphs are not sent.
+ *   as one `{ast}` item. Empty paragraphs persist as blank-line markers
+ *   (`Para [Str "\u00a0"]`), except a lone empty paragraph in an empty document.
  * - Blocks absent from the doc are deleted (not mentioned).
  * - Hidden blocks — those with `ast: []` (YAML front matter, footnote and link
  *   definitions) — have no nodes. Each is always `{keep}` and is placed right
@@ -30,7 +31,7 @@
  */
 import type { Node as PMNode, Schema } from '@tiptap/pm/model';
 import type { DocBlock, PandocBlock, SaveItem } from '@qwrite/core/types';
-import { blockToPM, pmToBlocks } from './blocks';
+import { blockToPM, isPageBreakInlines, pmToBlocks } from './blocks';
 
 export interface Bookkeeping {
   /** The blocks of the payload the snapshots came from, in file order. */
@@ -130,7 +131,10 @@ function normalizeForKey(x: unknown, inlineList = false): unknown {
   if (x && typeof x === 'object') {
     const o = x as Record<string, any>;
     if ('citationId' in o) return { ...o, citationNoteNum: 0, citationHash: 0, citationPrefix: normalizeForKey(o.citationPrefix), citationSuffix: normalizeForKey(o.citationSuffix) };
-    if (o.t === 'Para' || o.t === 'Plain') return { t: o.t, c: normalizeForKey(o.c, true) };
+    if (o.t === 'Para' || o.t === 'Plain') {
+      if (o.t === 'Para' && Array.isArray(o.c) && isPageBreakInlines(o.c)) return { t: 'Para', c: [{ t: 'PageBreak' }] };
+      return { t: o.t, c: normalizeForKey(o.c, true) };
+    }
     if (o.t === 'Header') return { t: o.t, c: [o.c[0], o.c[1], normalizeForKey(o.c[2], true)] };
     const out: Record<string, unknown> = {};
     for (const k of Object.keys(o)) out[k] = normalizeForKey(o[k]);
@@ -149,7 +153,7 @@ function normalizeForKey(x: unknown, inlineList = false): unknown {
 export function astKey(n: PMNode): string {
   let k = astKeys.get(n);
   if (k === undefined) {
-    k = n.type.name === 'lockedBlock' ? `locked:${n.attrs.source}` : JSON.stringify(normalizeForKey(pmToBlocks(n)));
+    k = n.type.name === 'lockedBlock' ? `locked:${n.attrs.source}` : JSON.stringify(normalizeForKey(pmToBlocks(n, { preserveBlank: true })));
     astKeys.set(n, k);
   }
   return k;
@@ -160,9 +164,9 @@ export function sameAst(a: PMNode, b: PMNode): boolean {
 }
 
 /** Pandoc blocks for a list of top-level nodes. */
-export function nodesToAst(nodes: readonly PMNode[]): PandocBlock[] {
+export function nodesToAst(nodes: readonly PMNode[], preserveBlank = true): PandocBlock[] {
   const out: PandocBlock[] = [];
-  for (const n of nodes) out.push(...pmToBlocks(n));
+  for (const n of nodes) out.push(...pmToBlocks(n, { preserveBlank }));
   return out;
 }
 
@@ -170,7 +174,8 @@ export function nodesToAst(nodes: readonly PMNode[]): PandocBlock[] {
 export function docToAst(doc: PMNode): PandocBlock[] {
   const nodes: PMNode[] = [];
   doc.forEach((n) => nodes.push(n));
-  return nodesToAst(nodes);
+  const emptyDoc = nodes.length === 1 && nodes[0].type.name === 'paragraph' && nodes[0].childCount === 0 && !nodes[0].attrs.origin;
+  return nodesToAst(nodes, !emptyDoc);
 }
 
 interface Group {
@@ -210,9 +215,12 @@ export function fromPM(doc: PMNode, bk: Bookkeeping): SaveItem[] {
     else items.push({ item: { ast } });
   };
 
+  const emptyDoc =
+    doc.childCount === 1 && doc.firstChild!.type.name === 'paragraph' && doc.firstChild!.childCount === 0 && !doc.firstChild!.attrs.origin;
+
   for (const g of groups) {
     if (!g.origin || seen.has(g.origin)) {
-      pushNew(nodesToAst(g.nodes));
+      pushNew(nodesToAst(g.nodes, !emptyDoc));
       continue;
     }
     const id = g.origin;
@@ -228,7 +236,7 @@ export function fromPM(doc: PMNode, bk: Bookkeeping): SaveItem[] {
       items.push({ item: { keep: id }, origin: id });
       continue;
     }
-    const ast = nodesToAst(g.nodes);
+    const ast = nodesToAst(g.nodes, !emptyDoc);
     if (ast.length) items.push({ item: { ast, origin: id }, origin: id });
   }
 

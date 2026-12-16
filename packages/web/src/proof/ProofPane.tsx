@@ -9,12 +9,15 @@
  * the one place to choose an output: the page view is always a sheet laid out as the first paged format
  * (page/style.ts pageTarget), with page breaks on or off.
  */
-import { RefreshCw, X } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { Link2, Minus, Plus, RefreshCw, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type ProofResult } from '../api';
 import { useAppState, useController } from '../ui/context';
 import { Store, useStore } from '../state/store';
 import { defaultTarget, isDeck } from '../page/style';
+import { PdfProofViewer, type PdfZoomState } from './PdfProofViewer';
+import { HtmlProofViewer } from './HtmlProofViewer';
+import { stepPdfZoom } from './pdfMath';
 
 export type ProofFormat = 'pdf' | 'docx' | 'html' | 'pptx';
 
@@ -23,11 +26,17 @@ interface ProofState {
   /** Null: the page view's format (the document's first). */
   format: ProofFormat | null;
   auto: boolean;
+  /** Proportionally sync vertical scroll between editor and PDF proof. */
+  syncScroll: boolean;
+  zoomMode: 'fit' | 'custom';
+  zoomScale: number;
   width: number;
   busy: boolean;
   result: ProofResult | null;
   /** The document version the shown proof was made from. */
   version: string | null;
+  /** Current visible page / total pages for PDF proofs (not persisted). */
+  pageInfo: { page: number; total: number } | null;
   /** A refresh was asked for while one was running. */
   again: boolean;
 }
@@ -40,11 +49,25 @@ function saved(): Partial<ProofState> {
     return {};
   }
 }
-export const proofUi = new Store<ProofState>({ open: false, format: null, auto: true, width: 560, busy: false, result: null, version: null, again: false, ...saved() });
+export const proofUi = new Store<ProofState>({
+  open: false,
+  format: null,
+  auto: true,
+  syncScroll: false,
+  zoomMode: 'fit',
+  zoomScale: 1,
+  width: 560,
+  busy: false,
+  result: null,
+  version: null,
+  pageInfo: null,
+  again: false,
+  ...saved(),
+});
 function persist() {
-  const { open, format, auto, width } = proofUi.get();
+  const { open, format, auto, syncScroll, zoomMode, zoomScale, width } = proofUi.get();
   try {
-    localStorage.setItem(KEY, JSON.stringify({ open, format, auto, width }));
+    localStorage.setItem(KEY, JSON.stringify({ open, format, auto, syncScroll, zoomMode, zoomScale, width }));
   } catch {
     /* private mode */
   }
@@ -100,6 +123,27 @@ function Resize() {
   return <div className="qw-proof-resize" role="separator" aria-orientation="vertical" aria-label="Resize the proof" onPointerDown={start} />;
 }
 
+/** Proof summary shown in the bottom status bar while the proof pane is open. */
+export function ProofStatus() {
+  const open = useStore(proofUi, (x) => x.open);
+  const r = useStore(proofUi, (x) => x.result);
+  const proofVersion = useStore(proofUi, (x) => x.version);
+  const pageInfo = useStore(proofUi, (x) => x.pageInfo);
+  const path = useAppState((x) => x.payload?.path ?? '');
+  const version = useAppState((x) => x.payload?.version ?? null);
+  const saveState = useAppState((x) => x.saveState);
+  if (!open || !path || !r?.ok) return null;
+  const stale = proofVersion !== null && (version !== proofVersion || saveState === 'unsaved' || saveState === 'saving');
+  return (
+    <span className="qw-status-proof">
+      <span>{r.label}</span>
+      <span className="qw-muted"> · {(r.ms / 1000).toFixed(1)} s</span>
+      {pageInfo && <span className="qw-muted"> · p. {pageInfo.page}/{pageInfo.total}</span>}
+      {stale && <span className="qw-proof-stale"> · out of date</span>}
+    </span>
+  );
+}
+
 export function ProofPane() {
   const c = useController();
   const s = useStore(proofUi, (x) => x);
@@ -111,15 +155,25 @@ export function ProofPane() {
   const labels = deck ? DECK_LABEL : LABEL;
   // A choice that this kind of document does not offer (Word for a deck, PowerPoint for a document) falls back.
   const format: ProofFormat = s.format && formats.includes(s.format) ? s.format : deck ? 'html' : (defaultTarget(meta) as ProofFormat);
-  const saveState = useAppState((x) => x.saveState);
-  // Edits not saved yet count too: the proof is made from the saved text.
-  const stale = !!s.result?.ok && s.version !== null && (version !== s.version || saveState === 'unsaved' || saveState === 'saving');
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [effectiveScale, setEffectiveScale] = useState(1);
+
+  const handleZoomChange = useCallback((next: PdfZoomState) => {
+    proofUi.set({ zoomMode: next.mode, zoomScale: next.scale });
+    persist();
+  }, []);
+
+  const handlePageChange = useCallback((page: number, total: number) => {
+    const prev = proofUi.get().pageInfo;
+    if (!prev || prev.page !== page || prev.total !== total) {
+      proofUi.set({ pageInfo: { page, total } });
+    }
+  }, []);
 
   // First open, and a new document: a proof at once.
   useEffect(() => {
     if (s.open && path && !s.busy) {
-      proofUi.set({ result: null, version: null });
+      proofUi.set({ result: null, version: null, pageInfo: null });
       void refresh(c, format);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -135,12 +189,16 @@ export function ProofPane() {
 
   if (!s.open || !path) return null;
   const pick = (f: ProofFormat) => {
-    proofUi.set({ format: f, result: null, version: null });
+    proofUi.set({ format: f, result: null, version: null, pageInfo: null });
     persist();
     void refresh(c, f);
   };
   const r = s.result;
-  const src = r?.ok && r.name ? `/api/proof/file?name=${encodeURIComponent(r.name)}${r.name.endsWith('.pdf') ? '#view=FitH&navpanes=0' : ''}` : null;
+  const isPdf = !!(r?.ok && r.name && r.name.endsWith('.pdf'));
+  const isHtml = !!(r?.ok && r.name && r.name.endsWith('.html'));
+  const fileUrl = r?.ok && r.name ? `/api/proof/file?name=${encodeURIComponent(r.name)}` : null;
+  const zoom: PdfZoomState = { mode: s.zoomMode, scale: s.zoomScale };
+
   return (
     <aside className="qw-proof" style={{ width: s.width }} aria-label="Proof: the exported output">
       <Resize />
@@ -158,26 +216,68 @@ export function ProofPane() {
         <label className="qw-proof-auto qw-small" title="Render again a few seconds after you stop editing">
           <input type="checkbox" checked={s.auto} onChange={(e) => (proofUi.set({ auto: e.target.checked }), persist())} /> Auto
         </label>
-        <button className="qw-icon-btn" onClick={() => toggleProof(false)} aria-label="Close the proof" title="Close the proof">
+        {isPdf && (
+          <div className="qw-proof-controls">
+            <div className="qw-proof-zoom" role="group" aria-label="Proof zoom">
+              <button
+                type="button"
+                className="qw-proof-ctrl-btn"
+                onClick={() => handleZoomChange({ mode: 'custom', scale: stepPdfZoom(effectiveScale, -1) })}
+                aria-label="Zoom out proof"
+                title="Zoom out"
+              >
+                <Minus size={12} aria-hidden />
+              </button>
+              <button
+                type="button"
+                className={`qw-proof-ctrl-btn qw-proof-zoom-val${s.zoomMode === 'fit' ? ' is-fit' : ''}`}
+                onClick={() => handleZoomChange({ mode: 'fit', scale: 1 })}
+                title="Fit proof to pane width"
+              >
+                {s.zoomMode === 'fit' ? 'Fit' : `${Math.round(effectiveScale * 100)}%`}
+              </button>
+              <button
+                type="button"
+                className="qw-proof-ctrl-btn"
+                onClick={() => handleZoomChange({ mode: 'custom', scale: stepPdfZoom(effectiveScale, 1) })}
+                aria-label="Zoom in proof"
+                title="Zoom in"
+              >
+                <Plus size={12} aria-hidden />
+              </button>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={s.syncScroll}
+              className={`qw-proof-ctrl-btn qw-proof-sync${s.syncScroll ? ' is-active' : ''}`}
+              onClick={() => {
+                proofUi.set({ syncScroll: !s.syncScroll });
+                persist();
+              }}
+              title="Sync scrolling between the editor and proof pane"
+            >
+              <Link2 size={12} aria-hidden /> Sync scroll
+            </button>
+          </div>
+        )}
+        <button className="qw-icon-btn qw-proof-close" onClick={() => toggleProof(false)} aria-label="Close the proof" title="Close the proof">
           <X size={16} aria-hidden />
         </button>
       </div>
-      <div className="qw-proof-status qw-small">
-        {r?.ok && <span>{r.label}</span>}
-        {r?.ok && <span className="qw-muted"> · {(r.ms / 1000).toFixed(1)} s</span>}
-        {stale && <span className="qw-proof-stale"> · out of date</span>}
-        {!r && !s.busy && <span className="qw-muted">No proof yet.</span>}
-      </div>
       <div className="qw-proof-body">
-        {src && (
-          <iframe
-            key={src}
-            className="qw-proof-frame"
-            src={src}
-            title={`Proof: ${labels[format]}`}
-            sandbox={r?.name?.endsWith('.html') ? 'allow-scripts allow-popups allow-forms' : undefined}
+        {isPdf && fileUrl && (
+          <PdfProofViewer
+            url={fileUrl}
+            resetKey={`${path}::${format}`}
+            zoom={zoom}
+            onZoomChange={handleZoomChange}
+            onEffectiveScale={setEffectiveScale}
+            onPageChange={handlePageChange}
+            syncScroll={s.syncScroll}
           />
         )}
+        {isHtml && fileUrl && <HtmlProofViewer src={fileUrl} title={`Proof: ${labels[format]}`} />}
         {r && !r.ok && (
           <div className="qw-proof-error">
             <p className="qw-error-text">{r.error}</p>
@@ -189,7 +289,7 @@ export function ProofPane() {
             )}
           </div>
         )}
-        {s.busy && !src && <p className="qw-muted qw-proof-wait">Rendering the {labels[format]} proof…</p>}
+        {s.busy && !fileUrl && <p className="qw-muted qw-proof-wait">Rendering the {labels[format]} proof…</p>}
       </div>
     </aside>
   );

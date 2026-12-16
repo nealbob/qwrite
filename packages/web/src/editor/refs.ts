@@ -73,3 +73,62 @@ export function closeRefsDivTr(state: EditorState, pos: number): Transaction | n
   const tr = state.tr.replaceWith(pos, pos + node.nodeSize, [refs, ...kids]);
   return tr.setSelection(NodeSelection.create(tr.doc, pos)).scrollIntoView();
 }
+
+/**
+ * Turn a `toc-here` div that accidentally swallowed content (e.g. an unclosed `::: toc-here`)
+ * into an empty `tocBlock` followed by its former content.
+ */
+export function closeTocDivTr(state: EditorState, pos: number): Transaction | null {
+  const node = state.doc.nodeAt(pos);
+  if (!node || node.type.name !== 'div' || !(node.attrs.pattr?.[1] as string[] | undefined)?.includes('toc-here')) return null;
+  const top = state.doc.resolve(pos).depth === 0;
+  const origin = top ? ((node.attrs.origin as string | null) ?? null) : null;
+  const tag = (n: PMNode) => (top && 'origin' in n.attrs ? n.type.create({ ...n.attrs, origin }, n.content, n.marks) : n);
+  const toc = tag(state.schema.nodes.tocBlock.create({ pattr: node.attrs.pattr as PandocAttr }));
+  const kids: PMNode[] = [];
+  node.forEach((ch) => {
+    if (!(ch.type.name === 'paragraph' && ch.content.size === 0)) kids.push(tag(ch));
+  });
+  const tr = state.tr.replaceWith(pos, pos + node.nodeSize, [toc, ...kids]);
+  return tr.setSelection(NodeSelection.create(tr.doc, pos)).scrollIntoView();
+}
+
+/** Position of the first `::: {.toc-here}` div (the placed table of contents), or null. */
+export function findTocHere(doc: PMNode): number | null {
+  let found: number | null = null;
+  doc.descendants((n, pos) => {
+    if (found !== null) return false;
+    if (n.type.name === 'tocBlock' || (n.type.name === 'div' && (n.attrs.pattr?.[1] as string[] | undefined)?.includes('toc-here'))) {
+      found = pos;
+      return false;
+    }
+    return !n.isTextblock;
+  });
+  return found;
+}
+
+/**
+ * Put a `::: {.toc-here}` div (the table of contents) after the top-level block holding the selection, so never
+ * inside another div such as the cover (replacing that block if it is an empty paragraph), and select it. With
+ * `move`, an existing one is moved there; otherwise an existing one is just selected.
+ */
+export function insertTocTr(state: EditorState, move = false): Transaction | null {
+  const existing = findTocHere(state.doc);
+  if (existing !== null && !move) return state.tr.setSelection(NodeSelection.create(state.doc, existing)).scrollIntoView();
+  const { schema } = state;
+  const node = existing !== null ? state.doc.nodeAt(existing)! : schema.nodes.tocBlock.create({ pattr: ['', ['toc-here'], []] });
+  const { $from } = state.selection;
+  const tr = state.tr;
+  let at = $from.depth === 0 ? (state.selection instanceof NodeSelection ? state.selection.to : $from.pos) : $from.after(1);
+  const top = $from.depth === 0 ? null : $from.node(1);
+  const replaceEmpty = !!top && top.type.name === 'paragraph' && top.content.size === 0;
+  if (replaceEmpty) at = $from.before(1);
+  if (existing !== null) {
+    if (existing <= at && at <= existing + node.nodeSize) return tr.setSelection(NodeSelection.create(state.doc, existing)).scrollIntoView();
+    tr.delete(existing, existing + node.nodeSize);
+    at = tr.mapping.map(at);
+  }
+  if (replaceEmpty) tr.replaceWith(at, at + 2, node);
+  else tr.insert(at, node);
+  return tr.setSelection(NodeSelection.create(tr.doc, at)).scrollIntoView();
+}

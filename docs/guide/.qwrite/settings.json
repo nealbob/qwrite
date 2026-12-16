@@ -1,0 +1,13 @@
+{
+  "documents": {
+    "qwrite-guide.qmd": {
+      "trackHuman": false,
+      "outsideEditAuthor": "ask",
+      "historyMode": "side",
+      "companionFiles": "commit",
+      "syncReviewState": false,
+      "backgroundFetch": false,
+      "authorKinds": {}
+    }
+  }
+}

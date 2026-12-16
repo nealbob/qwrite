@@ -5,7 +5,7 @@ import { blockToPM, pmToBlocks, ONE_LINE_REFS_RE } from '../pandoc/blocks';
 import { buildBookkeeping, fromPM, toPM } from '../pandoc/doc';
 import { normalize, pandoc, schema } from '../pandoc/testutil';
 import { computeDerived } from './derived';
-import { closeRefsDivTr, findRefs, insertRefsTr } from './refs';
+import { closeRefsDivTr, closeTocDivTr, findRefs, findTocHere, insertRefsTr, insertTocTr } from './refs';
 
 function block(id: string, md: string, index: number): DocBlock {
   return { id, index, start: 0, end: 0, source: md, kind: 'paragraph', ast: pandoc(md) };
@@ -94,5 +94,48 @@ describe('reference list div (::: {#refs})', () => {
       { origin: 'r', ast: pandoc('::: {#refs}\n:::\n\n# Appendix\n\nText.\n') },
     ]);
     expect(closeRefsDivTr(next, pos)).toBeNull();
+  });
+});
+
+describe('table of contents div (::: {.toc-here})', () => {
+  const doc = (md: string) => toPM(pandoc(md).map((b, i) => ({ id: `b${i}`, index: i, start: 0, end: 0, source: '', kind: 'other' as const, ast: [b] })), schema);
+  const at = (d: ReturnType<typeof doc>, needle: string) => {
+    let pos = -1;
+    d.descendants((n, p) => {
+      if (pos < 0 && n.isText && n.text!.includes(needle)) pos = p + n.text!.indexOf(needle) + 1;
+      return pos < 0;
+    });
+    return EditorState.create({ doc: d, selection: TextSelection.create(d, pos) });
+  };
+  const tops = (s: EditorState) => {
+    const out: string[] = [];
+    s.doc.forEach((n) =>
+      out.push(
+        n.type.name === 'tocBlock'
+          ? 'tocBlock'
+          : n.type.name === 'div'
+            ? `div.${(n.attrs.pattr[1] as string[]).join('.')}`
+            : n.textContent,
+      ),
+    );
+    return out;
+  };
+  it('goes after the top-level block holding the cursor, never inside the cover', () => {
+    const s = at(doc('::: {.cover}\nCover text\n:::\n\nIntro.\n'), 'Cover');
+    const s2 = s.apply(insertTocTr(s)!);
+    expect(tops(s2)).toEqual(['div.cover', 'tocBlock', 'Intro.']);
+    expect(findTocHere(s2.doc)).toBe(s2.doc.firstChild!.nodeSize);
+  });
+  it('selects an existing one, or moves it with move', () => {
+    const s = at(doc('First one.\n\n::: {.toc-here}\n:::\n\nSecond one.\n'), 'Second');
+    expect(tops(s.apply(insertTocTr(s)!))).toEqual(['First one.', 'tocBlock', 'Second one.']);
+    expect(tops(s.apply(insertTocTr(s, true)!))).toEqual(['First one.', 'Second one.', 'tocBlock']);
+  });
+  it('closes an unclosed toc-here div that wrapped content into a tocBlock followed by its content', () => {
+    const d = doc('::: {.toc-here}\n\n# Welcome\n\nBody.\n:::\n');
+    expect(d.child(0).type.name).toBe('div');
+    const s = EditorState.create({ doc: d });
+    const next = s.apply(closeTocDivTr(s, 0)!);
+    expect(tops(next)).toEqual(['tocBlock', 'Welcome', 'Body.']);
   });
 });

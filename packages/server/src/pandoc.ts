@@ -116,7 +116,7 @@ export class PandocService {
     const wrap = opts.columns ? ['--wrap=auto', `--columns=${opts.columns}`] : ['--wrap=preserve'];
     let md = await this.exec(['-f', 'json', '-t', 'markdown-smart', ...wrap], JSON.stringify(doc));
     if (guard) md = md.replace(new RegExp(`\\n*${END_MARK}\\n*$`), '\n');
-    return braceTableNote(restoreShortcodes(restoreChunks(restorePlainFences(md))));
+    return restoreBlankLines(braceTableNote(restoreShortcodes(restoreChunks(restorePlainFences(md)))));
   }
 }
 
@@ -201,4 +201,33 @@ export function braceTableNote(md: string): string {
  */
 export function restoreShortcodes(md: string): string {
   return md.replace(/\{\{\\<([\s\S]*?)\\>\}\}/g, (_all, inner: string) => '{{<' + inner.replace(/\\([_*[\]#~^$&@"'`|\\])/g, '$1') + '>}}');
+}
+
+/**
+ * Pandoc writes a non-breaking-space blank-line paragraph (`Para [Str "\u00a0"]`) as a literal
+ * Unicode NBSP, which is invisible in plain-text editors. Write it as `&nbsp;` outside fenced code
+ * blocks so blank lines are readable in Source mode and round-trip to the same Pandoc AST.
+ */
+export function restoreBlankLines(md: string): string {
+  if (!md.includes('\u00a0')) return md;
+  const lines = md.split('\n');
+  let close: RegExp | null = null;
+  for (let i = 0; i < lines.length; i++) {
+    if (close) {
+      if (close.test(lines[i])) close = null;
+      continue;
+    }
+    const fm = /^([ \t>]*)(`{3,}|~{3,})/.exec(lines[i]);
+    if (fm) {
+      const ch = fm[2][0];
+      const rest = lines[i].slice(fm[0].length);
+      if (!(ch === '`' && rest.includes('`'))) {
+        close = new RegExp(`^[ \\t>]*${ch}{${fm[2].length},}[ \\t]*$`);
+        continue;
+      }
+    }
+    const m = /^([ \t>]*)\u00a0[ \t]*$/.exec(lines[i]);
+    if (m) lines[i] = `${m[1]}&nbsp;`;
+  }
+  return lines.join('\n');
 }

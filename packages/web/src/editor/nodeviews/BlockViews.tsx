@@ -2,14 +2,14 @@ import { ColumnsResizer } from './ColumnsResizer';
 import { useMemo } from 'react';
 import { NodeViewContent, NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
 import type { PandocAttr, PandocBlock, PandocInline } from '@qwrite/core/types';
-import { useAppState } from '../../ui/context';
+import { useAppState, useController } from '../../ui/context';
 import { blocksToHtml, inlinesToHtml, tableToHtml } from '../../pandoc/html';
 import { renderTex } from '../katex';
 import { fileUrl } from '../schema';
 import { isHtmlComment } from '../htmlComment';
 import { tableLabel } from '../derived';
 import { ONE_LINE_REFS_RE } from '../../pandoc/blocks';
-import { closeRefsDivTr } from '../refs';
+import { closeRefsDivTr, closeTocDivTr } from '../refs';
 import { setKv } from './attr';
 import { LabelChip } from '../../ui/LabelChip';
 import { isTableNoteAttr } from '../paraStyle';
@@ -57,6 +57,18 @@ export function CalloutView(props: NodeViewProps) {
 
 function attrLabel(a: PandocAttr): string {
   return [...a[1].map((c) => `.${c}`), ...a[2].map(([k, v]) => `${k}="${v}"`)].filter(Boolean).join(' ');
+}
+
+/** Is this node inside a `::: {.cover}` div? */
+function inCoverDiv(props: NodeViewProps): boolean {
+  const pos = props.getPos();
+  if (typeof pos !== 'number') return false;
+  const $p = props.editor.state.doc.resolve(pos);
+  for (let d = $p.depth; d > 0; d--) {
+    const n = $p.node(d);
+    if (n.type.name === 'div' && ((n.attrs.pattr as PandocAttr)?.[1] ?? []).includes('cover')) return true;
+  }
+  return false;
 }
 
 export function DivView(props: NodeViewProps) {
@@ -132,11 +144,44 @@ export function DivView(props: NodeViewProps) {
       </NodeViewWrapper>
     );
   }
+  if (pattr[1].includes('toc-here') && inCoverDiv(props)) {
+    // The cover page holds no table of contents (the exports move it after the cover): say so, with the way out.
+    const moveOut = () => {
+      const pos = props.getPos();
+      if (typeof pos !== 'number') return;
+      const { state } = props.editor;
+      const $p = state.doc.resolve(pos);
+      const after = $p.after(1);
+      const tr = state.tr.insert(after, props.node).delete(pos, pos + props.node.nodeSize);
+      props.editor.view.dispatch(tr.scrollIntoView());
+    };
+    return (
+      <NodeViewWrapper className="qw-toc-misplaced" contentEditable={false} title="Table of contents (::: {.toc-here}) inside the cover">
+        The table of contents can't go on the cover page; it prints after the cover.{' '}
+        <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={moveOut}>
+          Move it after the cover
+        </button>
+      </NodeViewWrapper>
+    );
+  }
   if (pattr[1].includes('toc-here')) {
-    // `::: {.toc-here}`: the table of contents, drawn in place (its own content, if any, is kept but not shown).
+    // `::: {.toc-here}` with content inside (e.g. an unclosed `::: toc-here` fence that swallowed
+    // following blocks): show the TOC, a one-click fix to close it, and keep the content editable.
+    const closeHere = () => {
+      const pos = props.getPos();
+      if (typeof pos !== 'number') return;
+      const tr = closeTocDivTr(props.editor.state, pos);
+      if (tr) props.editor.view.dispatch(tr);
+    };
     return (
       <NodeViewWrapper className="qw-toc-here" title="Table of contents (::: {.toc-here})">
-        <PlacedToc editor={props.editor} />
+        <PlacedToc editor={props.editor} getPos={() => (typeof props.getPos === 'function' ? props.getPos() : undefined)} />
+        <div className="qw-refs-notice" contentEditable={false}>
+          This <code>toc-here</code> block is unclosed and wraps the content below it.{' '}
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={closeHere}>
+            Close TOC block here
+          </button>
+        </div>
         <NodeViewContent className="qw-toc-here-body" />
       </NodeViewWrapper>
     );
@@ -215,6 +260,70 @@ export function RefsView(props: NodeViewProps) {
   );
 }
 
+/** An empty `::: {.toc-here}` div: atom block showing the table of contents, with no hidden editable paragraph inside. */
+export function TocView(props: NodeViewProps) {
+  if (inCoverDiv(props)) {
+    const moveOut = () => {
+      const pos = props.getPos();
+      if (typeof pos !== 'number') return;
+      const { state } = props.editor;
+      const $p = state.doc.resolve(pos);
+      const after = $p.after(1);
+      const tr = state.tr.insert(after, props.node).delete(pos, pos + props.node.nodeSize);
+      props.editor.view.dispatch(tr.scrollIntoView());
+    };
+    return (
+      <NodeViewWrapper className="qw-toc-misplaced" contentEditable={false} title="Table of contents (::: {.toc-here}) inside the cover">
+        The table of contents can't go on the cover page; it prints after the cover.{' '}
+        <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={moveOut}>
+          Move it after the cover
+        </button>
+      </NodeViewWrapper>
+    );
+  }
+  return (
+    <NodeViewWrapper
+      className={`qw-toc-here${props.selected ? ' is-selected' : ''}`}
+      contentEditable={false}
+      title="Table of contents (::: {.toc-here})"
+    >
+      <PlacedToc editor={props.editor} getPos={() => (typeof props.getPos === 'function' ? props.getPos() : undefined)} />
+    </NodeViewWrapper>
+  );
+}
+
+/** A standalone `{{< pagebreak >}}` block: drawn as a dashed "Page break" rule with a remove button. */
+export function PageBreakView(props: NodeViewProps) {
+  const remove = (e: { preventDefault(): void; stopPropagation(): void }) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const pos = props.getPos();
+    if (typeof pos !== 'number') return;
+    const { view } = props.editor;
+    const { state } = view;
+    const tr =
+      state.doc.childCount === 1
+        ? state.tr.replaceWith(pos, pos + props.node.nodeSize, state.schema.nodes.paragraph.create())
+        : state.tr.delete(pos, pos + props.node.nodeSize);
+    view.dispatch(tr.scrollIntoView());
+    view.focus();
+  };
+  return (
+    <NodeViewWrapper
+      className={`qw-pagebreak-block${props.selected ? ' is-selected' : ''}`}
+      contentEditable={false}
+      title="Page break ({{< pagebreak >}})"
+    >
+      <span className="qw-pagebreak-rule" aria-label="Page break">
+        Page break
+      </span>
+      <button type="button" className="qw-pagebreak-x" title="Remove page break" aria-label="Remove page break" onMouseDown={remove}>
+        ×
+      </button>
+    </NodeViewWrapper>
+  );
+}
+
 /** Caption inlines without a trailing Quarto {#tbl-x} label. */
 function stripLabel(inl: PandocInline[]): PandocInline[] {
   const out = [...inl];
@@ -245,7 +354,20 @@ export function TableView(props: NodeViewProps) {
 }
 
 export function LockedView(props: NodeViewProps) {
+  const c = useController();
   const { node } = props;
+  const openSource = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    let offset: number | undefined;
+    const pos = props.getPos();
+    if (typeof pos === 'number') {
+      const id = c.blockIdAt(pos);
+      const b = id ? c.store.get().payload?.blocks.find((x) => x.id === id) : undefined;
+      if (b) offset = b.start;
+    }
+    void c.setMode('source', offset);
+  };
   let head: string;
   let body: React.ReactNode;
   if (node.type.name === 'rawBlock') {
@@ -271,7 +393,9 @@ export function LockedView(props: NodeViewProps) {
       <div contentEditable={false}>
         <div className="qw-locked-head">
           <span>{head}</span>
-          <span className="qw-locked-hint">edit in source mode</span>
+          <button type="button" className="qw-locked-hint qw-locked-btn" onMouseDown={(e) => e.preventDefault()} onClick={openSource}>
+            Edit in source mode
+          </button>
         </div>
         {body}
       </div>

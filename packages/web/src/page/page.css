@@ -167,7 +167,13 @@
 .qw-toc a { display: flex; justify-content: space-between; gap: 1em; color: inherit; text-decoration: none; }
 .qw-toc a:hover { color: var(--qw-accent); }
 .qw-toc-page { margin-left: auto; color: #555; }
-.qw-toc::after { content: 'generated from the headings'; display: block; margin-top: 0.4em; font: 10px var(--qw-sans); color: var(--qw-muted); }
+/* Settings on hover (and right-click): levels, title, where it goes, off. */
+.qw-toc { position: relative; }
+.qw-toc-opts { position: absolute; top: 0; right: 0; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--qw-line); border-radius: var(--qw-r-sm, 4px); background: #fff; color: var(--qw-muted); cursor: pointer; opacity: 0; transition: opacity 120ms; }
+.qw-toc:hover .qw-toc-opts, .qw-toc-opts:focus-visible { opacity: 1; }
+.qw-toc-opts:hover { color: var(--qw-ink); background: var(--qw-hover); }
+.qw-toc-title-input { display: block; width: 100%; box-sizing: border-box; border: 1px solid var(--qw-accent); border-radius: 3px; padding: 0 4px; background: #fff; color: inherit; outline: none; }
+@media print { .qw-toc-opts { display: none; } }
 
 /* page gaps: bottom margin + footer of one sheet, the gap, top margin of the next */
 .qw-pgbreak {
@@ -342,6 +348,7 @@
 /* With a cover, the cover shows the title: the default title block is not printed (as in the exports). */
 /* ::: {.title-block}: the document's own title block, as the template prints it; the generated one is not shown. */
 .qw-page:has(.qw-title-block) .qw-titleblock, .qw-page:has(.qw-title-block) .qw-title-add { display: none; }
+.qw-page:has(.qw-cover) .qw-title-add { display: none; }
 .qw-pv .qw-title-block { text-align: center; margin: 0 0 1.6em; }
 .qw-pv .qw-title-block p { text-align: center; text-indent: 0 !important; margin: 0 0 0.35em; }
 .qw-pv .tb-title { font-family: var(--pv-head); font-weight: 700; font-size: var(--pv-tb-title, 1.5em); color: var(--pv-hcolor); line-height: 1.2; }
@@ -365,8 +372,9 @@
 .qw-toc-here .qw-toc { margin-bottom: 0.4em; }
 /* Exported, the placed contents' title is set as a level-1 heading. */
 .qw-toc-here .qw-toc-title { font-size: var(--pv-h1); color: var(--pv-hcolor); font-weight: var(--pv-hweight); }
-.qw-toc-here .qw-toc::after { content: none; }
 .qw-toc-placed-hint { font: 10px var(--qw-sans); color: var(--qw-muted); margin-bottom: 1.2em; user-select: none; }
+.qw-toc-misplaced { margin: 0.6em 0; padding: 6px 10px; border: 1px dashed #c58b00; border-radius: 4px; background: #fff8e6; color: #5c4400; font: 12px var(--qw-sans); user-select: none; }
+.qw-toc-misplaced button { margin-left: 4px; font: inherit; padding: 1px 8px; border: 1px solid #c58b00; border-radius: 3px; background: #fff; cursor: pointer; }
 .qw-toc-here-body:empty, .qw-toc-here-body:has(> p:only-child:empty) { display: none; }
 
 /* `::: notes`: speaker notes. In a document, a quiet box; in a deck they are not drawn on the sheet (the plugin

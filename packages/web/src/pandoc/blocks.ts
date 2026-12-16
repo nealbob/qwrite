@@ -5,6 +5,7 @@
 import type { Node as PMNode, Schema } from '@tiptap/pm/model';
 import type { PandocAttr, PandocBlock, PandocInline } from '@qwrite/core/types';
 import { inlinesToPM, pmToInlines } from './inlines';
+import { matchShortcode, parseShortcode } from './shortcode';
 import { autoIdentifier } from './text';
 import { pmToTable, tableToPM, type Converters } from '../table/pandoc';
 
@@ -18,6 +19,28 @@ export function isCalloutAttr(attr: PandocAttr): boolean {
 /** A Div with id `refs`: Pandoc's citeproc puts the bibliography inside it (after any content). */
 export function isRefsDiv(b: PandocBlock): boolean {
   return b.t === 'Div' && (b.c as [PandocAttr, PandocBlock[]])[0][0] === 'refs';
+}
+
+/** A Div with class `toc-here`: places the table of contents here. */
+export function isTocHereDiv(b: PandocBlock): boolean {
+  return b.t === 'Div' && (b.c as [PandocAttr, PandocBlock[]])[0][1].includes('toc-here');
+}
+
+const PAGEBREAK_RAW_RE = /^\{\{<\s*pagebreak\s*>\}\}$/;
+
+/** True if `inl` is solely a Quarto `{{< pagebreak >}}` shortcode (either parsed Str run or raw markdown). */
+export function isPageBreakInlines(inl: PandocInline[]): boolean {
+  if (!inl.length) return false;
+  if (inl.length === 1 && inl[0].t === 'RawInline' && inl[0].c[0] === 'markdown') {
+    return PAGEBREAK_RAW_RE.test(String(inl[0].c[1]).trim());
+  }
+  if (inl[0].t === 'Str' && inl[0].c.includes('{{<')) {
+    const sc = matchShortcode(inl, 0);
+    if (sc && sc.prefix === '' && sc.suffix === '' && sc.consumed === inl.length) {
+      return parseShortcode(sc.text).name === 'pagebreak';
+    }
+  }
+  return false;
 }
 
 /**
@@ -61,6 +84,12 @@ export function blockToPM(b: PandocBlock, schema: Schema): PMNode {
   switch (b.t) {
     case 'Para': {
       const inl = b.c as PandocInline[];
+      if (inl.length === 1 && inl[0].t === 'Str' && inl[0].c === NBSP) {
+        return N.paragraph.create({ plain: false });
+      }
+      if (isPageBreakInlines(inl)) {
+        return N.pageBreak.create({ orig: inl });
+      }
       if (inl.length >= 1 && inl[0].t === 'Math' && inl[0].c[0].t === 'DisplayMath') {
         if (inl.length === 1) return N.equation.create({ tex: inl[0].c[1], label: null, sep: 'Space' });
         if (
@@ -105,6 +134,8 @@ export function blockToPM(b: PandocBlock, schema: Schema): PMNode {
       const [attr, blocks] = b.c as [PandocAttr, PandocBlock[]];
       // `::: {#refs}` with nothing inside: the bibliography goes here (a Div with content stays editable).
       if (isRefsDiv(b) && !blocks.length) return N.refsBlock.create({ json: b });
+      // `::: {.toc-here}` with nothing inside: an atom block so the caret can't get trapped inside it.
+      if (isTocHereDiv(b) && !blocks.length) return N.tocBlock.create({ pattr: attr });
       return N[isCalloutAttr(attr) ? 'callout' : 'div'].create({ pattr: attr }, blocksToPM(blocks, schema));
     }
     case 'Figure': {
@@ -138,13 +169,19 @@ function isEmptyPara(n: PMNode) {
 
 function childBlocks(n: PMNode, ctx: Ctx = {}): PandocBlock[] {
   const out: PandocBlock[] = [];
-  n.forEach((c) => out.push(...pmToBlocks(c, ctx)));
+  const canBlank = n.type.name === 'div' || n.type.name === 'callout' || n.type.name === 'blockquote';
+  n.forEach((c) => {
+    const preserveBlank = canBlank ? n.childCount > 1 || c.attrs.plain === false : false;
+    out.push(...pmToBlocks(c, { ...ctx, preserveBlank }));
+  });
   return out;
 }
 
 interface Ctx {
   /** Inside a list whose paragraphs default to Plain (tight list). */
   tight?: boolean;
+  /** Emit an empty paragraph as a persistent blank-line marker (`Para [Str "\u00a0"]`). */
+  preserveBlank?: boolean;
 }
 
 function listTight(list: PMNode): boolean {
@@ -161,12 +198,12 @@ function listTight(list: PMNode): boolean {
   return known ?? single;
 }
 
-/** One PM block node -> Pandoc blocks (an empty paragraph yields none). */
+/** One PM block node -> Pandoc blocks (an empty paragraph yields a blank-line marker when `preserveBlank` is set). */
 export function pmToBlocks(n: PMNode, ctx: Ctx = {}): PandocBlock[] {
   const a = n.attrs;
   switch (n.type.name) {
     case 'paragraph': {
-      if (isEmptyPara(n)) return [];
+      if (isEmptyPara(n)) return ctx.preserveBlank ? [{ t: 'Para', c: [{ t: 'Str', c: NBSP }] }] : [];
       const plain = a.plain ?? !!ctx.tight;
       return [{ t: plain ? 'Plain' : 'Para', c: pmToInlines(n) }];
     }
@@ -228,6 +265,10 @@ export function pmToBlocks(n: PMNode, ctx: Ctx = {}): PandocBlock[] {
     case 'opaqueBlock':
     case 'refsBlock':
       return a.json ? [a.json] : [];
+    case 'tocBlock':
+      return [{ t: 'Div', c: [a.pattr ?? ['', ['toc-here'], []], []] }];
+    case 'pageBreak':
+      return [{ t: 'Para', c: a.orig ? (a.orig as PandocInline[]) : [{ t: 'RawInline', c: ['markdown', '{{< pagebreak >}}'] }] }];
     case 'rawBlock':
       return [{ t: 'RawBlock', c: [a.format, a.text] }];
     case 'lockedBlock':

@@ -205,4 +205,19 @@ describe('paginate', () => {
       expect(r.trail).toBe(0);
     });
   });
+
+  describe('explicit page breaks', () => {
+    it('a page break immediately after a heading does not push the heading to the next page', () => {
+      // Page height 500: body 440 + heading (gap 10, h 40) = 490 fits on page 1.
+      // Explicit page break (gap 10, h 20, breakAfter: true) follows the heading:
+      // heading must stay on page 1 and the break must fall after it, not above it.
+      const r = paginate(
+        [b(440, { gapBefore: 0 }), { h: 40, gapBefore: 10, keepWithNext: true }, { h: 20, gapBefore: 10, breakAfter: true }, b(100, { gapBefore: 10 })],
+        500,
+      );
+      expect(r.pages).toBe(2);
+      expect(r.breaks.map((x) => x.index)).toEqual([3]);
+      expect(r.pageOf).toEqual([1, 1, 1, 2]);
+    });
+  });
 });

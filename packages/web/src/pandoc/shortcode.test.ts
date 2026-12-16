@@ -84,10 +84,11 @@ describe('metadata lookup', () => {
 describe('shortcode round trip', () => {
   const blocks = pandoc(SAMPLE);
 
-  it('turns shortcodes into chips and leaves escapes and code alone', () => {
+  it('turns shortcodes into chips (and standalone pagebreak into a pageBreak block) and leaves escapes and code alone', () => {
     const texts: string[] = [];
     const walk = (n: any) => {
       if (n?.type === 'shortcode') texts.push(n.attrs.text);
+      if (n?.type === 'pageBreak') texts.push('{{< pagebreak >}}');
       for (const c of n?.content ?? []) walk(c);
     };
     blocks.forEach((b) => walk(blockToPM(b, schema).toJSON()));

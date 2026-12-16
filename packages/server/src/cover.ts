@@ -20,8 +20,8 @@
  * `cover.image` says (full-bleed behind the text, or full-width above it), its text starts `cover.top`
  * below the top of the page in the cover colour, over the cover background, and the page has no header
  * or footer. Paragraphs holding only a `.cover-title` / `.cover-subtitle` / `.cover-note` span get those
- * sizes. When a document has a cover, the default title block (title, subtitle, authors, date, abstract)
- * is not printed: the cover shows what it needs, usually through `{{< meta >}}`. A `.toc-here` div becomes
+ * sizes. The default title block (title, subtitle, authors, date, abstract) is never printed: the title shows
+ * only where the document writes it, on a cover or in a `::: {.title-block}`, usually through `{{< meta >}}`. A `.toc-here` div becomes
  * the table of contents (a Word TOC field, Typst's outline, an HTML list).
  *
  * The work is shared between:
@@ -480,9 +480,16 @@ function Pandoc(doc)
   for _, b in ipairs(doc.blocks) do
     if b.t == 'Div' and b.classes:includes('cover') and not cover then
       cover = true
+      -- A table of contents does not go on the cover: one placed in it is printed after it.
+      local inner, tocs = pandoc.List(), 0
+      for _, c in ipairs(b.content) do
+        if c.t == 'Div' and c.classes:includes('toc-here') then tocs = tocs + 1 else inner:insert(c) end
+      end
+      b.content = inner
       if fmt == 'typst' then blocks:extend(cover_typst(b))
       elseif fmt == 'docx' then blocks:extend(cover_docx(b))
       else blocks:extend(cover_html(b)) end
+      if tocs > 0 then blocks:extend(toc_blocks(doc)) end
     elseif b.t == 'Div' and b.classes:includes('title-block') and not tblock then
       tblock = true
       blocks:extend(title_block(b, fmt))
@@ -497,11 +504,10 @@ function Pandoc(doc)
     end
   end
   doc.blocks = blocks
-  -- The title block is not printed when there is a cover: page.typ checks this flag (Typst); qwrite's export
-  -- (Word) and the CSS hide it. The metadata stays, so {title} in a header still works.
-  -- A title block written in the document replaces Quarto's in the same way (Word: qwrite's export hides
-  -- Pandoc's title-block styles, see hideTitleBlockStyles).
-  if cover or tblock then
+  -- Quarto's title block (made from the front matter) is never printed: the title shows only where the document
+  -- writes it, on a cover or in a ::: {.title-block}. page.typ checks this flag (Typst); qwrite's export (Word,
+  -- see hideTitleBlockStyles) and the CSS hide it. The metadata stays, so {title} in a header still works.
+  do
     doc.meta['qwrite-cover'] = true
     -- A plain quarto render: Word would print the title block from the metadata as well. (qwrite's own export
     -- keeps the metadata, for TITLE fields, and hides the styles.)
@@ -703,8 +709,8 @@ export function coverCss(spec: TemplateSpec): string {
     c.image === image ? `.cover${COVER_IMAGES.filter((x) => x !== image).map((x) => `:not(.${classes[x]})`).join('')}` : `.cover.${classes[image]}`;
   const [bleed, pageWidth, fullWidth] = [placed('full-bleed'), placed('page-width'), placed('full-width')];
   const out = [
-    // With a cover, the cover shows the title: Quarto's title block is not printed.
-    'body:has(.cover) #title-block-header, body:has(.title-block) #title-block-header { display: none; }',
+    // Quarto's title block (from the front matter) is not printed: the title shows where the document writes it.
+    '#title-block-header { display: none; }',
     // A title block written in the document (::: {.title-block}) and the abstract (::: {.abstract}).
     '.title-block { text-align: center; margin: 0 0 2em; }',
     '#quarto-document-content .title-block p, .title-block p { text-align: center; text-indent: 0; margin: 0 0 0.4em; }',

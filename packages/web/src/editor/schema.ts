@@ -50,6 +50,8 @@ export const TOP_LEVEL_TYPES = [
   'opaqueBlock',
   'lockedBlock',
   'refsBlock',
+  'tocBlock',
+  'pageBreak',
 ];
 
 /** A Tiptap attribute spec that round-trips any JSON value via data-<name>. */
@@ -397,6 +399,16 @@ export const LockedBlock = atomBlock('lockedBlock', { source: '' }, (a) => a.sou
  * itself (attributes kept verbatim); the node view draws the live reference list there.
  */
 export const RefsBlock = atomBlock('refsBlock', { json: null }, () => '[references]');
+/**
+ * An empty `::: {.toc-here}` Div: where the table of contents is placed. Modeled as an atom
+ * block (like RefsBlock) so the caret can never get trapped in a hidden paragraph inside it.
+ */
+export const TocBlock = atomBlock('tocBlock', { pattr: ['', ['toc-here'], []] }, () => '[table of contents]');
+/**
+ * A standalone `{{< pagebreak >}}` paragraph: modeled as a block atom (like Equation) so the
+ * caret can never land inside the break paragraph or corrupt it into raw shortcode text.
+ */
+export const PageBreak = atomBlock('pageBreak', { orig: null }, () => '{{< pagebreak >}}');
 
 /**
  * Pandoc LineBlock (`| line`): one textblock whose lines are separated by hard breaks, so
@@ -795,6 +807,8 @@ export const schemaExtensions = [
   OpaqueBlock,
   LockedBlock,
   RefsBlock,
+  TocBlock,
+  PageBreak,
   MathInline,
   Cite,
   Footnote,

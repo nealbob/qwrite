@@ -9,7 +9,8 @@ import { CALLOUT_TYPES } from '../editor/nodeviews/BlockViews';
 import { ReviewToolbar } from '../review/ui';
 import { TableMenu, openInsertTable } from '../table/TableUI';
 import { currentTableAlign, setTableAlign } from '../table/commands';
-import { PageMenuItems } from './Page';
+import { PageMenuItems, usesQwriteStyles } from './Page';
+import { tocEnabled } from '../page/frontmatter';
 import { insertLink, indent, outdent, setAlign as setSourceAlign, setHeading, setHeadingStyle, toggleList, toggleQuote, unwrapTableNote, wrapInline, wrapTableNote, type InlineKind } from '../source/commands';
 import { applyStyle, currentStyle, parseStyleId, styleLabel } from '../editor/paraStyle';
 import { currentAlign, setAlign, type Align } from '../editor/align';
@@ -366,19 +367,7 @@ const menuItem =
     </button>
   );
 
-/** Whether the front matter asks for a table of contents (`toc:` at the top, or under a format). */
-export function tocEnabled(meta: Record<string, unknown> | undefined): boolean {
-  const on = (v: unknown) => v === true || v === 'true' || v === 'yes';
-  if (!meta) return false;
-  if (on(meta.toc)) return true;
-  const f = meta.format;
-  const entries = Array.isArray(f) ? f : f && typeof f === 'object' ? Object.values(f) : [];
-  return entries.some((e) => {
-    if (!e || typeof e !== 'object') return false;
-    const o = e as Record<string, unknown>;
-    return on(o.toc) || Object.values(o).some((x) => !!x && typeof x === 'object' && on((x as Record<string, unknown>).toc));
-  });
-}
+export { tocEnabled };
 
 export function Toolbar({ editor }: { editor: Editor | null }) {
   const c = useController();
@@ -408,6 +397,11 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
       else c.toast('The document already has a title (front matter title:).');
       return;
     }
+    // On a qwrite template the title is printed only where the text has it: a title block.
+    if (!isDeck(meta as Record<string, unknown> | undefined) && usesQwriteStyles(meta as Record<string, unknown> | undefined)) {
+      void c.insertTitleBlock();
+      return;
+    }
     requestTitle();
   };
   const applyParaStyle = (id: string) => {
@@ -415,6 +409,7 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
     if (source) {
       if (p.kind === 'heading') c.sourceView?.run(setHeadingStyle(p.level, p.unnumbered));
       else if (p.kind === 'note') c.sourceView?.run(wrapTableNote());
+      else if (p.kind === 'doc-title') c.toast('Title and Subtitle apply in the visual editor (they write [text]{.tb-title} in a ::: {.title-block}).');
       else if (p.kind === 'normal') c.sourceView?.run(sf.level === 0 && sf.style === 'note' ? unwrapTableNote() : setHeading(0));
       return;
     }
@@ -437,9 +432,16 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
   };
   const insertImage = () => c.store.set({ dialog: 'figure' });
   const pageBreakKey = isMac ? '⌘↵' : 'Ctrl+Enter';
-  const hasToc = tocEnabled(meta as Record<string, unknown> | undefined);
-  /** References > Table of contents: turn it on (front matter toc: true), or go to it when it is on. */
+  // On a qwrite template the table of contents is a ::: {.toc-here} div placed in the text (Quarto's toc: is not printed).
+  const placedToc = !isDeck(meta as Record<string, unknown> | undefined) && usesQwriteStyles(meta as Record<string, unknown> | undefined);
+  const tocPlaced = useAppState((s) => s.mode === 'visual' && s.derived.tocPos !== null);
+  const hasToc = placedToc ? tocPlaced : tocEnabled(meta as Record<string, unknown> | undefined);
+  /** Table of contents: placed at the cursor (qwrite template); else turn it on (toc: true), or go to it when it is on. */
   const tocAction = () => {
+    if (placedToc) {
+      c.insertToc();
+      return;
+    }
     if (!hasToc) {
       void c.saveFrontMatter({ toc: true }, []).catch((e) => c.toast(e instanceof Error ? e.message : String(e)));
       return;
@@ -490,6 +492,8 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
                 return (
                   <>
                     {item('Title', () => insertTitle())}
+                    {!deck && item('Table of contents', tocAction, { hint: hasToc && placedToc ? '— go to existing' : undefined, title: placedToc ? 'The table of contents here (::: {.toc-here}), generated from the headings' : 'Add a table of contents (front matter toc: true)' })}
+                    {!deck && item(hasRefs ? 'Reference list' : 'Reference list here', () => c.insertRefs(), { hint: hasRefs ? '— go to existing' : undefined })}
                     <div className="qw-menu-sep" />
                     {item('Image / figure…', insertImage)}
                     {item('Table…', openInsertTable)}
@@ -543,12 +547,18 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
                       title: hasRefs ? 'The document already has a reference list div (::: {#refs}): go to it' : 'Place the reference list here (::: {#refs}) instead of at the end of the document',
                     })}
                     {item('Table of contents', tocAction, {
-                      hint: hasToc ? (source ? '— on' : '— go to existing') : '— add',
-                      title: hasToc
+                      hint: placedToc ? (hasToc ? '— go to existing' : '— here') : hasToc ? (source ? '— on' : '— go to existing') : '— add',
+                      title: placedToc
+                        ? 'The table of contents at the cursor (::: {.toc-here}), generated from the headings'
+                        : hasToc
                         ? 'The document has a table of contents (front matter toc: true), generated from the headings after the title: go to it'
                         : 'Add a table of contents (front matter toc: true). Quarto puts it after the title, generated from the headings.',
                     })}
                     {hasToc &&
+                      placedToc &&
+                      item('Remove table of contents', () => c.removeToc())}
+                    {hasToc &&
+                      !placedToc &&
                       item('Remove table of contents', () => void c.saveFrontMatter({}, ['toc']).catch(err), {
                         disabled: meta?.toc === undefined,
                         title: meta?.toc === undefined ? 'The table of contents is set under format: in the front matter: remove it there' : 'Remove toc: from the front matter',
@@ -627,7 +637,13 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
               ))}
             </optgroup>
             <option value="note">{styleLabel('note')}</option>
-            {![...STYLES, ...UNNUMBERED_STYLES, 'note'].includes(style) && <option value={style}>{styleLabel(style)}</option>}
+            {!deck && (
+              <optgroup label="Title block">
+                <option value="tb-title">{styleLabel('tb-title')}</option>
+                <option value="tb-subtitle">{styleLabel('tb-subtitle')}</option>
+              </optgroup>
+            )}
+            {![...STYLES, ...UNNUMBERED_STYLES, 'note', 'tb-title', 'tb-subtitle'].includes(style) && <option value={style}>{styleLabel(style)}</option>}
           </select>
         </div>
         <div className="qw-tb-group">

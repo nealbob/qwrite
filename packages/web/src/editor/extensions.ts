@@ -3,7 +3,7 @@
  * history, keyboard shortcuts and the @ suggestion plugin.
  */
 import { Extension, type AnyExtension, type Node as TNode } from '@tiptap/core';
-import { Plugin } from '@tiptap/pm/state';
+import { NodeSelection, Plugin, TextSelection } from '@tiptap/pm/state';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { ReactNodeViewRenderer } from '@tiptap/react';
 import { UndoRedo, Dropcursor, Gapcursor } from '@tiptap/extensions';
@@ -21,7 +21,7 @@ import { FootnoteView } from './nodeviews/FootnoteView';
 import { ShortcodeView } from './nodeviews/ShortcodeView';
 import { FigureView } from './nodeviews/FigureView';
 import { ImageView } from './nodeviews/ImageView';
-import { CalloutView, DivView, LockedView, RefsView, TableView } from './nodeviews/BlockViews';
+import { CalloutView, DivView, LockedView, PageBreakView, RefsView, TableView, TocView } from './nodeviews/BlockViews';
 import { isHtmlComment, HtmlCommentSkip } from './htmlComment';
 import { reviewPlugin } from '../review/plugin';
 import { provisionalPlugin } from '../review/provisional';
@@ -55,6 +55,8 @@ const REACT_VIEWS: Record<string, ViewComponent> = {
   opaqueBlock: LockedView,
   lockedBlock: LockedView,
   refsBlock: RefsView,
+  tocBlock: TocView,
+  pageBreak: PageBreakView,
 };
 
 function el(tag: string, cls: string, text?: string): HTMLElement {
@@ -92,25 +94,33 @@ const DOM_VIEWS: Record<string, (node: PMNode) => HTMLElement> = {
 function removePageBreakNear(editor: any, dir: -1 | 1): boolean {
   const { state, view } = editor;
   const sel = state.selection;
-  const drop = (pos: number, node: any) => {
+  const drop = (pos: number, node: any, parentDepth = 0) => {
     let tr = state.tr;
-    if (state.doc.childCount === 1) tr = tr.replaceWith(pos, pos + node.nodeSize, state.schema.nodes.paragraph.create());
+    const parent = parentDepth === 0 ? state.doc : sel.$from.node(parentDepth);
+    if (parent.childCount === 1) tr = tr.replaceWith(pos, pos + node.nodeSize, state.schema.nodes.paragraph.create());
     else tr = tr.delete(pos, pos + node.nodeSize);
     view.dispatch(tr.scrollIntoView());
     return true;
   };
-  // Selected chip, or caret inside the break paragraph itself.
-  const insideNode = sel.$from.depth >= 1 ? sel.$from.node(1) : null;
-  if (insideNode && isPageBreakBlock(insideNode) && sel.$from.depth === 1) return drop(sel.$from.before(1), insideNode);
-  if (!sel.empty || sel.$from.depth !== 1 || sel.$from.parent.type.name !== 'paragraph') return false;
-  const $p = sel.$from;
-  if (dir < 0 && $p.parentOffset === 0 && $p.index(0) > 0) {
-    const prev = state.doc.child($p.index(0) - 1);
-    if (isPageBreakBlock(prev)) return drop($p.before(1) - prev.nodeSize, prev);
+  // Selected pageBreak block atom.
+  if (sel instanceof NodeSelection && isPageBreakBlock(sel.node)) {
+    return drop(sel.from, sel.node, sel.$from.depth);
   }
-  if (dir > 0 && $p.parentOffset === $p.parent.content.size && $p.index(0) < state.doc.childCount - 1) {
-    const next = state.doc.child($p.index(0) + 1);
-    if (isPageBreakBlock(next)) return drop($p.after(1), next);
+  // Caret inside a legacy shortcode break paragraph.
+  const insideNode = sel.$from.depth >= 1 ? sel.$from.node(1) : null;
+  if (insideNode && isPageBreakBlock(insideNode) && sel.$from.depth === 1) return drop(sel.$from.before(1), insideNode, 0);
+  if (!sel.empty || sel.$from.depth < 1 || !sel.$from.parent.isTextblock) return false;
+  const $p = sel.$from;
+  const parentDepth = $p.depth - 1;
+  const container = $p.node(parentDepth);
+  const idx = $p.index(parentDepth);
+  if (dir < 0 && $p.parentOffset === 0 && idx > 0) {
+    const prev = container.child(idx - 1);
+    if (isPageBreakBlock(prev)) return drop($p.before($p.depth) - prev.nodeSize, prev, parentDepth);
+  }
+  if (dir > 0 && $p.parentOffset === $p.parent.content.size && idx < container.childCount - 1) {
+    const next = container.child(idx + 1);
+    if (isPageBreakBlock(next)) return drop($p.after($p.depth), next, parentDepth);
   }
   return false;
 }
@@ -142,8 +152,28 @@ export function editorExtensions(c: DocController): AnyExtension[] {
         },
         // The selected citation (or the one just before the cursor): next style.
         'Mod-Alt-c': () => c.cycleCiteStyle(),
-        // A selected citation: open its editor.
-        Enter: () => c.editSelectedCite(),
+        // A selected citation: open its editor. Otherwise, Enter on a selected block atom or image
+        // inserts a new paragraph below it instead of deleting the selected object.
+        Enter: () => {
+          if (c.editSelectedCite()) return true;
+          const { state, view } = this.editor;
+          const sel = state.selection;
+          if (!(sel instanceof NodeSelection)) return false;
+          const para = state.schema.nodes.paragraph;
+          if (!para) return false;
+          if (sel.node.isBlock) {
+            const after = sel.to;
+            const tr = state.tr.insert(after, para.create());
+            view.dispatch(tr.setSelection(TextSelection.create(tr.doc, after + 1)).scrollIntoView());
+            return true;
+          }
+          if (sel.node.type.name === 'image') {
+            const tr = state.tr.setSelection(TextSelection.create(state.doc, sel.to)).split(sel.to);
+            view.dispatch(tr.scrollIntoView());
+            return true;
+          }
+          return false;
+        },
         'Mod-.': () => this.editor.commands.toggleMark('superscript'),
         'Mod-,': () => this.editor.commands.toggleMark('subscript'),
         'Mod-k': () => {

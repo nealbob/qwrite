@@ -192,6 +192,7 @@ const EDIT_DEBOUNCE_MS = 500;
 const PAGEBREAK_RE = /^\{\{<\s*pagebreak\s*>\}\}$/;
 
 export function isPageBreakBlock(node: PMNode): boolean {
+  if (node.type.name === 'pageBreak') return true;
   if (node.type.name !== 'paragraph' || node.childCount !== 1) return false;
   const c = node.firstChild!;
   return c.type.name === 'shortcode' && PAGEBREAK_RE.test(String(c.attrs.text ?? '').trim());

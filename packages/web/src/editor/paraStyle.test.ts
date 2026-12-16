@@ -97,3 +97,37 @@ describe('paragraph styles (visual)', () => {
     expect(st.doc.child(1).child(1).textContent).toBe('Source: ');
   });
 });
+
+describe('Title / Subtitle styles', () => {
+  const ast = (s: EditorState) => ({ blocks: docToAst(s.doc) as unknown as Array<{ t: string; c: any }> });
+  it('wraps a plain paragraph in a title block as a .tb-title span', () => {
+    const s = stateAt('My Report\n\nBody.\n', 'My');
+    const s2 = s.apply(applyStyle(s, 'tb-title')!);
+    const [div, body] = ast(s2).blocks;
+    expect(div.t).toBe('Div');
+    expect(div.c[0][1]).toEqual(['title-block']);
+    const span = div.c[1][0].c[0];
+    expect(span.t).toBe('Span');
+    expect(span.c[0][1]).toEqual(['tb-title']);
+    expect(body.t).toBe('Para');
+    expect(currentStyle(s2)).toBe('tb-title');
+  });
+  it('turns a heading into a subtitle, and back to Normal drops the span', () => {
+    const s = stateAt('::: {.title-block}\n[Big]{.tb-title}\n\n## Smaller\n:::\n', 'Smaller');
+    const s2 = s.apply(applyStyle(s, 'tb-subtitle')!);
+    const div = ast(s2).blocks[0];
+    expect(div.c[1]).toHaveLength(2);
+    expect(div.c[1][1].t).toBe('Para');
+    expect(div.c[1][1].c[0].c[0][1]).toEqual(['tb-subtitle']);
+    expect(currentStyle(s2)).toBe('tb-subtitle');
+    const s3 = s2.apply(applyStyle(s2, '0')!);
+    expect(currentStyle(s3)).toBe('0');
+  });
+  it('uses the cover classes on the cover, without a title block', () => {
+    const s = stateAt('::: {.cover}\nCover words\n:::\n', 'Cover');
+    const s2 = s.apply(applyStyle(s, 'tb-title')!);
+    const div = ast(s2).blocks[0];
+    expect(div.c[0][1]).toEqual(['cover']);
+    expect(div.c[1][0].c[0].c[0][1]).toEqual(['cover-title']);
+  });
+});

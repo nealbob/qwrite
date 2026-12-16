@@ -181,3 +181,17 @@ export function summarize(v: unknown): string {
   }
   return String(v ?? '');
 }
+
+/** Whether the front matter asks for a table of contents (`toc:` at the top, or under a format). */
+export function tocEnabled(meta: Record<string, unknown> | undefined): boolean {
+  const on = (v: unknown) => v === true || v === 'true' || v === 'yes';
+  if (!meta) return false;
+  if (on(meta.toc)) return true;
+  const f = meta.format;
+  const entries = Array.isArray(f) ? f : f && typeof f === 'object' ? Object.values(f) : [];
+  return entries.some((e) => {
+    if (!e || typeof e !== 'object') return false;
+    const o = e as Record<string, unknown>;
+    return on(o.toc) || Object.values(o).some((x) => !!x && typeof x === 'object' && on((x as Record<string, unknown>).toc));
+  });
+}
