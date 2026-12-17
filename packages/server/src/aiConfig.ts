@@ -377,7 +377,6 @@ export function defaultQuickPrompts(runnerTiers = defaultRunnerTiers()): QuickPr
       icon: 'sparkles',
       builtIn: true,
       usesScope: true,
-      author: 'Copyeditor',
       tier: 'small',
       models: modelsMapForTier(runnerTiers, 'small'),
       shortcut: 'Ctrl+Alt+E',
@@ -391,7 +390,7 @@ export function defaultQuickPrompts(runnerTiers = defaultRunnerTiers()): QuickPr
         '1. Call `get_memory` and follow all `mechanics`, `terminology`, and `dislike` rules (precedence: project > template > user).',
         '2. Read the document history digest in `get_document` and NEVER re-propose edits that were previously rejected.',
         '3. Fix ONLY spelling, grammar, punctuation, typos, inconsistent terminology, and mechanical house-style issues. Do NOT rewrite arguments, tone, structure, citations, YAML front matter, or code chunks.',
-        '4. Make minimal, targeted `propose_edit` calls — one logical fix per call — and pass `author: "Copyeditor"` on every `propose_edit` call.',
+        '4. Make minimal, targeted `propose_edit` calls — one logical fix per call.',
         '5. If there are no mechanical issues to fix, make no edits and say so briefly.',
         '6. Finish with a concise 1–3 sentence summary of what you fixed (or that no changes were needed).',
       ].join('\n'),
@@ -703,10 +702,15 @@ function normalizeQuickPrompt(raw: unknown, builtInFallback?: QuickPrompt): Quic
       ? (o.icon as QuickPromptIcon)
       : (builtInFallback?.icon ?? 'wand');
   const usesScope = typeof o.usesScope === 'boolean' ? o.usesScope : (builtInFallback?.usesScope ?? true);
-  const author = typeof o.author === 'string' && o.author.trim() ? o.author.trim().slice(0, 60) : builtInFallback?.author;
+  const rawAuthor = typeof o.author === 'string' && o.author.trim() ? o.author.trim().slice(0, 60) : builtInFallback?.author;
+  // Migrate legacy built-in Copyedit configs so edits are credited to the active AI agent (e.g. Gemini, Claude).
+  const author = id === 'copyedit' && rawAuthor === 'Copyeditor' ? undefined : rawAuthor;
   const models = cleanModelsMap(o.models, builtInFallback?.models ?? defaultPromptModels());
   const tier = cleanTierId(o.tier) ?? inferTierFromModels(models, builtInFallback?.tier ?? 'medium');
-  const prompt = typeof o.prompt === 'string' && o.prompt.trim() ? o.prompt.slice(0, 12000) : (builtInFallback?.prompt ?? '');
+  let prompt = typeof o.prompt === 'string' && o.prompt.trim() ? o.prompt.slice(0, 12000) : (builtInFallback?.prompt ?? '');
+  if (id === 'copyedit' && prompt.includes('and pass `author: "Copyeditor"` on every `propose_edit` call')) {
+    prompt = prompt.replace(/\s*—\s*and pass `author: "Copyeditor"` on every `propose_edit` call/g, '');
+  }
   if (!prompt.trim() && !builtInFallback) return null;
   const shortcut = 'shortcut' in o ? cleanShortcut(o.shortcut) : builtInFallback?.shortcut;
   const autoRun = typeof o.autoRun === 'boolean' ? o.autoRun : builtInFallback?.autoRun;

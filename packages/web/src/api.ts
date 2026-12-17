@@ -56,6 +56,7 @@ import type {
   AiConfig,
   AiConfigResponse,
   AiConnectionCheck,
+  AiModelOption,
   AiPromptResponse,
   AiRunRequest,
   AiRunStatus,
@@ -264,6 +265,8 @@ export const api = {
   setAiKey: (runner: AiApiRunnerId, apiKey: string | null) => call<AiConfigResponse>('POST', '/api/ai/key', { runner, apiKey }),
   aiCheck: (runner?: AiRunnerId) =>
     call<{ check: AiConnectionCheck; connectionChecks: Partial<Record<AiRunnerId, AiConnectionCheck>> }>('POST', '/api/ai/check', { runner }),
+  aiModels: (runner: AiApiRunnerId) =>
+    call<{ runner: AiApiRunnerId; models: AiModelOption[] }>('GET', `/api/ai/models?runner=${encodeURIComponent(runner)}`),
   aiRun: (req: AiRunRequest) => call<AiRunStatus>('POST', '/api/ai/run', req),
   aiPrompt: (req: AiRunRequest) => call<AiPromptResponse>('POST', '/api/ai/prompt', req),
   aiCancel: () => call<{ cancelled: AiRunStatus | null }>('POST', '/api/ai/cancel', {}),

@@ -61,6 +61,8 @@ import { ZoteroService, importZoteroItems, refreshZoteroEntries, saveAddedToZote
 import { ToolsService } from './tools.js';
 import { connectAiClient, detectAiClients } from './aiClients.js';
 import { AiConfigService } from './aiConfig.js';
+import { isApiRunnerId } from './aiKeys.js';
+import { fetchProviderModels } from './aiApiRunner.js';
 import { AiRunnerService } from './aiRunner.js';
 import { computeConsolidationStatus } from './consolidation.js';
 import type { AiApiRunnerId, AiClientId, AiRunnerMode } from '@qwrite/core';
@@ -423,6 +425,22 @@ export async function createQwriteApp(
     wrap(async (req) => {
       const check = await aiRunner.testConnection(req.body?.runner);
       return { check, connectionChecks: aiRunner.connectionChecks() };
+    }),
+  );
+  app.get(
+    '/api/ai/models',
+    wrap(async (req) => {
+      const runner = String(req.query.runner ?? '').trim();
+      if (!isApiRunnerId(runner)) throw new HttpError(400, `Unsupported API provider: ${runner || '(empty)'}`);
+      const apiKey = aiConfig.keys.resolve(runner).key;
+      const baseUrl = aiConfig.get().apiProviders?.[runner]?.baseUrl;
+      const models = await fetchProviderModels({
+        runner,
+        apiKey,
+        baseUrl,
+        signal: AbortSignal.timeout(10_000),
+      });
+      return { runner, models };
     }),
   );
   app.post('/api/ai/run', wrap((req) => aiRunner.start(req.body ?? {}, ctx.selection.current?.text)));

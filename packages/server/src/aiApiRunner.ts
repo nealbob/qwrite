@@ -9,7 +9,7 @@
  */
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import type { AiApiRunnerId, AiEffortLevel, AiRunUsage } from '@qwrite/core';
+import type { AiApiRunnerId, AiEffortLevel, AiModelOption, AiRunUsage } from '@qwrite/core';
 import { DEFAULT_API_BASE_URLS } from './aiConfig.js';
 import { createMcpServer, QWRITE_MCP_INSTRUCTIONS, type AppContext } from './mcp.js';
 import { HttpError } from './util.js';
@@ -544,4 +544,93 @@ export async function testApiConnection(opts: ApiPingOptions): Promise<void> {
     }),
     signal: opts.signal,
   });
+}
+
+export interface ApiModelsOptions {
+  runner: AiApiRunnerId;
+  apiKey?: string | null;
+  baseUrl?: string;
+  signal?: AbortSignal;
+  fetchImpl?: typeof fetch;
+}
+
+const GEMINI_SKIP_RE = /embedding|aqa|imagen|veo|tts|robotics|computer-use|audio|live|bisociat|learnlm/i;
+const OPENAI_CHAT_RE = /^(?:gpt-|o[134](?:-|$)|chatgpt-)/i;
+const OPENAI_SKIP_RE = /realtime|audio|transcribe|tts|image|dall-e|whisper|embedding|moderation|instruct|search/i;
+
+/** Fetch live available chat/writing models from an API provider's `/models` endpoint. */
+export async function fetchProviderModels(opts: ApiModelsOptions): Promise<AiModelOption[]> {
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  if (opts.runner !== 'ollama' && opts.runner !== 'openrouter' && !opts.apiKey) {
+    throw new HttpError(400, 'Add an API key first to fetch live models.');
+  }
+
+  const base = effectiveBaseUrl(opts.runner, opts.baseUrl);
+
+  if (opts.runner === 'gemini-api') {
+    const url = `${base}/v1beta/models?key=${encodeURIComponent(opts.apiKey!)}&pageSize=100`;
+    const data = await fetchJson(fetchImpl, 'gemini-api', url, { method: 'GET', signal: opts.signal });
+    const raw: any[] = Array.isArray(data?.models) ? data.models : [];
+    const models = raw
+      .filter((m) => {
+        const name = String(m?.name ?? '');
+        const methods: string[] = Array.isArray(m?.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
+        return name.startsWith('models/gemini-') && methods.includes('generateContent') && !GEMINI_SKIP_RE.test(name);
+      })
+      .map((m) => {
+        const id = String(m.name).replace(/^models\//, '');
+        const label = typeof m.displayName === 'string' && m.displayName.trim() ? m.displayName.trim() : id;
+        return { id, label };
+      });
+    // Sort newest Gemini versions first (e.g. gemini-3 / gemini-2.5 before gemini-2.0 / 1.5)
+    models.sort((a, b) => b.id.localeCompare(a.id, undefined, { numeric: true }));
+    return models;
+  }
+
+  if (opts.runner === 'anthropic-api') {
+    const url = base.endsWith('/v1') ? `${base}/models?limit=100` : `${base}/v1/models?limit=100`;
+    const data = await fetchJson(fetchImpl, 'anthropic-api', url, {
+      method: 'GET',
+      headers: {
+        'x-api-key': opts.apiKey!,
+        'anthropic-version': '2023-06-01',
+      },
+      signal: opts.signal,
+    });
+    const raw: any[] = Array.isArray(data?.data) ? data.data : [];
+    return raw
+      .filter((m) => typeof m?.id === 'string' && m.id.trim())
+      .map((m) => ({
+        id: m.id.trim(),
+        label: typeof m.display_name === 'string' && m.display_name.trim() ? m.display_name.trim() : m.id.trim(),
+      }));
+  }
+
+  // OpenAI, OpenRouter, Ollama (OpenAI-compatible `GET /models`)
+  const url = base.endsWith('/models') ? base : `${base}/models`;
+  const headers: Record<string, string> = {};
+  if (opts.apiKey) headers.authorization = `Bearer ${opts.apiKey}`;
+  const data = await fetchJson(fetchImpl, opts.runner, url, { method: 'GET', headers, signal: opts.signal });
+  const raw: any[] = Array.isArray(data?.data) ? data.data : [];
+
+  if (opts.runner === 'openai-api') {
+    return raw
+      .filter((m) => typeof m?.id === 'string' && OPENAI_CHAT_RE.test(m.id) && !OPENAI_SKIP_RE.test(m.id))
+      .sort((a, b) => (Number(b.created ?? 0) - Number(a.created ?? 0)) || String(b.id).localeCompare(String(a.id)))
+      .map((m) => ({ id: m.id, label: m.id }));
+  }
+
+  if (opts.runner === 'openrouter') {
+    return raw
+      .filter((m) => typeof m?.id === 'string' && m.id.trim())
+      .map((m) => ({
+        id: m.id.trim(),
+        label: typeof m.name === 'string' && m.name.trim() ? m.name.trim() : m.id.trim(),
+      }));
+  }
+
+  // Ollama / local OpenAI-compatible server
+  return raw
+    .filter((m) => typeof m?.id === 'string' && m.id.trim())
+    .map((m) => ({ id: m.id.trim(), label: m.id.trim() }));
 }

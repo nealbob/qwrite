@@ -216,7 +216,7 @@ export function buildTaskPrompt(task: AiTaskKind, ctx: PromptContext, quickPromp
       '1. Call `get_memory` and follow all `mechanics`, `terminology`, and `dislike` rules (precedence: project > template > user).',
       '2. Read the document history digest in `get_document` and NEVER re-propose edits that were previously rejected.',
       '3. Fix ONLY spelling, grammar, punctuation, typos, inconsistent terminology, and mechanical house-style issues. Do NOT rewrite arguments, tone, structure, citations, YAML front matter, or code chunks.',
-      '4. Make minimal, targeted `propose_edit` calls — one logical fix per call — and pass `author: "Copyeditor"` on every `propose_edit` call.',
+      '4. Make minimal, targeted `propose_edit` calls — one logical fix per call.',
       '5. If there are no mechanical issues to fix, make no edits and say so briefly.',
       '6. Finish with a concise 1–3 sentence summary of what you fixed (or that no changes were needed).',
     ].join('\n');

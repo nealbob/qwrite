@@ -7,7 +7,7 @@
  * - Free Prompt default tier and opt-in local telemetry toggle.
  */
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, Plus, RotateCcw, Trash2, Zap } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Plus, RefreshCw, RotateCcw, Trash2, Zap } from 'lucide-react';
 import type {
   AiApiRunnerId,
   AiClientId,
@@ -16,6 +16,7 @@ import type {
   AiConfig,
   AiCustomizableTierId,
   AiEffortLevel,
+  AiModelOption,
   AiModelTierId,
   AiRunnerId,
   AiRunnerInfo,
@@ -370,12 +371,51 @@ function ApiProviderAccordionCard({
   const [keyDraft, setKeyDraft] = useState('');
   const [savingKey, setSavingKey] = useState(false);
   const [baseUrlDraft, setBaseUrlDraft] = useState(savedBaseUrl);
+  const [showAdvanced, setShowAdvanced] = useState(!runner.requiresApiKey || !!savedBaseUrl);
+  const [liveModels, setLiveModels] = useState<AiModelOption[] | null>(null);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [modelsNote, setModelsNote] = useState<string | null>(null);
+  const autoFetchedRef = useRef(false);
 
   useEffect(() => {
     setBaseUrlDraft(config.apiProviders?.[apiId]?.baseUrl ?? '');
+    if (config.apiProviders?.[apiId]?.baseUrl) setShowAdvanced(true);
   }, [config.apiProviders, apiId]);
 
-  const tierSummary = summarizeRunnerTiers(config.runnerTiers[runner.id], runner);
+  const canFetchModels = runner.hasApiKey || apiId === 'openrouter' || (!runner.requiresApiKey && runner.available);
+
+  const refreshModels = async (silent = false) => {
+    setLoadingModels(true);
+    if (!silent) setModelsNote(null);
+    try {
+      const res = await api.aiModels(apiId);
+      if (res.models.length) {
+        setLiveModels(res.models);
+        setModelsNote(`Loaded ${res.models.length} live models from ${runner.name}.`);
+      } else if (!silent) {
+        setModelsNote('No chat models returned — using built-in list.');
+      }
+    } catch (e) {
+      if (!silent) {
+        setModelsNote(e instanceof Error ? e.message : String(e));
+      }
+    } finally {
+      setLoadingModels(false);
+    }
+  };
+
+  useEffect(() => {
+    if (expanded && canFetchModels && !autoFetchedRef.current) {
+      autoFetchedRef.current = true;
+      void refreshModels(true);
+    }
+  }, [expanded, canFetchModels]);
+
+  const effectiveRunner: AiRunnerInfo = liveModels?.length
+    ? { ...runner, modelOptions: liveModels, models: liveModels.map((m) => m.id) }
+    : runner;
+
+  const tierSummary = summarizeRunnerTiers(config.runnerTiers[runner.id], effectiveRunner);
 
   const saveKey = async () => {
     const trimmed = keyDraft.trim();
@@ -385,6 +425,8 @@ function ApiProviderAccordionCard({
       await setAiApiKey(apiId, trimmed);
       setKeyDraft('');
       onNotify({ kind: 'ok', text: `Saved API key for ${runner.name}.` });
+      autoFetchedRef.current = true;
+      void refreshModels(true);
     } catch (e) {
       onNotify({ kind: 'err', text: e instanceof Error ? e.message : String(e) });
     } finally {
@@ -470,6 +512,16 @@ function ApiProviderAccordionCard({
                   Set default
                 </button>
               )}
+              <button
+                type="button"
+                className="qw-btn qw-btn-sm qw-btn-subtle"
+                disabled={loadingModels || !canFetchModels}
+                title={canFetchModels ? `Fetch current models from ${runner.name}` : `Add an API key first to fetch models from ${runner.name}`}
+                onClick={() => void refreshModels(false)}
+              >
+                <RefreshCw size={12} aria-hidden />
+                {loadingModels ? 'Loading…' : 'Refresh models'}
+              </button>
               <button type="button" className="qw-btn qw-btn-sm qw-btn-subtle" disabled={checking} onClick={onTest}>
                 <Zap size={12} aria-hidden />
                 {checking ? 'Testing…' : 'Test'}
@@ -512,29 +564,48 @@ function ApiProviderAccordionCard({
           )}
 
           {runner.supportsBaseUrl && (
-            <div className="qw-row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <span className="qw-small qw-muted" style={{ minWidth: 70 }}>
-                Endpoint
-              </span>
-              <input
-                className="qw-input qw-mono qw-small"
-                style={{ flex: 1, minWidth: 220 }}
-                aria-label={`${runner.name} base URL`}
-                placeholder={runner.defaultBaseUrl ?? 'https://…'}
-                value={baseUrlDraft}
-                onChange={(e) => setBaseUrlDraft(e.target.value)}
-                onBlur={flushBaseUrl}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    flushBaseUrl();
-                  }
-                }}
-              />
-            </div>
+            !runner.requiresApiKey || showAdvanced ? (
+              <div className="qw-row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <span className="qw-small qw-muted" style={{ minWidth: 70 }}>
+                  Endpoint
+                </span>
+                <input
+                  className="qw-input qw-mono qw-small"
+                  style={{ flex: 1, minWidth: 220 }}
+                  aria-label={`${runner.name} base URL`}
+                  placeholder={`${runner.defaultBaseUrl ?? 'https://…'} (default)`}
+                  value={baseUrlDraft}
+                  onChange={(e) => setBaseUrlDraft(e.target.value)}
+                  onBlur={flushBaseUrl}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      flushBaseUrl();
+                    }
+                  }}
+                />
+              </div>
+            ) : (
+              <div>
+                <button
+                  type="button"
+                  className="qw-btn qw-btn-sm qw-btn-subtle"
+                  onClick={() => setShowAdvanced(true)}
+                  title="Only needed for a custom proxy or compatible endpoint"
+                >
+                  Advanced: custom endpoint…
+                </button>
+              </div>
+            )
           )}
 
-          <RunnerTiersEditor runner={runner} config={config} />
+          {modelsNote && (
+            <p className="qw-small qw-muted" style={{ margin: '2px 0 0' }}>
+              {modelsNote}
+            </p>
+          )}
+
+          <RunnerTiersEditor runner={effectiveRunner} config={config} />
         </div>
       )}
     </div>
