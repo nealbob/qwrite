@@ -310,28 +310,34 @@ export function patchStylesXml(styles: string, spec: TemplateSpec): string {
   return out;
 }
 
-/**
- * styles.xml with Pandoc's title-block styles hidden: the document prints its own title block
- * (`::: {.title-block}`), so the one Pandoc makes from the metadata is not shown. The metadata stays, for
- * Word's TITLE and AUTHOR fields and the file's properties.
- */
-export function hideTitleBlockStyles(styles: string): string {
-  let out = styles;
-  for (const id of WORD_TITLE_BLOCK_STYLES) out = hideStyle(out, id);
-  return out;
-}
+const TITLE_BLOCK_STYLE_SET = new Set(WORD_TITLE_BLOCK_STYLES);
 
-/** The paragraph style `id` with its text hidden (`w:vanish`, in schema order inside `w:rPr`). */
-function hideStyle(styles: string, id: string): string {
-  return styles.replace(new RegExp(`<w:style\\b[^>]*w:styleId="${id}"[^>]*>[\\s\\S]*?</w:style>`), (st) => {
-    if (st.includes('<w:vanish')) return st;
-    const rpr = /<w:rPr>([\s\S]*?)<\/w:rPr>/.exec(st);
-    if (!rpr) return st.replace('</w:style>', '<w:rPr><w:vanish /></w:rPr></w:style>');
-    const inner = rpr[1];
-    const at = inner.search(/<w:(?:webHidden|color|spacing|w|kern|position|sz|szCs|highlight|u|effect|bdr|shd|fitText|vertAlign|rtl|cs|em|lang|eastAsianLayout|specVanish|oMath)\b/);
-    const next = at < 0 ? `${inner}<w:vanish />` : `${inner.slice(0, at)}<w:vanish />${inner.slice(at)}`;
-    return st.replace(rpr[0], `<w:rPr>${next}</w:rPr>`);
-  });
+/**
+ * document.xml with Pandoc's leading title-block paragraphs (`Title`, `Subtitle`, `Author`, `Date`,
+ * `AbstractTitle`, `Abstract`) removed from the start of `<w:body>`. The metadata stays in
+ * `docProps/core.xml`, so Word's TITLE and AUTHOR fields and file properties still work, while the
+ * duplicate paragraphs are completely gone (not merely hidden with `<w:vanish />`).
+ */
+export function stripTitleBlockXml(xml: string): string {
+  const body = /<w:body\b[^>]*>/.exec(xml);
+  if (!body) return xml;
+  const start = body.index + body[0].length;
+  let pos = start;
+  let stripped = false;
+  while (true) {
+    const rest = xml.slice(pos);
+    const m = /^(\s*)(<w:p(?:\s[^>]*?)?\/?>)/.exec(rest);
+    if (!m || m[2].endsWith('/>')) break;
+    const close = rest.indexOf('</w:p>', m[0].length);
+    if (close < 0) break;
+    const para = rest.slice(m[1].length, close + '</w:p>'.length);
+    const ppr = /<w:pPr\b[^>]*>([\s\S]*?)<\/w:pPr>/.exec(para);
+    const style = ppr && /<w:pStyle\b[^>]*\bw:val="([^"]+)"/.exec(ppr[1]);
+    if (!style || !TITLE_BLOCK_STYLE_SET.has(style[1])) break;
+    pos += close + '</w:p>'.length;
+    stripped = true;
+  }
+  return stripped ? xml.slice(0, start) + xml.slice(pos) : xml;
 }
 
 const HEADER_REL = 'rIdQwHeaderDefault';

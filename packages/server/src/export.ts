@@ -21,7 +21,7 @@ import { isTypstFormat, TYPST_LABEL_FILTER, usesMathNegSpace, usesTables, usesUn
 import { addDefaultTableRules, unwrapDocxFloatTables } from './docxFloats.js';
 import { referenceDocPath } from './refdoc.js';
 import { TABLE_HEADER_FILTER, wantsTableHeaderFilter } from './tableHeader.js';
-import { formatKeys, hideTitleBlockStyles, OUTPUTS, refreshUsedTemplates, templateProvidesFilters, templateSpecFor } from './template.js';
+import { formatKeys, OUTPUTS, refreshUsedTemplates, stripTitleBlockXml, templateProvidesFilters, templateSpecFor } from './template.js';
 import { applyDocxCover, coverDivAttrs, coverFirstPage, imprintSectionDocx, quietIndexedMetaWarnings, usesCover, usesImprint, usesTitleBlock } from './cover.js';
 import { RIGHT_ALIGN_FILTER, usesAlignment } from './rightAlign.js';
 import { COLUMNS_FILTER, usesColumns } from './columns.js';
@@ -306,7 +306,7 @@ ${source}`;
     const slidesName = `.${this.stem()}.qwrite-print.html`;
     args.push('--to', formatKey);
     if (ext === 'html' || printSlides) args.push('-M', 'embed-resources:true');
-    // The cover filter then keeps the title in the metadata (see COVER_FILTER); the styles are hidden below.
+    // The cover filter then keeps the title in the metadata (for Word's TITLE/AUTHOR fields); Pandoc's title block is stripped from document.xml below.
     if (ext === 'docx') args.push('-M', 'qwrite-export:true');
     // A template's generated files (reference.docx, Typst partials, CSS) are rebuilt when its spec changed.
     const templateNotes = await refreshUsedTemplates(meta, this.doc.dir);
@@ -404,6 +404,25 @@ ${source}`;
         notes.push(`QWrite: could not take figures and tables out of Quarto's wrapper tables (${(e as Error).message}); the Word file is as Quarto wrote it.`);
       }
     }
+    if (ok && ext === 'docx' && (usesTitleBlock(source) || usesCover(source) || (await templateSpecFor(this.doc.dir, formatKey)))) {
+      // On a qwrite template (or a document with its own cover / ::: {.title-block}) the title shows only
+      // where the document writes it: strip Pandoc's leading title-block paragraphs from document.xml while
+      // keeping docProps/core.xml intact for Word's TITLE/AUTHOR fields and file properties.
+      try {
+        const entries = readZip(await fs.readFile(outPath));
+        const docXml = entries.find((e) => e.name === 'word/document.xml');
+        if (docXml) {
+          const prev = docXml.data().toString('utf8');
+          const next = stripTitleBlockXml(prev);
+          if (next !== prev) {
+            docXml.replace(Buffer.from(next, 'utf8'));
+            await fs.writeFile(outPath, writeZip(entries));
+          }
+        }
+      } catch (e) {
+        notes.push(`QWrite: could not remove Word's automatic title block (${(e as Error).message}); the title may show twice.`);
+      }
+    }
     if (ok && ext === 'docx' && usesCover(source)) {
       // The cover's full-bleed picture, background and text colour: what a reference document cannot give.
       try {
@@ -427,20 +446,6 @@ ${source}`;
         if (next) await fs.writeFile(outPath, next);
       } catch (e) {
         notes.push(`QWrite: could not take the header and footer off the imprint page in the Word file (${(e as Error).message}).`);
-      }
-    }
-    if (ok && ext === 'docx' && (usesTitleBlock(source) || usesCover(source) || (await templateSpecFor(this.doc.dir, formatKey)))) {
-      // On a qwrite template the title shows only where the document writes it (a cover or ::: {.title-block}):
-      // Pandoc's title block, made from the metadata, is hidden.
-      try {
-        const entries = readZip(await fs.readFile(outPath));
-        const st = entries.find((e) => e.name === 'word/styles.xml');
-        if (st) {
-          st.replace(Buffer.from(hideTitleBlockStyles(st.data().toString('utf8')), 'utf8'));
-          await fs.writeFile(outPath, writeZip(entries));
-        }
-      } catch (e) {
-        notes.push(`QWrite: could not hide Word's own title block (${(e as Error).message}); the title may show twice.`);
       }
     }
     const log = [...notes, res.log].filter(Boolean).join('\n');

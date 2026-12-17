@@ -7,7 +7,7 @@ import YAML from 'yaml';
 import { normalizeTemplateSpec } from '@qwrite/core';
 import { spawnSync } from 'node:child_process';
 import { applyDocxCover, COVER_FILTER, coverCss, coverDivAttrs, coverDocumentXml, coverStylesXml, docxCoverStyles, imprintSectionXml, quietIndexedMetaWarnings, solidPng, titlePageXml, typstCoverDefs, usesCover, usesImprint, usesTitleBlock } from '../src/cover.js';
-import { extensionYml, hideTitleBlockStyles, listTemplates, makeTemplateThumbnail, newDocumentFromTemplate, patchDocumentXml, patchStylesXml, STARTER_FILE, typstPagePartial } from '../src/template.js';
+import { extensionYml, listTemplates, makeTemplateThumbnail, newDocumentFromTemplate, patchDocumentXml, patchStylesXml, STARTER_FILE, stripTitleBlockXml, typstPagePartial } from '../src/template.js';
 import { authorNames } from '../src/gallery.js';
 import { readZip, writeZip, zipEntry } from '../src/tableNote.js';
 import { BUNDLED_DIR, rmDir } from './helpers.js';
@@ -62,11 +62,21 @@ describe('cover generators', () => {
     expect(docxCoverStyles(spec({ color: '#AA0000' })).CoverTitle).toContain('<w:color w:val="AA0000" />');
     const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
     const styles = patchStylesXml(`<w:styles xmlns:w="${W}"><w:docDefaults /><w:style w:type="paragraph" w:styleId="Author"><w:name w:val="Author" /><w:pPr><w:jc w:val="center" /></w:pPr></w:style></w:styles>`, s);
-    // The template never hides the title (a document may have no cover); the export of one with a cover does.
+    // The template never hides title-block styles; export removes Pandoc's leading title-block paragraphs from document.xml.
     expect(styles).not.toContain('vanish');
-    const hidden = hideTitleBlockStyles(styles);
-    expect(hidden).toMatch(/w:styleId="Title"[\s\S]*?<w:vanish \/>[\s\S]*?<\/w:style>/);
-    expect(hidden).toMatch(/w:styleId="Author"[\s\S]*?<w:rPr><w:vanish \/><\/w:rPr><\/w:style>/);
+    const withTitle =
+      `<w:document xmlns:w="${W}"><w:body>` +
+      '<w:p><w:pPr><w:pStyle w:val="Title" /></w:pPr><w:r><w:t>My Title</w:t></w:r></w:p>' +
+      '<w:p><w:pPr><w:pStyle w:val="Author" /></w:pPr><w:r><w:t>Neal</w:t></w:r></w:p>' +
+      '<w:p><w:pPr><w:pStyle w:val="CoverTop" /></w:pPr></w:p>' +
+      '<w:p><w:pPr><w:pStyle w:val="Title" /></w:pPr><w:r><w:t>Later Title</w:t></w:r></w:p>' +
+      '</w:body></w:document>';
+    const stripped = stripTitleBlockXml(withTitle);
+    expect(stripped).not.toContain('My Title');
+    expect(stripped).not.toContain('Neal');
+    expect(stripped).toContain('CoverTop');
+    // Only leading title-block paragraphs are removed; a later paragraph using Title is untouched.
+    expect(stripped).toContain('Later Title');
     const doc = `<w:document xmlns:w="${W}"><w:body><w:p /><w:sectPr><w:footnotePr /></w:sectPr></w:body></w:document>`;
     expect(patchDocumentXml(doc, s)).not.toContain('titlePg');
     const cover = titlePageXml('<w:body><w:sectPr><w:cols w:space="708" /><w:docGrid /></w:sectPr></w:body>')!;
@@ -136,12 +146,21 @@ describe('title block written in the document (::: {.title-block})', () => {
     const w = docxCoverStyles(s);
     for (const id of ['BlockTitle', 'BlockSubtitle', 'BlockAuthor', 'BlockNote', 'AbstractHeading', 'BlockAbstract']) expect(w[id]).toContain(`w:styleId="${id}"`);
     expect(coverCss(s)).toContain('#title-block-header { display: none; }');
-    const styles =
-      '<w:styles><w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title" /><w:rPr><w:b /><w:sz w:val="56" /></w:rPr></w:style>' +
-      '<w:style w:type="paragraph" w:styleId="BodyText"><w:name w:val="Body Text" /></w:style></w:styles>';
-    const out = hideTitleBlockStyles(styles);
-    expect(out).toContain('<w:b /><w:vanish /><w:sz w:val="56" />');
-    expect(out.split('<w:vanish />').length).toBe(2);
+    const body =
+      '<w:document><w:body>\n' +
+      '  <w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:t>T</w:t></w:r></w:p>\n' +
+      '  <w:p><w:pPr><w:pStyle w:val="Subtitle"/></w:pPr><w:r><w:t>S</w:t></w:r></w:p>\n' +
+      '  <w:p><w:pPr><w:pStyle w:val="Author"/></w:pPr><w:r><w:t>A</w:t></w:r></w:p>\n' +
+      '  <w:p><w:pPr><w:pStyle w:val="Date"/></w:pPr><w:r><w:t>D</w:t></w:r></w:p>\n' +
+      '  <w:p><w:pPr><w:pStyle w:val="AbstractTitle"/></w:pPr><w:r><w:t>Abstract</w:t></w:r></w:p>\n' +
+      '  <w:p><w:pPr><w:pStyle w:val="Abstract"/></w:pPr><w:r><w:t>Sum</w:t></w:r></w:p>\n' +
+      '  <w:p><w:pPr><w:pStyle w:val="BlockTitle"/></w:pPr><w:r><w:t>Own Title</w:t></w:r></w:p>\n' +
+      '</w:body></w:document>';
+    const out = stripTitleBlockXml(body);
+    expect(out).toBe('<w:document><w:body>\n  <w:p><w:pPr><w:pStyle w:val="BlockTitle"/></w:pPr><w:r><w:t>Own Title</w:t></w:r></w:p>\n</w:body></w:document>');
+    // Self-closing <w:p /> stops stripping without swallowing a following Title paragraph.
+    const selfClosing = '<w:document><w:body><w:p /><w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:t>Keep</w:t></w:r></w:p></w:body></w:document>';
+    expect(stripTitleBlockXml(selfClosing)).toBe(selfClosing);
   });
 
   it('drops the Quarto warnings about indexed fields from the log, and only those', () => {
