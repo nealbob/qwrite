@@ -393,20 +393,20 @@ export async function createQwriteApp(
   );
 
   // ------------------------------------------------------------------ in-app AI runner, Quick Prompts & consolidation
-  const aiStatusPayload = () => ({
+  const aiStatusPayload = async (fresh = false) => ({
     mode: aiConfig.mode,
     config: aiConfig.get(),
-    runners: aiConfig.runners(),
+    runners: await aiConfig.runnersAsync(fresh),
     activeRun: aiRunner.activeRun(),
     lastRun: aiRunner.lastRun(),
     connectionChecks: aiRunner.connectionChecks(),
   });
-  app.get('/api/ai/config', wrap(aiStatusPayload));
+  app.get('/api/ai/config', wrap((req) => aiStatusPayload(req.query.fresh === '1')));
   app.patch(
     '/api/ai/config',
     wrap(async (req) => {
       await aiConfig.patch(req.body);
-      return aiStatusPayload();
+      return aiStatusPayload(true);
     }),
   );
   app.post(

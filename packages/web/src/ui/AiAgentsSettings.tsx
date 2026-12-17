@@ -424,7 +424,14 @@ function ApiProviderAccordionCard({
           <strong className="qw-qp-title">{runner.name}</strong>
           {isDefault && <span className="qw-badge qw-badge-found">Default</span>}
           {!runner.requiresApiKey ? (
-            <span className="qw-badge qw-badge-ok">Local</span>
+            runner.available ? (
+              <span className="qw-badge qw-badge-ok">
+                <Check size={11} strokeWidth={2.5} aria-hidden />
+                Running
+              </span>
+            ) : (
+              <span className="qw-badge">Not running</span>
+            )
           ) : runner.hasApiKey ? (
             <span className="qw-badge qw-badge-ok">
               <Check size={11} strokeWidth={2.5} aria-hidden />

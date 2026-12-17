@@ -14,6 +14,8 @@
     "pack:api": "npm run stage:api && node scripts/fetch-git.mjs && electron-builder --dir",
     "dist": "npm run stage && node scripts/fetch-git.mjs && electron-builder --win nsis --x64 --arm64",
     "dist:api": "npm run stage:api && node scripts/fetch-git.mjs && electron-builder --win nsis --x64 --arm64",
+    "dist:mac": "npm run stage && electron-builder --mac dmg --arm64 --x64",
+    "dist:mac:api": "npm run stage:api && electron-builder --mac dmg --arm64 --x64",
     "fetch-git": "node scripts/fetch-git.mjs"
   },
   "devDependencies": {
@@ -42,17 +44,31 @@
     ],
     "win": {
       "target": "nsis",
-      "icon": "../../assets/qwrite.ico"
+      "icon": "../../assets/qwrite.ico",
+      "extraResources": [
+        {
+          "from": "vendor/git-${arch}",
+          "to": "git"
+        }
+      ]
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "icon": "../../assets/qwrite.png",
+      "category": "public.app-category.productivity",
+      "identity": null
     },
     "nsis": {
       "oneClick": false,
       "perMachine": false
-    },
-    "extraResources": [
-      {
-        "from": "vendor/git-${arch}",
-        "to": "git"
-      }
-    ]
+    }
   }
 }

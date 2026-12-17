@@ -244,7 +244,10 @@ Hello wrold.
 
     // Mock Ollama (OpenAI-compatible, no API key)
     let ollamaTurn = 0;
-    const mockOllamaUrl = await startMockServer((_req, body) => {
+    const mockOllamaUrl = await startMockServer((req, body) => {
+      if (req.method === 'GET' && req.url?.endsWith('/models')) {
+        return { json: { object: 'list', data: [{ id: 'qwen2.5:14b' }] } };
+      }
       ollamaTurn++;
       if (ollamaTurn === 1) {
         return {
@@ -336,8 +339,16 @@ Hello wrold.
         })
       ).json() as Promise<any>;
 
+    // Unreachable Ollama endpoint should not report available: true
+    const closedPortRes = await api(
+      '/api/ai/config',
+      { apiProviders: { ollama: { baseUrl: 'http://127.0.0.1:1/v1' } } },
+      'PATCH',
+    );
+    expect(closedPortRes.runners.find((x: any) => x.id === 'ollama')?.available).toBe(false);
+
     await api('/api/ai/key', { runner: 'gemini-api', apiKey: 'gem-secret-123' });
-    await api(
+    const patched = await api(
       '/api/ai/config',
       {
         defaultRunner: 'ollama',
@@ -348,6 +359,7 @@ Hello wrold.
       },
       'PATCH',
     );
+    expect(patched.runners.find((x: any) => x.id === 'ollama')?.available).toBe(true);
 
     // 1. Ollama run (no API key required)
     await api('/api/ai/run', { task: 'assistant', runner: 'ollama', prompt: 'Fix the typo.' });

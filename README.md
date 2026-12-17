@@ -11,22 +11,25 @@ In the spirit of the Julia Programming Language, QWrite is all about being 'Gree
 > **Status:** Early alpha (`v0.1.0`). Expect rough edges and changing interfaces.
 > Keep backups or commit to git—do not rely on it for the only copy of an important document.
 
-## Download (Windows Desktop App)
+## Download (Desktop App — Windows & macOS)
 
-Download the latest Windows installer from the [**Releases page**](https://github.com/nealbob/qwrite/releases/latest).
+Download the latest installer from the [**Releases page**](https://github.com/nealbob/qwrite/releases/latest).
 
-Two builds are available:
+Two builds are available for each platform:
 
-- **API build (`QWrite-Setup-*-api.exe`) — Recommended for most users.** Connect directly to Anthropic, OpenAI, Gemini, or local Ollama by pasting an API key in **File > Settings… > AI**. No separate AI CLI required.
-- **CLI build (`QWrite-Setup-*-cli.exe`)** — Runs your locally installed AI CLIs (`claude`, `gemini`, `codex`, or custom).
+- **API build (`*-api.exe` / `*-api.dmg`) — Recommended for most users.** Connect directly to Anthropic, OpenAI, Gemini, or local Ollama by pasting an API key in **File > Settings… > AI**. No separate AI CLI required.
+- **CLI build (`*-cli.exe` / `*-cli.dmg`)** — Runs your locally installed AI CLIs (`claude`, `gemini`, `codex`, or custom).
 
 Both builds also expose QWrite's built-in MCP server so external agents (Claude Code, Claude Desktop, Cursor, etc.) can co-edit documents with you.
 
 ### Installing & prerequisites
 
-- **Windows SmartScreen warning:** Early alpha installers are not yet code-signed, so Windows may show *"Windows protected your PC"*. Click **More info** → **Run anyway** to install.
+- **Unsigned alpha warning (Windows):**
+  - **Browser download blocked:** In Edge, hover over the download → **`...`** → **Keep** → **Show more** → **Keep anyway**. In Chrome, press `Ctrl+J` → **Keep dangerous file**.
+  - **SmartScreen popup:** On *"Windows protected your PC"*, click **More info** → **Run anyway**.
+- **Unsigned alpha warning (macOS):** Drag QWrite to Applications. If macOS says the app can't be opened or is from an unidentified developer, right-click **QWrite.app** → **Open** (or run `xattr -cr /Applications/QWrite.app` in Terminal).
 - **Quarto (for exporting):** Install [Quarto](https://quarto.org/docs/get-started/) so QWrite can export to PDF, Word (`.docx`), and HTML. Editing, tracked changes, and AI co-writing work even before Quarto is installed.
-- **Git:** Bundled with the desktop app (if you already have `git` on your `PATH`, QWrite uses it so your existing credentials and SSH keys work automatically).
+- **Git:** Bundled with the Windows desktop app (if you already have `git` on your `PATH`, QWrite uses it so your existing credentials and SSH keys work automatically). On macOS, install Xcode Command Line Tools (`xcode-select --install`) if `git` is not already installed.
 
 Once installed, open QWrite and click **Getting Started Guide** on the start screen to tour the editor, tracked changes, comments, and templates.
 

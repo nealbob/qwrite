@@ -1,0 +1,78 @@
+name: Build macOS Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to attach macOS installers to (e.g. v0.1.0)'
+        required: true
+        default: 'v0.1.0'
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install desktop dependencies
+        working-directory: packages/desktop
+        run: npm ci
+
+      - name: Build macOS API installers (arm64 + x64)
+        working-directory: packages/desktop
+        run: |
+          node scripts/stage.mjs --api
+          npx electron-builder --mac dmg --arm64 --x64 --config.directories.output=release-mac-api
+
+      - name: Build macOS CLI installers (arm64 + x64)
+        working-directory: packages/desktop
+        run: |
+          node scripts/stage.mjs --cli
+          npx electron-builder --mac dmg --arm64 --x64 --config.directories.output=release-mac-cli
+
+      - name: Stage renamed DMG files
+        working-directory: packages/desktop
+        run: |
+          mkdir -p release-mac-upload
+          VER=$(node -p "require('./package.json').version")
+          for f in release-mac-api/*.dmg; do
+            base=$(basename "$f" .dmg)
+            if [[ "$base" == *arm64* ]]; then
+              cp "$f" "release-mac-upload/QWrite-${VER}-mac-arm64-api.dmg"
+            else
+              cp "$f" "release-mac-upload/QWrite-${VER}-mac-x64-api.dmg"
+            fi
+          done
+          for f in release-mac-cli/*.dmg; do
+            base=$(basename "$f" .dmg)
+            if [[ "$base" == *arm64* ]]; then
+              cp "$f" "release-mac-upload/QWrite-${VER}-mac-arm64-cli.dmg"
+            else
+              cp "$f" "release-mac-upload/QWrite-${VER}-mac-x64-cli.dmg"
+            fi
+          done
+          ls -lh release-mac-upload/
+
+      - name: Upload macOS installers to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "QWrite $TAG" --notes "Automated release for $TAG"
+          fi
+          gh release upload "$TAG" packages/desktop/release-mac-upload/*.dmg --clobber

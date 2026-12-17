@@ -260,10 +260,16 @@ export function AiTab() {
                 <button
                   type="button"
                   className="qw-ai-conn is-warn"
-                  title={runnerCheck?.ok === false ? runnerCheck.message : `Add an API key for ${runnerInfo.name} in Settings > AI Agents`}
+                  title={
+                    runnerCheck?.ok === false
+                      ? runnerCheck.message
+                      : runnerInfo.requiresApiKey
+                        ? `Add an API key for ${runnerInfo.name} in Settings > AI Agents`
+                        : `${runnerInfo.name} is not reachable. Start it locally or choose another provider in Settings > AI Agents.`
+                  }
                   onClick={() => openSettings('agents')}
                 >
-                  {runnerCheck?.ok === false ? 'Check failed' : 'Add API key'}
+                  {runnerCheck?.ok === false ? 'Check failed' : runnerInfo.requiresApiKey ? 'Add API key' : 'Not running'}
                 </button>
               ) : runnerInfo.available ? (
                 <button

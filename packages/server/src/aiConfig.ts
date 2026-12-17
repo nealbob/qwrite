@@ -73,6 +73,8 @@ export interface RunnerDetectOptions {
   port?: number;
   mode?: AiRunnerMode;
   keys?: AiKeyStore;
+  /** Result of a live reachability ping against the configured Ollama / local endpoint. */
+  ollamaReachable?: boolean;
 }
 
 const CLAUDE_MODELS: AiModelOption[] = [
@@ -136,7 +138,19 @@ export const DEFAULT_API_BASE_URLS: Record<AiApiRunnerId, string> = {
   ollama: 'http://127.0.0.1:11434/v1',
 };
 
-function detectApiRunners(keys?: AiKeyStore): AiRunnerInfo[] {
+/** Quick, bounded HTTP probe to check whether an OpenAI-compatible local server (e.g. Ollama) is listening. */
+export async function probeLocalEndpoint(baseUrl?: string, timeoutMs = 600): Promise<boolean> {
+  const base = (baseUrl?.trim() || DEFAULT_API_BASE_URLS.ollama).replace(/\/+$/, '');
+  const url = base.endsWith('/models') ? base : `${base}/models`;
+  try {
+    const res = await fetch(url, { method: 'GET', signal: AbortSignal.timeout(timeoutMs) });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+function detectApiRunners(keys?: AiKeyStore, ollamaReachable = false): AiRunnerInfo[] {
   const keyInfo = (id: AiApiRunnerId) =>
     keys ? keys.resolve(id) : { key: null, source: 'none' as const, envVar: primaryEnvVarFor(id) };
 
@@ -158,7 +172,7 @@ function detectApiRunners(keys?: AiKeyStore): AiRunnerInfo[] {
       id,
       name,
       kind: 'api',
-      available: !opts.requiresApiKey || hasApiKey,
+      available: opts.requiresApiKey ? hasApiKey : ollamaReachable,
       mcpConnected: true,
       executable: null,
       models: modelOptions.map((m) => m.id),
@@ -213,7 +227,7 @@ function detectApiRunners(keys?: AiKeyStore): AiRunnerInfo[] {
 export function detectAiRunners(opts: RunnerDetectOptions = {}): AiRunnerInfo[] {
   const mode = resolveAiMode(opts.mode);
   if (mode === 'api') {
-    return detectApiRunners(opts.keys);
+    return detectApiRunners(opts.keys, opts.ollamaReachable === true);
   }
   const platform = opts.platform ?? process.platform;
   const claude = findOnPath('claude', platform, opts.pathEnv);
@@ -802,8 +816,23 @@ export class AiConfigService {
     return path.join(this.qwriteDir, 'agent-feedback.jsonl');
   }
 
+  private ollamaProbe: { url: string; ok: boolean; at: number } | null = null;
+
   runners(): AiRunnerInfo[] {
-    return detectAiRunners(this.effectiveDetectOpts);
+    const ollamaReachable = this.ollamaProbe?.ok === true;
+    return detectAiRunners({ ...this.effectiveDetectOpts, ollamaReachable });
+  }
+
+  /** Like `runners()`, but pings the local Ollama endpoint in API mode so its availability is live. */
+  async runnersAsync(fresh = false): Promise<AiRunnerInfo[]> {
+    if (this.mode !== 'api') return this.runners();
+    const url = this.get().apiProviders?.ollama?.baseUrl?.trim() || DEFAULT_API_BASE_URLS.ollama;
+    const now = Date.now();
+    if (fresh || !this.ollamaProbe || this.ollamaProbe.url !== url || now - this.ollamaProbe.at > 5_000) {
+      const ok = await probeLocalEndpoint(url);
+      this.ollamaProbe = { url, ok, at: Date.now() };
+    }
+    return detectAiRunners({ ...this.effectiveDetectOpts, ollamaReachable: this.ollamaProbe.ok });
   }
 
   isAllowedRunner(id: string): id is AiRunnerId {
