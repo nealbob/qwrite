@@ -6,6 +6,8 @@ plain-text `.qmd` file as the single source of truth, shows who changed what as
 word-level tracked changes derived from git, and exports to Word, PDF (Typst),
 and HTML.
 
+In the spirit of the Julia Programming Language, QWrite is all about being 'Greedy': why not have the best of Microsoft Word and the best of Quarto Markdown in one-place?
+
 > **Status:** Early alpha (`v0.1.0`). Expect rough edges and changing interfaces.
 > Keep backups or commit to git—do not rely on it for the only copy of an important document.
 
