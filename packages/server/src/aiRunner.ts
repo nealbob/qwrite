@@ -681,8 +681,7 @@ export class AiRunnerService {
       run.output = (stdout.trim() || stderr.trim()).slice(-MAX_OUTPUT_CHARS);
       if (error) run.error = error;
       else if (state === 'done') {
-        const lines = run.output.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-        run.summary = lines.slice(-3).join(' ').slice(0, 300) || 'Completed.';
+        if (!run.output) run.summary = 'Completed.';
         if (task === 'consolidation') {
           await markConsolidated(doc.git.gitDir, doc.name).catch(() => {});
         } else if (task === 'copyedit') {
@@ -770,7 +769,7 @@ export class AiRunnerService {
     let lastEmit = 0;
     const appendLine = (line: string) => {
       logText = (logText ? `${logText}\n${line}` : line).slice(-MAX_OUTPUT_CHARS);
-      run.output = logText;
+      run.activity = logText;
       const now = Date.now();
       if (now - lastEmit >= 200) {
         lastEmit = now;
@@ -803,10 +802,10 @@ export class AiRunnerService {
         run.state = 'done';
         run.finishedAt = new Date().toISOString();
         run.usage = res.usage;
-        const combined = logText ? `${logText}\n\n${res.text}` : res.text;
-        run.output = combined.slice(-MAX_OUTPUT_CHARS);
-        const lines = res.text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-        run.summary = lines.slice(-3).join(' ').slice(0, 300) || 'Completed.';
+        run.activity = logText || undefined;
+        const responseText = res.text.trim();
+        run.output = responseText.slice(-MAX_OUTPUT_CHARS);
+        run.summary = responseText ? undefined : 'Completed.';
         if (p.task === 'consolidation') {
           await markConsolidated(p.doc.git.gitDir, p.doc.name).catch(() => {});
         } else if (p.task === 'copyedit') {
@@ -817,7 +816,8 @@ export class AiRunnerService {
         clearTimeout(timer);
         if (this.active?.id !== run.id) return;
         run.finishedAt = new Date().toISOString();
-        run.output = logText.slice(-MAX_OUTPUT_CHARS);
+        run.activity = logText ? logText.slice(-MAX_OUTPUT_CHARS) : undefined;
+        run.output = '';
         if (run.state === 'cancelled') {
           /* already marked cancelled */
         } else if (timedOut) {

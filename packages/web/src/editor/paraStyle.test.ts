@@ -100,13 +100,12 @@ describe('paragraph styles (visual)', () => {
 
 describe('Title / Subtitle styles', () => {
   const ast = (s: EditorState) => ({ blocks: docToAst(s.doc) as unknown as Array<{ t: string; c: any }> });
-  it('wraps a plain paragraph in a title block as a .tb-title span', () => {
+  it('applies .tb-title directly to a plain paragraph without wrapping in a title block', () => {
     const s = stateAt('My Report\n\nBody.\n', 'My');
     const s2 = s.apply(applyStyle(s, 'tb-title')!);
-    const [div, body] = ast(s2).blocks;
-    expect(div.t).toBe('Div');
-    expect(div.c[0][1]).toEqual(['title-block']);
-    const span = div.c[1][0].c[0];
+    const [para, body] = ast(s2).blocks;
+    expect(para.t).toBe('Para');
+    const span = para.c[0];
     expect(span.t).toBe('Span');
     expect(span.c[0][1]).toEqual(['tb-title']);
     expect(body.t).toBe('Para');

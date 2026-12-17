@@ -81,6 +81,12 @@ export function currentStyle(state: EditorState): string {
   if (tableNoteDepth(state) > 0) return 'note';
   const cls = titleClassOf(parent);
   if (cls) return cls.endsWith('subtitle') ? TITLE_STYLES.subtitle : TITLE_STYLES.title;
+  if (parent.type.name === 'paragraph' && !parent.content.size && state.storedMarks?.length) {
+    const stored = state.storedMarks
+      .map((m) => (m.type.name === 'span' ? ((m.attrs.pattr as PandocAttr)?.[1] ?? []).find((c) => TITLE_CLASSES.includes(c)) : undefined))
+      .find(Boolean);
+    if (stored) return stored.endsWith('subtitle') ? TITLE_STYLES.subtitle : TITLE_STYLES.title;
+  }
   return '0';
 }
 
@@ -124,15 +130,16 @@ function divDepth($pos: EditorState['selection']['$from'], cls: string): number 
 }
 
 /**
- * "Title" / "Subtitle": the paragraphs become `[text]{.tb-title}` (on the cover `.cover-title`), and, outside a
- * title block or cover, are wrapped in a `::: {.title-block}` div: what the template prints as the title.
+ * "Title" / "Subtitle": the paragraphs become `[text]{.tb-title}` (on the cover `.cover-title`).
+ * Works anywhere in the document — on a cover page, inside a `::: {.title-block}`, or on a plain
+ * paragraph at the top of the first page right above the body content.
  */
 export function applyTitleStyle(state: EditorState, part: TitlePart): Transaction | null {
   const blocks = textblocks(state);
   if (!blocks.length) return null;
   const N = state.schema.nodes;
   const tr = state.tr;
-  const { $from, $to } = state.selection;
+  const { $from } = state.selection;
   const onCover = divDepth($from, 'cover') > 0;
   const cls = `${onCover ? 'cover' : 'tb'}-${part}`;
   const mark = state.schema.marks.span.create({ pattr: ['', [cls], []] });
@@ -142,20 +149,6 @@ export function applyTitleStyle(state: EditorState, part: TitlePart): Transactio
   for (const b of blocks) {
     if (b.node.content.size) tr.addMark(b.pos + 1, b.pos + b.node.nodeSize - 1, mark);
     else tr.setStoredMarks([mark]);
-  }
-  if (onCover || divDepth($from, 'title-block') > 0) return tr;
-  const range = tr.doc.resolve($from.pos).blockRange(tr.doc.resolve($to.pos));
-  if (!range) return tr;
-  const attr: PandocAttr = ['', ['title-block'], []];
-  if (!findWrapping(range, N.div, { pattr: attr })) return tr;
-  const top = range.depth === 0;
-  const firstOrigin = top ? (range.parent.child(range.startIndex).attrs.origin ?? null) : null;
-  tr.wrap(range, [{ type: N.div, attrs: { pattr: attr, ...(top ? { origin: firstOrigin } : {}) } }]);
-  if (top) {
-    const div = tr.doc.nodeAt(range.start)!;
-    div.forEach((ch, off) => {
-      if (ch.attrs.origin) tr.setNodeAttribute(range.start + 1 + off, 'origin', null);
-    });
   }
   return tr;
 }

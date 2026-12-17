@@ -394,6 +394,8 @@ export interface QwriteSettings {
   syncReviewState: boolean;
   /** Fetch from the remote in the background every few minutes. Default false. */
   backgroundFetch: boolean;
+  /** Automatically commit and sync changes in the background when idle. Default false. */
+  autoSync: boolean;
   /**
    * Per-identity classification overrides: key is a git email (lower case) or,
    * for identities without one, a name; value 'ai' or 'human'.
@@ -542,6 +544,65 @@ export interface RepoStatus {
   operation: string | null;
   /** Document path relative to the repository root. */
   docPath: string;
+  /** Whether opt-in Auto-sync is enabled for this document. */
+  autoSync?: boolean;
+  /** Current Auto-sync runtime state. */
+  autoSyncState?: AutoSyncState;
+  /** Last Auto-sync error message, if any (cleared on next successful sync). */
+  autoSyncError?: string | null;
+  /** Pending word/block-level sync conflicts awaiting resolution in the review pane. */
+  pendingConflict?: PendingSyncConflict | null;
+}
+
+export type AutoSyncState = 'off' | 'idle' | 'pending' | 'syncing' | 'paused-conflict' | 'error';
+
+export type ConflictChoice = 'ours' | 'theirs';
+
+/** One conflicting region produced by `mergeQmd3`. */
+export interface MergeConflictSpan {
+  /** Stable id within this merge (e.g. 'c0', 'c1'). */
+  id: string;
+  /** Character range in the merged text (which initially holds `ours`). */
+  start: number;
+  end: number;
+  /** Common ancestor text for this span. */
+  base: string;
+  /** Local ("ours") text for this span. */
+  ours: string;
+  /** Remote ("theirs") text for this span. */
+  theirs: string;
+  /** Short surrounding context before the span. */
+  before: string;
+  /** Short surrounding context after the span. */
+  after: string;
+  /** Block kind where the conflict occurred. */
+  blockKind: BlockKind | 'mixed';
+  /** User's chosen resolution, if already picked. */
+  choice?: ConflictChoice;
+}
+
+export interface QmdMergeResult {
+  /** Merged document text (holds `ours` at any conflicting spans). */
+  text: string;
+  conflicts: MergeConflictSpan[];
+}
+
+/** Sync conflict persisted while waiting for the user to choose Keep yours / Use theirs. */
+export interface PendingSyncConflict {
+  /** Remote tracking branch being merged (e.g. 'origin/main'). */
+  upstream: string;
+  /** Local HEAD commit SHA when conflict was detected. */
+  oursSha: string;
+  /** Remote upstream commit SHA when conflict was detected. */
+  theirsSha: string;
+  /** Merge-base commit SHA. */
+  baseSha: string;
+  /** Remote commit author name for display (e.g. 'Alice'). */
+  theirsAuthor: string;
+  /** ISO timestamp when detected. */
+  createdAt: string;
+  /** Conflicting spans in the document. */
+  spans: MergeConflictSpan[];
 }
 
 export interface CommitDraft {
@@ -1303,6 +1364,7 @@ export interface AiRunStatus {
   finishedAt?: string;
   summary?: string;
   output?: string;
+  activity?: string;
   error?: string;
   usage?: AiRunUsage;
 }

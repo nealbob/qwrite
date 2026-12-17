@@ -55,7 +55,7 @@ describe('cover generators', () => {
 
   it('Word: cover styles, light text only where Word shows the background, the title block hidden, no footer on page 1', () => {
     const st = docxCoverStyles(s);
-    expect(Object.keys(st)).toEqual(['CoverTop', 'CoverPicture', 'CoverTitle', 'CoverSubtitle', 'CoverNote', 'CoverText', 'BlockTitle', 'BlockSubtitle', 'BlockAuthor', 'BlockNote', 'AbstractHeading', 'BlockAbstract', 'Imprint']);
+    expect(Object.keys(st)).toEqual(['CoverTop', 'CoverPicture', 'CoverTitle', 'CoverSubtitle', 'CoverNote', 'CoverText', 'BlockTitle', 'BlockSubtitle', 'DocTitle', 'DocSubtitle', 'BlockAuthor', 'BlockNote', 'AbstractHeading', 'BlockAbstract', 'Imprint']);
     // A background: the reference document keeps the heading colour (white text would vanish without qwrite's pass).
     expect(st.CoverTitle).toContain('<w:color w:val="1F3A5F" />'.replace('1F3A5F', s.colors.heading.slice(1)));
     expect(st.CoverTitle).not.toContain('FFFFFF');

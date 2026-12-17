@@ -452,6 +452,8 @@ export async function createQwriteApp(
   app.post('/api/git/commit', wrap((req) => repo.commit(req.body?.message)));
   app.post('/api/git/fetch', wrap(() => repo.fetch()));
   app.post('/api/git/sync', wrap(() => repo.sync()));
+  app.post('/api/git/conflicts/resolve', wrap((req) => repo.resolveConflict(req.body?.choices ?? {})));
+  app.post('/api/git/conflicts/dismiss', wrap(() => repo.dismissConflict()));
   app.post('/api/git/publish', wrap((req) => repo.publish(req.body?.remote)));
   app.post('/api/git/publish-clean', wrap((req) => repo.publishClean(req.body ?? {})));
   app.post('/api/git/clone', wrap((req) => cloneRepo(req.body ?? {}, gitAuth)));

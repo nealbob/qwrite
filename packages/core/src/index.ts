@@ -25,6 +25,7 @@ export { tokenize, diffTokens } from './tokens.js';
 export { emptyMemoryTags, slugTag, normalizeMemoryTags, mergeMemoryTags, memoryApplies, sortMemories, isMemoryName } from './memory.js';
 export { computeChanges, acceptChange, acceptChanges, rejectChange, acceptAll, rejectAll, foldEdit, type ComputeOptions } from './changes.js';
 export { reconcile, merge3 } from './reconcile.js';
+export { mergeQmd3, applyConflictChoices } from './merge.js';
 export {
   normalizeTemplateSpec,
   defaultTemplateSpec,

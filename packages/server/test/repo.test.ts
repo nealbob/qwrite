@@ -125,8 +125,8 @@ describe('sync', () => {
     expect(await d.pending()).toEqual([['Bob', 'human', false, ', from Bob']]);
   });
 
-  it('a conflict is detected and nothing changes; the user is told to merge outside qwrite', async () => {
-    const { a, bob } = await remoteSetup();
+  it('an overlapping-word conflict is saved for in-app resolution without touching HEAD or disk, then resolves cleanly', async () => {
+    const { a, bare, bob, branch } = await remoteSetup();
     const d = await openDoc(path.join(a, 'paper.qmd'));
     await d.save((t) => t.replace('Beta two.', 'Beta two, my way.'));
     await d.repo.commit('Mine');
@@ -136,12 +136,79 @@ describe('sync', () => {
     const disk = await fs.readFile(path.join(a, 'paper.qmd'), 'utf8');
     const r = await d.repo.sync();
     expect(r).toMatchObject({ ok: false, code: 'conflict' });
-    expect(r.message).toMatch(/merge outside qwrite/i);
+    expect(r.message).toMatch(/Changes pane/i);
     expect(git(a, 'rev-parse', 'HEAD').trim()).toBe(head);
     expect(git(a, 'status', '--porcelain')).toBe(before);
     await expect(fs.access(path.join(a, '.git', 'MERGE_HEAD'))).rejects.toThrow();
     expect(await fs.readFile(path.join(a, 'paper.qmd'), 'utf8')).toBe(disk);
-    expect((await d.review.changes()).changes).toEqual([]);
+    expect(r.status.pendingConflict?.theirsAuthor).toBe('Bob');
+    expect(r.status.pendingConflict?.spans).toHaveLength(1);
+    const span = r.status.pendingConflict!.spans[0];
+    expect(span.ours).toContain('my');
+    expect(span.theirs).toContain('Bob');
+
+    // Resolve by choosing Bob's version: merges, pushes, clears conflict.
+    const resolved = await d.repo.resolveConflict({ [span.id]: 'theirs' });
+    expect(resolved).toMatchObject({ ok: true, integrated: 'merge', pushed: true });
+    expect(resolved.status.pendingConflict).toBeNull();
+    expect(await d.text()).toContain('Beta two, Bob way.');
+    expect(git(bare, 'rev-parse', branch).trim()).toBe(git(a, 'rev-parse', 'HEAD').trim());
+  });
+
+  it('merges different sentences edited in the same paragraph automatically at the word level', async () => {
+    const { a, bare, bob, branch } = await remoteSetup();
+    const d = await openDoc(path.join(a, 'paper.qmd'));
+    await d.save((t) => t.replace('Beta two.', 'First sentence of beta. Second sentence of beta.'));
+    await d.repo.commit('Expand beta');
+    expect((await d.repo.sync()).ok).toBe(true);
+
+    // Local edits sentence 1; Bob edits sentence 2 of the SAME paragraph line.
+    await d.save((t) => t.replace('First sentence of beta.', 'Opening sentence of beta.'));
+    await d.repo.commit('Edit sentence 1');
+    await bob((t) => t.replace('Second sentence of beta.', 'Closing sentence of beta.'), 'Bob sentence 2');
+
+    const r = await d.repo.sync();
+    expect(r).toMatchObject({ ok: true, integrated: 'merge', pushed: true });
+    expect(r.status.pendingConflict).toBeNull();
+    const merged = await d.text();
+    expect(merged).toContain('Opening sentence of beta. Closing sentence of beta.');
+    expect(git(bare, 'rev-parse', branch).trim()).toBe(git(a, 'rev-parse', 'HEAD').trim());
+    expect((await d.pending()).some(([author]) => author === 'Bob')).toBe(true);
+  });
+
+  it('auto-sync commits and syncs automatically, and pauses cleanly on word conflicts', async () => {
+    const { a, bare, bob, branch } = await remoteSetup();
+    const d = await openDoc(path.join(a, 'paper.qmd'));
+    await d.review.patchSettings({ autoSync: true });
+    await d.save((t) => t.replace('Gamma three.', 'Gamma three, auto-synced.'));
+    await bob((t) => t.replace('Alpha one.', 'Alpha one, from Bob.'));
+
+    const res = await d.repo.autoSyncNow();
+    expect(res).toMatchObject({ ok: true, integrated: 'merge', pushed: true });
+    expect(res!.status.autoSync).toBe(true);
+    expect(res!.status.autoSyncState).toBe('idle');
+    expect(await d.text()).toContain('Gamma three, auto-synced.');
+    expect(await d.text()).toContain('Alpha one, from Bob.');
+    expect(git(bare, 'rev-parse', branch).trim()).toBe(git(a, 'rev-parse', 'HEAD').trim());
+
+    // Now create an overlapping-word conflict: auto-sync pauses without touching HEAD.
+    await d.save((t) => t.replace('Beta two.', 'Beta two, mine.'));
+    await bob((t) => t.replace('Beta two.', 'Beta two, theirs.'));
+    const conf = await d.repo.autoSyncNow();
+    expect(conf).toMatchObject({ ok: false, code: 'conflict' });
+    expect(conf!.status.autoSyncState).toBe('paused-conflict');
+    expect(conf!.status.pendingConflict?.spans).toHaveLength(1);
+  });
+
+  it('non-document file conflicts tell the user to merge outside qwrite', async () => {
+    const { a, bob } = await remoteSetup();
+    const d = await openDoc(path.join(a, 'paper.qmd'));
+    await fs.writeFile(path.join(a, 'other.txt'), 'local other\n');
+    git(a, 'commit', '-q', '-am', 'local other');
+    await bob(() => 'bob other\n', 'Bob other', 'other.txt');
+    const r = await d.repo.sync();
+    expect(r).toMatchObject({ ok: false, code: 'conflict' });
+    expect(r.message).toMatch(/merge outside qwrite/i);
   });
 
   it('other uncommitted changes in the way stop the sync without changing anything', async () => {

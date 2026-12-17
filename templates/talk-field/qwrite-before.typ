@@ -9,18 +9,18 @@
   #set par(first-line-indent: 0pt, justify: false)
   #pad(top: calc.max(0pt, from-top - 36pt))[
     #set align(pos)
-    #if not bleed and img != none {
-      let cap = calc.max(255.12pt, 540pt - calc.max(from-top, 36pt) - 242.43pt)
-      if wide {
-        pad(left: -54pt, right: -54pt, layout(size => { let im = image(img, width: size.width); if measure(im).height > cap { image(img, width: size.width, height: cap, fit: "cover") } else { im } }))
-      } else {
-        layout(size => { let im = image(img, width: size.width * scale); if measure(im).height > cap { image(img, height: cap) } else { im } })
-      }
-      v(1.5em)
-    }
     #body
   ]
 ]
+#let qw-cover-img(img, bleed: false, wide: false, scale: 100%, from-top: 162pt) = if not bleed and img != none {
+  let cap = calc.max(255.12pt, 540pt - calc.max(from-top, 36pt) - 242.43pt)
+  if wide {
+    pad(left: -54pt, right: -54pt, layout(size => { let im = image(img, width: size.width); if measure(im).height > cap { image(img, width: size.width, height: cap, fit: "cover") } else { im } }))
+  } else {
+    layout(size => { let im = image(img, width: size.width * scale); if measure(im).height > cap { image(img, height: cap) } else { im } })
+  }
+  v(1.5em)
+}
 #let qw-cover-title(size: 50pt, fill: rgb("#144D3D"), body) = text(font: ("Segoe UI",), size: size, weight: "bold", fill: fill, body)
 #let qw-cover-subtitle(size: 26pt, body) = text(font: ("Segoe UI",), size: size, body)
 #let qw-cover-note(size: 25pt, body) = text(size: size, body)

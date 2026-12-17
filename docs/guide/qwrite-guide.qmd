@@ -9,6 +9,7 @@ format:
   article-html: default
 author: Neal Hughes
 toc: false
+toc-title: Contents
 ---
 
 
@@ -29,9 +30,9 @@ toc: false
 
 {{< pagebreak >}}
 
-# Welcome 
+# Welcome to QWrite 
 
-Welcome to **QWrite**! This document serves as both a brief manual for QWrite and a live editable demo. Feel free to edit the text, accept or reject changes, reply to comments,
+This document serves as both a brief manual for QWrite and a live editable demo. Feel free to edit the text, accept or reject changes, reply to comments,
 
 tweak styles, or export this file to PDF, Word, or HTML. You can always open a fresh copy from the **File** menu or the start screen later.
 
@@ -44,21 +45,21 @@ tweak styles, or export this file to PDF, Word, or HTML. You can always open a f
 
 {{< pagebreak >}}
 
-# Purpose of QWrite {#sec-purpose}
+# Overview {#sec-purpose}
 
 ## Why QWrite?
 
 QWrite is a desktop Word-like visual editor for documents and presentations that is built on the Quarto Markdown (`.qmd`) format. QWrite attempts to achieve three things:
 
-1.  **A fully-featured visual document editing system:** in the style of Microsoft Word and Google docs, with track changes, comments, intuitive point-and-and click controls and (as much as possible) a What You See is What You Get (WYSIWYG) experience
+1.  **A comprehensive visual document editor:** in the style of Microsoft Word and Google Docs, with track changes, comments, intuitive point-and-and click controls and (as much as possible) a What You See is What You Get (WYSIWYG) experience.
 
 2.  **Adherence to the Quarto Markdown format:** with content stored in plain text (`.qmd`) and full access to the Quarto Markdown feature set including Markdown headings, captions, cross-references, citations, tables, latex equations, code blocks and execution.
 
-3.  **Seamless integration with AI:** ability for AI agents to connect with your document via MCP, and collaborate with you via track changes and comments as a human co-author would
+3.  **Seamless integration with AI:** ability for AI agents to connect with your document via MCP, and collaborate with you via track changes and comments as a human co-author would.
 
 Most writing tools involve trade-offs: standard word processors are comfortable to read and write in, but their file formats (e.g., `.docx`) are harder for version control systems and AI to work with and important aspects of technical reports (e.g., equations, cross-references, citations etc.) can be difficult to insert and edit. Plain-text Latex and Markdown editors are well suited to technical documents, and are great for version control and AI, but often lack visual layout, track changes, and approachable formatting. QWrite tries to bridge this gap.
 
-In the spirit of the [Julia Programming Language](https://julialang.org/blog/2012/02/why-we-created-julia/), QWrite is all about being 'Greedy': why not have the best of Microsoft Word and the best of Quarto Markdown in one-place?
+In the spirit of the [Julia Programming Language](https://julialang.org/blog/2012/02/why-we-created-julia/), QWrite is all about being 'Greedy': why can't we have the best of Microsoft Word and the best of Quarto Markdown in one-place?
 
 ## Key features
 
@@ -75,22 +76,24 @@ Work entirely locally, or sync your document online to enable multi-author colla
 
 -   **One source, many outputs:** Export cleanly to PDF, Word (`.docx`), HTML, or for slide decks (Reveal.js and PowerPoint) using reusable QWrite templates.
 
+## The QWrite workspace 
+
+As shown in @fig-workspace, the workspace is organised into three areas: the left menu pane (**Outline**, **Metadata**, **Styles**), the visual or source editor in the centre, and the right menu pane (**Track changes**, **Comments**, **AI**).
+
 <!-- TODO: Replace with cropped screenshot of the QWrite workspace (left pane, visual page, right pane). -->
 
 ![The QWrite workspace: Outline, Metadata, and Styles on the left; Visual/Source editor in the centre; AI, Changes, and Comments on the right.](assets/menu_panes.gif){#fig-workspace width="100%"}
 
-As shown in @fig-workspace, the workspace is organised into three areas: the left menu pane (**Outline**, **Metadata**, **Styles**), the visual or source editor in the centre, and the right menu pane (**Track changes**, **Comments**, **AI**).
+## Limitations
 
-## Limitations of QWrite
+While QWrite tries to be 'greedy' there are inevitably some trade-offs to manage:
 
-Of course while would like to be 'greedy' there are inevitably some trade-offs to manage:
-
--   The QWrite Visual editor has been designed to offer Word-like experience, with the visual editor matching the page (i.e., printable output formats `.docx`, `.pdf`) as close as possible but it is not yet 100 per cent WYSIWYG, more like 90 per cent or What You See is **Almost **What you Get (WYSIAWYG). In practice, small differences in pagination can occur between the visual preview and the paged output formats (i.e., `.docx`, `.pdf`).
+-   QWrite has been designed to offer Word-like experience, with the visual editor matching the page (i.e., printable output formats `.docx`, `.pdf`) as close as possible, but it is not yet 100 per cent WYSIWYG, more like 95 per cent or What You See is **Almost **What you Get. In practice, small differences in pagination can occur between the visual preview and the paged output formats (i.e., `.docx`, `.pdf`).
 
 <!-- -->
 
--   Being based on Quarto Markdown, QWrite doesn't offer as much flexibility as Word and in terms of formatting. For example, Markdown forces the application of defined text styles (such as heading styles) preventing users from applying some custom formatting. While this limits flexibility, it adds "safety" (i.e., no more breaking the Table of Contents with non-styled headings).
--   In order to offer a more Word-like experience QWrite applies some extensions to the underlying Quarto Markdown format, including a custom template system. This means that QWrite (`.qmd`) files have a little more detail than normal (e.g., cover pages, page breaks, and in-line comments etc.). this ensures a tighter mapping between the source and visual editor, such that users can access the same functionality in either mode.
+-   Being based on Quarto Markdown, QWrite doesn't offer as much flexibility as Word and in terms of formatting. For example, Markdown forces the application of defined text styles (such as heading styles) preventing users from applying some types of custom formatting. While this limits flexibility, it adds "safety" (i.e., no more breaking the Table of Contents with non-styled headings).
+-   In order to offer a more Word-like experience QWrite adopts some extensions to the basic Quarto Markdown syntax. This means that QWrite (`.qmd`) files have a little more detail than normal (e.g., cover pages, page breaks, and in-line comments etc.). This ensures a tighter mapping between the source and visual editor, such that users can access the same functionality in either mode.
 
 {{< pagebreak >}}
 
@@ -122,7 +125,7 @@ Toggle to the **Source editor** to compare the Markdown code to the correspondin
 Quarto can also run Python or R code chunks (`{python}`, `{r}`) during export and embed the resulting tables and charts directly into your PDF, Word, or HTML output. Under **Settings \> Code**, you can choose your Python/R environment, toggle code execution on or off, and control whether AI agents are permitted to run code when checking a render.
 :::
 
-------------------------------------------------------------------------
+
 
 # Styles, Figures, Tables, and Citations {#sec-writing}
 
@@ -183,11 +186,15 @@ Try clicking that highlighted sentence to open the thread, add a reply, or resol
 
 ## Working with Git (Without Breaking Your Repo)
 
-If you are a Git user, QWrite follows strict guardrails:
+By default, QWrite follows strict guardrails for Git users:
 
 -   **Your branch is untouched:** Autosaves and AI edits live on private `refs/qwrite/` refs—never on your checked-out branch, index, or staging area.
--   **Explicit commits only:** QWrite never commits, pushes, pulls, or rebases automatically, and never lets an AI agent commit or push on your behalf.
+-   **Explicit commits only (by default):** Unless you opt into **Auto-sync**, QWrite never commits, pushes, pulls, or rebases automatically, and never lets an AI agent commit or push on your behalf.
 -   **Minimal diffs:** Saving only rewrites the lines you changed, preserving your line wrapping and Markdown conventions.
+
+::: {.callout-tip title="New to Git? Turn on Auto-sync"}
+If you are coming from Microsoft Word or Google Docs and would rather not think about Git commits, switch on the **Auto-sync** toggle in the **Source control** panel at the bottom of the right pane (off by default). Once your document is connected to a remote, QWrite automatically commits and syncs your changes in the background when you pause typing, pulls in collaborators' edits as tracked changes, and merges edits to different sentences in the same paragraph automatically. If two people happen to edit the exact same word or phrase, Auto-sync pauses safely and shows a **Conflict** card in the **Changes** tab where you can pick **Keep yours** or **Use theirs** with one click—no terminal required.
+:::
 
 {{< pagebreak >}}
 
@@ -227,7 +234,7 @@ Because every edit is attributed by author in QWrite's history, you always have 
 -   Switch the review view to **Authorship** to see colour-coded provenance across the page.
 -   Open the **Statistics** view to see word counts, section breakdowns, and **authorship statistics** showing the share of text written by you, collaborators, and each AI agent. (For presentations, Statistics also estimates talk time and flags slides that are missing speaker notes or overflowing.)
 
-![Demonstrate of AI quick action in QWrite: Copy-editing for typos using a small model (in this case Claude Haiku). AI edits appear with track changes.](assets/ai_demo.gif){#fig-ai_demo width="100%"}
+![Demonstration of AI quick actions in QWrite: Copy-editing for typos using a small model (in this case Claude Haiku). AI edits appear with track changes.](assets/ai_demo.gif){#fig-ai_demo width="100%"}
 
 {{< pagebreak >}}
 
@@ -249,12 +256,13 @@ When you create a new document from the start screen, QWrite sets up a clean fol
 
 If you are new to Git or Quarto, @tbl-saving summarises the four actions you will see in QWrite:
 
-| Action             | Where it is                                  | What it does                                                                                                                                      |
-|:-------------------|:---------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------|
-| **Saved**          | Automatic (status bar)                       | Writes your edits to the `.qmd` file on disk and records a private tracked-change snapshot.                                                       |
-| **Commit changes** | Left pane **Source control** / **File** menu | Creates a clean Git checkpoint on your branch containing only the document and its supporting files.                                              |
-| **Sync**           | Left pane **Source control** / **File** menu | Commits if needed, pulls collaborators' commits from your Git remote, and pushes yours. Incoming edits appear as tracked changes by their author. |
-| **Export**         | **File \> Export**                           | Renders the `.qmd` through Quarto into a finished **PDF**, **Word (`.docx`)**, **HTML**, or **PowerPoint (`.pptx`)** file.                        |
+| Action             | Where it is                                   | What it does                                                                                                                                       |
+|:-------------------|:----------------------------------------------|:---------------------------------------------------------------------------------------------------------------------------------------------------|
+| **Saved**          | Automatic (status bar)                        | Writes your edits to the `.qmd` file on disk and records a private tracked-change snapshot.                                                        |
+| **Commit changes** | Right pane **Source control** / **File** menu | Creates a clean Git checkpoint on your branch containing only the document and its supporting files.                                               |
+| **Sync**           | Right pane **Source control** / **File** menu | Commits if needed, pulls collaborators' commits from your Git remote, and pushes yours. Incoming edits appear as tracked changes by their author.  |
+| **Auto-sync**      | Right pane **Source control** (toggle)        | Optional hands-off mode (off by default): automatically commits and syncs in the background when you pause typing, pausing if a conflict occurs.   |
+| **Export**         | **File \> Export**                            | Renders the `.qmd` through Quarto into a finished **PDF**, **Word (`.docx`)**, **HTML**, or **PowerPoint (`.pptx`)** file.                         |
 
 : How saving, committing, syncing, and exporting relate in QWrite. {#tbl-saving}
 
@@ -270,8 +278,10 @@ Choose **File \> Export** (or open **Reading view**) to render your document wit
 
 To collaborate with colleagues across computers, connect the document's folder to a Git remote (such as GitHub, GitLab, or a local server) or use **File \> Clone repository…** to pull down an existing repository.
 
--   Click **Sync** in the **Source control** panel to send and receive updates.
--   Changes committed by colleagues arrive as tracked changes attributed to their name and colour—even when **Track changes** is turned off for your own typing.
+-   **Manual sync:** Click **Sync** in the **Source control** panel (bottom of the right pane) whenever you want to send and receive updates.
+-   **Hands-off Auto-sync:** Prefer not to manage commits manually? Turn on the **Auto-sync** toggle in the **Source control** panel (off by default). QWrite will automatically commit and sync after you pause typing and check periodically for collaborators' updates—without leaving you to deal with Git commands.
+-   **Smart merging and in-app conflict resolution:** When two authors edit different sentences in the same paragraph, QWrite merges both edits automatically at the word level. If two authors edit the exact same phrase (or the same YAML/code block), QWrite keeps your file clean, pauses Auto-sync, and surfaces a **Conflict** card in the **Changes** tab so you can choose **Keep yours** or **Use theirs** with one click.
+-   **Attributed tracked changes:** Changes committed by colleagues arrive as tracked changes attributed to their name and colour—even when **Track changes** is turned off for your own typing.
 -   In **Settings \> Repository**, you can optionally share review state across computers or keep `.qwrite/` excluded from Git on your machine.
 
 {{< pagebreak >}}
@@ -305,16 +315,5 @@ When you open a presentation, QWrite automatically switches into deck mode:
 
 {{< pagebreak >}}
 
-# Next Steps {#sec-next}
-
-Now that you've toured the workspace:
-
-1.  Toggle between **Visual editor** and **Source editor** to see how this document is written.
-2.  Open **Styles** in the left pane and change a font or margin to watch the page update live.
-3.  Click the highlighted comment in @sec-collaboration and try resolving it.
-4.  Choose **File \> Export** to build a PDF or Word copy of this guide.
-5.  Open **Settings \> Connections** to connect your preferred AI assistant, then start a real project from **File \> New document**.
-
-{{< pagebreak >}}
-
-# References {#sec-references}
+::: {#refs}
+:::

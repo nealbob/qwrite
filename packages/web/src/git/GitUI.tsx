@@ -9,7 +9,7 @@ import { openFileDialog } from '../files/store';
 import { cloneFolderName, cloneUrlOk, docBadge, needsCommit, nextStep, syncBadge } from './logic';
 import { setPanes, usePanes } from '../ui/panes';
 import { openSettings } from '../ui/settingsUi';
-import { closeGitDialog, errText, gitUi, openGitDialog, publish, refreshStatus, runCommit, startSync, useGitUi } from './store';
+import { closeGitDialog, errText, gitUi, openGitDialog, publish, refreshStatus, runCommit, setAutoSync, startSync, useGitUi } from './store';
 
 /** Source control, pinned at the bottom of the right pane: branch, Commit changes (with +/- lines), Sync. */
 export function SourceControl() {
@@ -95,7 +95,49 @@ export function SourceControl() {
             {syncing ? COPY.sourceControl.syncing : COPY.sourceControl.sync}
           </button>
         </div>
-        {!busy && lastSync && !lastSync.ok && (
+        <div className="qw-sc-row qw-sc-autosync-row">
+          <label
+            className="qw-sc-autosync"
+            title="Automatically commit and sync changes in the background when idle (default off)"
+          >
+            <button
+              type="button"
+              role="switch"
+              aria-checked={!!st.autoSync}
+              className={`qw-switch-track${st.autoSync ? ' is-on' : ''}`}
+              onClick={() => void setAutoSync(c, !st.autoSync)}
+            >
+              <span className="qw-switch-knob" />
+            </button>
+            <span>{COPY.sourceControl.autoSync}</span>
+          </label>
+          <span className={`qw-small qw-sc-autosync-state is-${st.autoSyncState ?? 'off'}`} title={st.autoSyncError ?? undefined}>
+            {st.autoSyncState === 'paused-conflict'
+              ? 'Paused (conflict)'
+              : st.autoSyncState === 'syncing'
+                ? 'Syncing…'
+                : st.autoSyncState === 'error'
+                  ? 'Error'
+                  : st.autoSync
+                    ? !st.remotes.length
+                      ? 'No remote'
+                      : !st.upstream
+                        ? 'Publish first'
+                        : 'On'
+                    : 'Off'}
+          </span>
+        </div>
+        {st.pendingConflict && st.pendingConflict.spans.length > 0 && (
+          <button
+            type="button"
+            className="qw-btn qw-btn-sm qw-sc-conflict-btn"
+            onClick={() => c.store.set({ sideTab: 'changes' })}
+            title="Open the Changes tab to choose Keep yours or Use theirs for each conflict"
+          >
+            {st.pendingConflict.spans.length} sync conflict{st.pendingConflict.spans.length === 1 ? '' : 's'} — resolve in Changes
+          </button>
+        )}
+        {!busy && lastSync && !lastSync.ok && !st.pendingConflict && (
           <button className="qw-link-btn qw-small qw-sc-lastsync" onClick={() => gitUi.set({ dialog: 'sync' })}>
             {COPY.sourceControl.lastSyncFailed}
           </button>
@@ -474,6 +516,10 @@ export function RepoSettingsForm() {
             <label className="qw-check">
               <input type="checkbox" checked={s.backgroundFetch} onChange={(e) => void patch({ backgroundFetch: e.target.checked })} />
               <span>Check the remote for new commits every 5 minutes</span>
+            </label>
+            <label className="qw-check">
+              <input type="checkbox" checked={s.autoSync} onChange={(e) => void patch({ autoSync: e.target.checked })} />
+              <span>Auto-sync: automatically commit and sync changes when idle (pauses on conflicting edits)</span>
             </label>
           </fieldset>
           <fieldset>

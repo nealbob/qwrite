@@ -39,6 +39,7 @@ import type {
   CommitResult,
   SyncResult,
   SyncErrorCode,
+  ConflictChoice,
   GitIdentity,
   CloneRequest,
   ZoteroHit,
@@ -240,6 +241,9 @@ export const api = {
   gitCommit: (message: string) => call<CommitResult>('POST', '/api/git/commit', { message }),
   gitFetch: () => call<{ status: RepoStatus; error?: string; code?: SyncErrorCode }>('POST', '/api/git/fetch'),
   gitSync: () => call<SyncResult>('POST', '/api/git/sync'),
+  gitResolveConflict: (choices: Record<string, ConflictChoice>) =>
+    call<SyncResult>('POST', '/api/git/conflicts/resolve', { choices }),
+  gitDismissConflict: () => call<RepoStatus>('POST', '/api/git/conflicts/dismiss'),
   gitPublish: (remote?: string) => call<SyncResult>('POST', '/api/git/publish', { remote }),
   gitPublishClean: (req: CleanPublishRequest) => call<CleanPublishResult>('POST', '/api/git/publish-clean', req),
   gitClone: (req: CloneRequest) => call<{ path: string }>('POST', '/api/git/clone', req),

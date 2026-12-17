@@ -31,6 +31,7 @@ import { waitingForAi } from '../review/review';
 import { useReview } from '../review/ui';
 import { useMemoryUi } from '../memory/store';
 import { TierSelect, formatEffortLabel, formatModelLabel, formatTierSummary } from './ModelSelect';
+import { AiMarkdown } from './AiMarkdown';
 import {
   aiUi,
   cancelAiRun,
@@ -512,8 +513,21 @@ export function AiTab() {
             <span className="qw-muted qw-small">{shownRun.state === 'running' ? elapsed : shownRun.state}</span>
           </div>
           {shownRun.error && <div className="qw-ai-error qw-small">{shownRun.error}</div>}
-          {shownRun.summary && !shownRun.error && <div className="qw-small qw-ai-summary">{shownRun.summary}</div>}
-          {shownRun.output && <pre className="qw-ai-log">{shownRun.output.slice(-2000)}</pre>}
+          {!shownRun.error && (shownRun.output || shownRun.summary) && (
+            <AiMarkdown text={shownRun.output || shownRun.summary || ''} />
+          )}
+          {shownRun.activity &&
+            (shownRun.state === 'running' ? (
+              <pre className="qw-ai-log">{shownRun.activity.slice(-2000)}</pre>
+            ) : (
+              <details className="qw-ai-activity">
+                <summary className="qw-muted qw-small">
+                  Activity log
+                  {shownRun.usage?.toolCalls ? ` (${shownRun.usage.toolCalls} tool ${shownRun.usage.toolCalls === 1 ? 'call' : 'calls'})` : ''}
+                </summary>
+                <pre className="qw-ai-log">{shownRun.activity.slice(-2000)}</pre>
+              </details>
+            ))}
         </section>
       )}
     </div>

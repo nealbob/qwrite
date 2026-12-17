@@ -112,6 +112,25 @@ interface LineSel {
   numbers: number[];
 }
 
+/** Wrap the selected lines in `[text]{.tb-title}` or `[text]{.tb-subtitle}` (strips heading hashes / prior title span). */
+export function setTitleSpan(cls: 'tb-title' | 'tb-subtitle'): SourceCommand {
+  return (state) => {
+    const { numbers } = selectedLines(state);
+    const changes: ChangeSpec[] = [];
+    for (const n of numbers) {
+      const line = state.doc.line(n);
+      const raw = line.text.trim();
+      const body = raw
+        .replace(/^#{1,6}\s+/, '')
+        .replace(/^\[([\s\S]*)\]\s*\{\.(?:tb|cover)-(?:title|subtitle)\}$/, '$1')
+        .trim();
+      const next = body ? `[${body}]{.${cls}}` : `[Title]{.${cls}}`;
+      changes.push({ from: line.from, to: line.to, insert: next });
+    }
+    return { changes };
+  };
+}
+
 /** Line numbers touched by the main selection (a selection ending at a line start excludes that line). */
 function selectedLines(state: EditorState): LineSel {
   const { from, to } = state.selection.main;

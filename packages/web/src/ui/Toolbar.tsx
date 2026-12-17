@@ -11,7 +11,7 @@ import { TableMenu, openInsertTable } from '../table/TableUI';
 import { currentTableAlign, setTableAlign } from '../table/commands';
 import { PageMenuItems, usesQwriteStyles } from './Page';
 import { tocEnabled } from '../page/frontmatter';
-import { insertLink, indent, outdent, setAlign as setSourceAlign, setHeading, setHeadingStyle, toggleList, toggleQuote, unwrapTableNote, wrapInline, wrapTableNote, type InlineKind } from '../source/commands';
+import { insertLink, indent, outdent, setAlign as setSourceAlign, setHeading, setHeadingStyle, setTitleSpan, toggleList, toggleQuote, unwrapTableNote, wrapInline, wrapTableNote, type InlineKind } from '../source/commands';
 import { applyStyle, currentStyle, parseStyleId, styleLabel } from '../editor/paraStyle';
 import { currentAlign, setAlign, type Align } from '../editor/align';
 import { requestTitle, titleUi } from '../page/title';
@@ -409,7 +409,7 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
     if (source) {
       if (p.kind === 'heading') c.sourceView?.run(setHeadingStyle(p.level, p.unnumbered));
       else if (p.kind === 'note') c.sourceView?.run(wrapTableNote());
-      else if (p.kind === 'doc-title') c.toast('Title and Subtitle apply in the visual editor (they write [text]{.tb-title} in a ::: {.title-block}).');
+      else if (p.kind === 'doc-title') c.sourceView?.run(setTitleSpan(p.part === 'subtitle' ? 'tb-subtitle' : 'tb-title'));
       else if (p.kind === 'normal') c.sourceView?.run(sf.level === 0 && sf.style === 'note' ? unwrapTableNote() : setHeading(0));
       return;
     }
@@ -624,7 +624,14 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
               applyParaStyle(id);
             }}
           >
-            {STYLES.map((id) => (
+            <option value="0">{styleLabel('0')}</option>
+            {!deck && (
+              <>
+                <option value="tb-title">{styleLabel('tb-title')}</option>
+                <option value="tb-subtitle">{styleLabel('tb-subtitle')}</option>
+              </>
+            )}
+            {STYLES.filter((id) => id !== '0').map((id) => (
               <option key={id} value={id}>
                 {styleLabel(id)}
               </option>
@@ -637,12 +644,6 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
               ))}
             </optgroup>
             <option value="note">{styleLabel('note')}</option>
-            {!deck && (
-              <optgroup label="Title block">
-                <option value="tb-title">{styleLabel('tb-title')}</option>
-                <option value="tb-subtitle">{styleLabel('tb-subtitle')}</option>
-              </optgroup>
-            )}
             {![...STYLES, ...UNNUMBERED_STYLES, 'note', 'tb-title', 'tb-subtitle'].includes(style) && <option value={style}>{styleLabel(style)}</option>}
           </select>
         </div>

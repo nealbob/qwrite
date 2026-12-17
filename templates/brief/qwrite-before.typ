@@ -9,18 +9,18 @@
   #set par(first-line-indent: 0pt, justify: false)
   #pad(top: calc.max(0pt, from-top - 62.36pt))[
     #set align(pos)
-    #if not bleed and img != none {
-      let cap = calc.max(255.12pt, 841.89pt - calc.max(from-top, 62.36pt) - 260.79pt)
-      if wide {
-        pad(left: -62.36pt, right: -62.36pt, layout(size => { let im = image(img, width: size.width); if measure(im).height > cap { image(img, width: size.width, height: cap, fit: "cover") } else { im } }))
-      } else {
-        layout(size => { let im = image(img, width: size.width * scale); if measure(im).height > cap { image(img, height: cap) } else { im } })
-      }
-      v(1.5em)
-    }
     #body
   ]
 ]
+#let qw-cover-img(img, bleed: false, wide: true, scale: 100%, from-top: 73.7pt) = if not bleed and img != none {
+  let cap = calc.max(255.12pt, 841.89pt - calc.max(from-top, 62.36pt) - 260.79pt)
+  if wide {
+    pad(left: -62.36pt, right: -62.36pt, layout(size => { let im = image(img, width: size.width); if measure(im).height > cap { image(img, width: size.width, height: cap, fit: "cover") } else { im } }))
+  } else {
+    layout(size => { let im = image(img, width: size.width * scale); if measure(im).height > cap { image(img, height: cap) } else { im } })
+  }
+  v(1.5em)
+}
 #let qw-cover-title(size: 30pt, fill: rgb("#FFFFFF"), body) = text(font: ("Arial",), size: size, weight: "bold", fill: fill, body)
 #let qw-cover-subtitle(size: 15pt, body) = text(font: ("Arial",), size: size, body)
 #let qw-cover-note(size: 10.5pt, body) = text(size: size, body)

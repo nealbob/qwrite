@@ -1,5 +1,5 @@
 /** State and actions behind the git UI: status indicator, Commit to branch, Sync, Clone. */
-import type { RepoStatus, SyncResult } from '@qwrite/core/types';
+import type { ConflictChoice, RepoStatus, SyncResult } from '@qwrite/core/types';
 import { api, ApiError } from '../api';
 import type { DocController } from '../editor/controller';
 import { Store, useStore } from '../state/store';
@@ -156,6 +156,45 @@ export async function publish(c: DocController, remote?: string): Promise<void> 
     gitUi.set({ syncing: false });
   }
   report(c, result);
+}
+
+/** Toggle opt-in Auto-sync for the current document. */
+export async function setAutoSync(c: DocController, enabled: boolean): Promise<void> {
+  try {
+    await api.patchSettings({ autoSync: enabled });
+    refreshStatus(0);
+    c.toast(enabled ? 'Auto-sync enabled: edits will commit and sync automatically when idle.' : 'Auto-sync turned off.');
+  } catch (e) {
+    c.toast(`Auto-sync: ${errText(e)}`, undefined, 8000);
+  }
+}
+
+/** Resolve one or more pending sync conflict spans ('ours' | 'theirs'). */
+export async function resolveSyncConflict(c: DocController, choices: Record<string, ConflictChoice>): Promise<void> {
+  if (gitUi.get().syncing) return;
+  gitUi.set({ syncing: true });
+  try {
+    const result = await api.gitResolveConflict(choices);
+    gitUi.set({ result, status: result.status });
+    if (result.integrated !== 'none' || !result.ok) report(c, result);
+  } catch (e) {
+    const result = failed(e);
+    gitUi.set({ result });
+    report(c, result);
+  } finally {
+    gitUi.set({ syncing: false });
+  }
+}
+
+/** Dismiss a pending sync conflict without modifying the document or branch. */
+export async function dismissSyncConflict(c: DocController): Promise<void> {
+  try {
+    const status = await api.gitDismissConflict();
+    gitUi.set({ status, result: null });
+    c.toast('Pending sync conflict dismissed.');
+  } catch (e) {
+    c.toast(`Dismiss conflict: ${errText(e)}`, undefined, 8000);
+  }
 }
 
 export { errText };

@@ -11,6 +11,7 @@ export const DEFAULT_SETTINGS: QwriteSettings = {
   companionFiles: 'commit',
   syncReviewState: false,
   backgroundFetch: false,
+  autoSync: false,
   authorKinds: {},
 };
 
@@ -117,6 +118,7 @@ export class SettingsService {
     if (mine?.companionFiles === 'commit' || mine?.companionFiles === 'ignore') out.companionFiles = mine.companionFiles;
     if (typeof mine?.syncReviewState === 'boolean') out.syncReviewState = mine.syncReviewState;
     if (typeof mine?.backgroundFetch === 'boolean') out.backgroundFetch = mine.backgroundFetch;
+    if (typeof mine?.autoSync === 'boolean') out.autoSync = mine.autoSync;
     if (mine?.authorKinds && typeof mine.authorKinds === 'object')
       for (const [k, v] of Object.entries(mine.authorKinds)) if (v === 'ai' || v === 'human') out.authorKinds[k] = v;
     return out;
@@ -160,7 +162,7 @@ export class SettingsService {
         } else if (k === 'companionFiles') {
           if (v !== 'commit' && v !== 'ignore') throw new HttpError(400, '`companionFiles` must be "commit" or "ignore"');
           next.companionFiles = v;
-        } else if (k === 'syncReviewState' || k === 'backgroundFetch') {
+        } else if (k === 'syncReviewState' || k === 'backgroundFetch' || k === 'autoSync') {
           if (typeof v !== 'boolean') throw new HttpError(400, `\`${k}\` must be true or false`);
           next[k] = v;
         } else if (k === 'authorKinds') {

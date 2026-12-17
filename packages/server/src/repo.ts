@@ -9,15 +9,19 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  merge3,
+  applyConflictChoices,
+  mergeQmd3,
   splitExtensionFormat,
   stripComments,
+  type AutoSyncState,
   type CleanPublishRequest,
   type CleanPublishResult,
   type CloneRequest,
   type CommitDraft,
   type CommitResult,
+  type ConflictChoice,
   type GitIdentity,
+  type PendingSyncConflict,
   type RepoStatus,
   type SyncErrorCode,
   type SyncResult,
@@ -33,6 +37,8 @@ import { HttpError, Mutex, normalizeEol, run, type RunResult } from './util.js';
 export const NET_TIMEOUT_MS = 120_000;
 export const CLONE_TIMEOUT_MS = 10 * 60_000;
 export const BACKGROUND_FETCH_MS = 5 * 60_000;
+export const AUTO_SYNC_DEBOUNCE_MS = 30_000;
+export const AUTO_SYNC_INTERVAL_MS = 2 * 60_000;
 const COMMIT_TIMEOUT_MS = 5 * 60_000;
 
 /** Environment for git network operations: never prompt (a prompt would hang the server). */
@@ -118,6 +124,11 @@ export class RepoService {
   private op = new Mutex();
   private lastFetch: string | null = null;
   private timer?: NodeJS.Timeout;
+  private autoSyncEnabled = false;
+  private autoSyncState: AutoSyncState = 'off';
+  private autoSyncError: string | null = null;
+  private autoSyncIdleTimer?: NodeJS.Timeout;
+  private autoSyncPollTimer?: NodeJS.Timeout;
   private offEvents: () => void;
   private ready: Promise<void>;
   private closed = false;
@@ -125,10 +136,13 @@ export class RepoService {
   constructor(
     private doc: DocService,
     private review: ReviewService,
-    private opts: { background?: boolean; gitAuth?: GitAuthService } = {},
+    private opts: { background?: boolean; gitAuth?: GitAuthService; autoSyncDebounceMs?: number; autoSyncIntervalMs?: number } = {},
   ) {
     this.offEvents = doc.onEvent((e) => {
       if (e.type === 'settings-changed') this.ready = this.ready.then(() => this.applySettings(opts.background !== false)).catch(() => {});
+      else if (e.type === 'doc-changed' && this.autoSyncEnabled && opts.background !== false && !this.closed && e.source !== 'external') {
+        this.scheduleAutoSync();
+      }
     });
     this.ready = this.applySettings(opts.background !== false).catch((e) => console.error('[qwrite] repository settings:', e));
   }
@@ -143,9 +157,27 @@ export class RepoService {
     await this.ready.catch(() => {});
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
+    if (this.autoSyncIdleTimer) clearTimeout(this.autoSyncIdleTimer);
+    this.autoSyncIdleTimer = undefined;
+    if (this.autoSyncPollTimer) clearInterval(this.autoSyncPollTimer);
+    this.autoSyncPollTimer = undefined;
   }
 
-  /** `.git/info/exclude` for companion files, and the background fetch timer. */
+  private scheduleAutoSync(delayMs = this.opts.autoSyncDebounceMs ?? AUTO_SYNC_DEBOUNCE_MS): void {
+    if (!this.autoSyncEnabled || this.closed || this.opts.background === false) return;
+    if (this.autoSyncState === 'paused-conflict') return;
+    if (this.autoSyncIdleTimer) clearTimeout(this.autoSyncIdleTimer);
+    if (this.autoSyncState !== 'syncing') {
+      this.autoSyncState = 'pending';
+    }
+    this.autoSyncIdleTimer = setTimeout(() => {
+      this.autoSyncIdleTimer = undefined;
+      void this.autoSyncNow().catch(() => {});
+    }, delayMs);
+    this.autoSyncIdleTimer.unref?.();
+  }
+
+  /** `.git/info/exclude` for companion files, and the background fetch / auto-sync timers. */
   async applySettings(background = true): Promise<void> {
     if (this.closed) return;
     const s = await this.doc.settings.get();
@@ -160,6 +192,38 @@ export class RepoService {
     } else if (!want && this.timer) {
       clearInterval(this.timer);
       this.timer = undefined;
+    }
+
+    const wasAuto = this.autoSyncEnabled;
+    this.autoSyncEnabled = s.autoSync;
+    const wantAuto = background && s.autoSync && !this.closed;
+    if (wantAuto) {
+      if (!wasAuto) {
+        const pending = await this.loadConflict();
+        this.autoSyncState = pending ? 'paused-conflict' : 'idle';
+        this.autoSyncError = null;
+        if (!pending) this.scheduleAutoSync(Math.min(1000, this.opts.autoSyncDebounceMs ?? AUTO_SYNC_DEBOUNCE_MS));
+      }
+      if (!this.autoSyncPollTimer) {
+        const interval = this.opts.autoSyncIntervalMs ?? AUTO_SYNC_INTERVAL_MS;
+        this.autoSyncPollTimer = setInterval(() => {
+          void this.autoSyncNow().catch(() => {});
+        }, interval);
+        this.autoSyncPollTimer.unref?.();
+      }
+    } else {
+      if (this.autoSyncIdleTimer) {
+        clearTimeout(this.autoSyncIdleTimer);
+        this.autoSyncIdleTimer = undefined;
+      }
+      if (this.autoSyncPollTimer) {
+        clearInterval(this.autoSyncPollTimer);
+        this.autoSyncPollTimer = undefined;
+      }
+      if (!s.autoSync) {
+        this.autoSyncState = 'off';
+        this.autoSyncError = null;
+      }
     }
   }
 
@@ -370,6 +434,16 @@ export class RepoService {
     const files = await this.changedFiles();
     const tracked = head ? (await g.gitRaw(['cat-file', '-e', `HEAD:${g.relPath}`])).code === 0 : false;
     const delta = await this.lineDelta(files.filter((f) => !NOT_TEXT.test(f)), head);
+    const s = await this.doc.settings.get();
+    const saved = await this.loadConflict(head);
+    const pendingConflict = saved?.conflict ?? null;
+    const autoSyncState: AutoSyncState = pendingConflict
+      ? 'paused-conflict'
+      : s.autoSync
+        ? this.autoSyncState === 'off'
+          ? 'idle'
+          : this.autoSyncState
+        : 'off';
     return {
       branch,
       detached: !branch,
@@ -387,7 +461,45 @@ export class RepoService {
       historyMode: g.mode,
       operation: await this.operation(),
       docPath: g.relPath,
+      autoSync: s.autoSync,
+      autoSyncState,
+      autoSyncError: this.autoSyncError,
+      pendingConflict,
     };
+  }
+
+  // ------------------------------------------------------------------ pending sync conflicts
+
+  private conflictFile(): string {
+    return path.join(this.git.gitDir, `qwrite-conflicts-${this.git.slug}.json`);
+  }
+
+  private async loadConflict(headSha?: string | null): Promise<{ conflict: PendingSyncConflict; mergedText: string } | null> {
+    try {
+      const raw = JSON.parse(await fs.readFile(this.conflictFile(), 'utf8'));
+      if (!raw || typeof raw !== 'object' || !raw.conflict || typeof raw.mergedText !== 'string') return null;
+      const head = headSha !== undefined ? headSha : await this.git.headSha();
+      if (!head || raw.conflict.oursSha !== head) {
+        // HEAD moved (e.g. merged or committed outside qwrite): clear stale conflict.
+        await this.clearConflict();
+        return null;
+      }
+      return raw as { conflict: PendingSyncConflict; mergedText: string };
+    } catch {
+      return null;
+    }
+  }
+
+  private async saveConflict(conflict: PendingSyncConflict, mergedText: string): Promise<void> {
+    const file = this.conflictFile();
+    const tmp = `${file}.${process.pid}.tmp`;
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(tmp, JSON.stringify({ conflict, mergedText }, null, 2) + '\n', 'utf8');
+    await fs.rename(tmp, file);
+  }
+
+  private async clearConflict(): Promise<void> {
+    await fs.rm(this.conflictFile(), { force: true }).catch(() => {});
   }
 
   // ------------------------------------------------------------------ commit to branch
@@ -455,7 +567,10 @@ export class RepoService {
    */
   commit(message: unknown): Promise<CommitResult> {
     if (typeof message !== 'string' || !message.trim()) throw new HttpError(400, 'A commit message is required');
-    return this.op.run(async () => {
+    return this.op.run(() => this.commitHeld(message.trim()));
+  }
+
+  private async commitHeld(message: string): Promise<CommitResult> {
       await this.doc.currentText(); // record any outside edit first
       const g = this.git;
       const op = await this.operation();
@@ -481,7 +596,7 @@ export class RepoService {
             await g.git(['update-index', '--force-remove', '--', f], { env });
           }
         }
-        const r = await g.gitRaw(['commit', '--quiet', '-F', '-'], { input: message.trim() + '\n', env, timeoutMs: COMMIT_TIMEOUT_MS });
+        const r = await g.gitRaw(['commit', '--quiet', '-F', '-'], { input: message + '\n', env, timeoutMs: COMMIT_TIMEOUT_MS });
         if (r.code !== 0) {
           const out = `${r.stdout.toString('utf8')}\n${r.stderr}`.trim();
           const why = /gpg|sign/i.test(out)
@@ -502,7 +617,6 @@ export class RepoService {
       const sha = (await g.headSha())!;
       this.doc.emit({ type: 'repo-changed' });
       return { sha, files, status: await this.status() };
-    });
   }
 
   // ------------------------------------------------------------------ review state refs
@@ -603,19 +717,30 @@ export class RepoService {
     return { integrated: 'none', pushed: false, incoming: 0, warnings: [], ...r, status: await this.status() };
   }
 
-  /** Would merging the upstream conflict? Uses `git merge-tree` (touches nothing). */
-  private async wouldConflict(): Promise<boolean | null> {
+  /**
+   * Files that would conflict if merging `@{u}` into `HEAD` (`git merge-tree`, touches nothing).
+   * Returns `[]` when clean, a list of repo-relative paths on conflict, or `null` if git is too old.
+   */
+  private async conflictingFiles(): Promise<string[] | null> {
     const r = await this.git.gitRaw(['merge-tree', '--write-tree', '--name-only', '--no-messages', 'HEAD', '@{u}']);
-    if (r.code === 0) return false;
-    if (r.code === 1) return true;
+    if (r.code === 0) return [];
+    if (r.code === 1) {
+      const lines = r.stdout
+        .toString('utf8')
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      // Line 0 is the resulting tree SHA; remaining lines are conflicting paths.
+      return lines.slice(1);
+    }
     return null; // unsupported (old git): find out by merging
   }
 
   /**
    * Record the edits a merge brought into the document as versions by their commit authors: each
    * incoming commit's change (its parent's text -> its text) is applied onto the newest version with
-   * a three-way merge; whatever remains (a merge resolution) is then recorded by the file's normal
-   * outside-edit rules (the merge commit's author). Caller holds the document lock.
+   * a token-level three-way merge; whatever remains (a merge resolution) is then recorded by the
+   * file's normal outside-edit rules (the merge commit's author). Caller holds the document lock.
    */
   private async recordIncoming(before: string): Promise<number> {
     const g = this.git;
@@ -632,8 +757,8 @@ export class RepoService {
     if (acc !== disk) {
       for (const c of commits) {
         const parent = await g.readParent(c.sha);
-        const m = merge3(parent, acc, c.text!);
-        if (m.conflicts) break;
+        const m = mergeQmd3(parent, acc, c.text!);
+        if (m.conflicts.length) break;
         if (m.text === acc) continue;
         acc = m.text;
         await g.commitDoc(
@@ -648,10 +773,61 @@ export class RepoService {
   }
 
   /**
+   * Complete a merge with `theirsRef` using `resolvedText` for the document. Caller holds `this.op`
+   * and `this.doc.locked`. Aborts the merge cleanly on any failure.
+   */
+  private async completeQmdMergeHeld(
+    before: string,
+    theirsRef: string,
+    resolvedText: string,
+  ): Promise<number> {
+    const g = this.git;
+    const m = await g.gitRaw(['merge', '--no-commit', '--no-ff', '--quiet', theirsRef], { timeoutMs: COMMIT_TIMEOUT_MS });
+    const out = `${m.stdout.toString('utf8')}\n${m.stderr}`;
+    if (m.code !== 0 && /would be overwritten|untracked working tree files|commit your changes or stash them|not uptodate|Your local changes/i.test(out)) {
+      if (await exists(path.join(g.gitDir, 'MERGE_HEAD'))) await g.gitRaw(['merge', '--abort']);
+      throw new SyncFailure(
+        'dirty',
+        `Other uncommitted changes in the repository are in the way of merging the remote's commits. Nothing was changed. Commit or stash them outside qwrite, then Sync again.`,
+        out,
+      );
+    }
+    // Check that only our document (if anything) is unmerged.
+    const unmerged = (await g.gitRaw(['diff', '--name-only', '--diff-filter=U'])).stdout
+      .toString('utf8')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const otherUnmerged = unmerged.filter((f) => f !== g.relPath);
+    if (otherUnmerged.length > 0) {
+      if (await exists(path.join(g.gitDir, 'MERGE_HEAD'))) await g.gitRaw(['merge', '--abort']);
+      throw new SyncFailure(
+        'conflict',
+        `Other files conflict with the remote (${otherUnmerged.join(', ')}). Nothing was changed. Merge outside qwrite, then Sync again.`,
+        out,
+      );
+    }
+    try {
+      await fs.writeFile(this.doc.docPath, resolvedText, 'utf8');
+      await g.git(['add', '--', g.relPath]);
+      const cm = await g.gitRaw(['commit', '--no-edit', '--quiet'], { timeoutMs: COMMIT_TIMEOUT_MS });
+      if (cm.code !== 0) {
+        const cmOut = `${cm.stdout.toString('utf8')}\n${cm.stderr}`;
+        if (await exists(path.join(g.gitDir, 'MERGE_HEAD'))) await g.gitRaw(['merge', '--abort']);
+        throw new SyncFailure('git', `git could not commit the merge: ${firstLine(cmOut)}. Nothing was changed.`, cmOut);
+      }
+    } catch (e) {
+      if (await exists(path.join(g.gitDir, 'MERGE_HEAD'))) await g.gitRaw(['merge', '--abort']);
+      throw e;
+    }
+    await this.clearConflict();
+    return this.recordIncoming(before);
+  }
+
+  /**
    * Sync: (the caller commits first) fetch, integrate the upstream (fast-forward, else a merge commit;
-   * never a rebase), push. A conflicting merge is never left behind: it is detected beforehand with
-   * merge-tree, and a merge that fails anyway is aborted. Other uncommitted changes that would be
-   * overwritten stop the sync before anything changes.
+   * never a rebase), push. Same-paragraph edits to the document are merged at the word/token level;
+   * overlapping word or structured-block conflicts are saved for one-click resolution in the Changes pane.
    */
   sync(): Promise<SyncResult> {
     return this.op.run(async () => {
@@ -660,6 +836,149 @@ export class RepoService {
       } catch (e) {
         if (e instanceof SyncFailure) return this.result({ ok: false, code: e.code, message: e.message, details: e.details });
         return this.result({ ok: false, code: 'git', message: (e as Error).message });
+      }
+    });
+  }
+
+  /**
+   * Resolve pending word/block sync conflicts by choosing 'ours' or 'theirs' per span.
+   * When all spans have a choice, writes the resolved document, creates the merge commit,
+   * records incoming edits as tracked changes, and pushes to the remote.
+   */
+  resolveConflict(choices: Record<string, ConflictChoice>): Promise<SyncResult> {
+    return this.op.run(async () => {
+      try {
+        if (!choices || typeof choices !== 'object') throw new HttpError(400, 'choices must be an object');
+        const g = this.git;
+        const s = await this.doc.settings.get();
+        const saved = await this.loadConflict();
+        if (!saved) throw new HttpError(409, 'No pending sync conflict to resolve.');
+        const { conflict, mergedText } = saved;
+
+        for (const span of conflict.spans) {
+          const ch = choices[span.id];
+          if (ch === 'ours' || ch === 'theirs') span.choice = ch;
+        }
+        const unresolved = conflict.spans.filter((sp) => !sp.choice);
+        if (unresolved.length > 0) {
+          await this.saveConflict(conflict, mergedText);
+          this.doc.emit({ type: 'repo-changed' });
+          return this.result({
+            ok: true,
+            message: `${unresolved.length} conflict${unresolved.length === 1 ? '' : 's'} remaining.`,
+          });
+        }
+
+        const allChoices: Record<string, ConflictChoice> = {};
+        for (const sp of conflict.spans) allChoices[sp.id] = sp.choice!;
+        const resolvedText = applyConflictChoices(mergedText, conflict.spans, allChoices);
+
+        const incoming = await this.doc.locked(async () => {
+          return this.completeQmdMergeHeld(conflict.oursSha, conflict.theirsSha, resolvedText);
+        });
+        this.doc.emit({ type: 'changes-updated' });
+        await this.doc.broadcastDocChanged('external');
+
+        const st = await this.status();
+        const remote = st.remote ?? (st.upstream ? st.upstream.split('/')[0] : null);
+        const warnings: string[] = [];
+        let pushed = false;
+        if (remote && st.ahead > 0 && st.branch) {
+          const merge = (await g.gitRaw(['config', `branch.${st.branch}.merge`])).stdout.toString().trim() || `refs/heads/${st.branch}`;
+          const p = await this.networkGit(['push', '--porcelain', remote, `HEAD:${merge}`]);
+          if (p.code === 0) pushed = true;
+          else warnings.push(`Merged locally, but could not push: ${classifyNetError(p, g.repoRoot).message}`);
+        }
+        if (remote && s.syncReviewState) warnings.push(...(await this.pushReview(remote)));
+        if (this.autoSyncEnabled) {
+          this.autoSyncState = 'idle';
+          this.autoSyncError = null;
+        }
+        this.doc.emit({ type: 'repo-changed' });
+        return this.result({
+          ok: true,
+          message: pushed ? 'Conflict resolved, merged, and synced.' : 'Conflict resolved and merged locally.',
+          integrated: 'merge',
+          pushed,
+          incoming,
+          warnings,
+        });
+      } catch (e) {
+        if (e instanceof SyncFailure) return this.result({ ok: false, code: e.code, message: e.message, details: e.details });
+        if (e instanceof HttpError) throw e;
+        return this.result({ ok: false, code: 'git', message: (e as Error).message });
+      }
+    });
+  }
+
+  /** Discard a pending sync conflict without changing the document or branch. */
+  dismissConflict(): Promise<RepoStatus> {
+    return this.op.run(async () => {
+      await this.clearConflict();
+      if (this.autoSyncEnabled && this.autoSyncState === 'paused-conflict') {
+        this.autoSyncState = 'idle';
+        this.autoSyncError = null;
+      }
+      this.doc.emit({ type: 'repo-changed' });
+      return this.status();
+    });
+  }
+
+  /**
+   * Run one opt-in Auto-sync cycle: auto-commit if dirty, fetch + merge + push,
+   * retrying automatically on concurrent push races. Pauses cleanly on word conflicts.
+   */
+  autoSyncNow(): Promise<SyncResult | null> {
+    return this.op.run(async () => {
+      const s = await this.doc.settings.get();
+      if (!s.autoSync || this.closed) return null;
+      const existing = await this.loadConflict();
+      if (existing) {
+        this.autoSyncState = 'paused-conflict';
+        this.doc.emit({ type: 'repo-changed' });
+        return null;
+      }
+      await this.doc.currentText();
+      const st = await this.status();
+      if (st.operation || st.detached || !st.remotes.length || !st.upstream) {
+        this.autoSyncState = 'idle';
+        return null;
+      }
+      this.autoSyncState = 'syncing';
+      this.autoSyncError = null;
+      this.doc.emit({ type: 'repo-changed' });
+
+      try {
+        if (st.unborn || st.doc !== 'committed' || st.changedFiles.length) {
+          const d = await this.draft();
+          const msg = d.message.startsWith('Auto-sync') ? d.message : `Auto-sync: ${d.message}`;
+          await this.commitHeld(msg);
+        }
+        let lastErr: SyncFailure | null = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            const res = await this.syncNow();
+            this.autoSyncState = 'idle';
+            this.autoSyncError = null;
+            this.doc.emit({ type: 'repo-changed' });
+            return { ...res, status: { ...res.status, autoSyncState: 'idle', autoSyncError: null } };
+          } catch (e) {
+            if (e instanceof SyncFailure && e.code === 'rejected' && attempt < 2) {
+              lastErr = e;
+              continue;
+            }
+            throw e;
+          }
+        }
+        throw lastErr!;
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        const code: SyncErrorCode = e instanceof SyncFailure ? e.code : 'git';
+        const hasPending = !!(await this.loadConflict());
+        this.autoSyncState = hasPending ? 'paused-conflict' : 'error';
+        this.autoSyncError = msg;
+        this.doc.emit({ type: 'repo-changed' });
+        return this.result({ ok: false, code, message: msg, details: e instanceof SyncFailure ? e.details : undefined });
       }
     });
   }
@@ -695,11 +1014,48 @@ export class RepoService {
     let integrated: SyncResult['integrated'] = 'none';
     let incoming = 0;
     if (st.behind > 0 || s.syncReviewState) {
-      if (st.behind > 0 && st.ahead > 0 && (await this.wouldConflict()) === true)
-        throw new SyncFailure(
-          'conflict',
-          `Your commits and the remote's commits change the same lines, so they cannot be merged automatically. Nothing was changed. Merge outside qwrite (for example \`git pull\` in a terminal in ${where}), then Sync again.`,
-        );
+      let tokenMergedText: string | null = null;
+      if (st.behind > 0 && st.ahead > 0) {
+        const confFiles = await this.conflictingFiles();
+        if (confFiles && confFiles.length > 0) {
+          if (confFiles.length === 1 && confFiles[0] === g.relPath) {
+            const oursSha = (await g.headSha())!;
+            const theirsSha = (await g.git(['rev-parse', '@{u}'])).trim();
+            const baseSha = (await g.git(['merge-base', oursSha, theirsSha])).trim();
+            const baseText = (await g.readAt(baseSha)) ?? '';
+            const oursText = (await g.readAt(oursSha)) ?? '';
+            const theirsText = (await g.readAt(theirsSha)) ?? '';
+            const qm = mergeQmd3(baseText, oursText, theirsText);
+            if (qm.conflicts.length === 0) {
+              tokenMergedText = qm.text;
+            } else {
+              const theirsAuthor = (await g.git(['log', '-1', '--format=%an', theirsSha])).trim() || 'Collaborator';
+              const pending: PendingSyncConflict = {
+                upstream: st.upstream ?? '@{u}',
+                oursSha,
+                theirsSha,
+                baseSha,
+                theirsAuthor,
+                createdAt: new Date().toISOString(),
+                spans: qm.conflicts,
+              };
+              await this.saveConflict(pending, qm.text);
+              this.doc.emit({ type: 'repo-changed' });
+              const n = qm.conflicts.length;
+              throw new SyncFailure(
+                'conflict',
+                `${n} sync conflict${n === 1 ? '' : 's'} with ${theirsAuthor} — resolve in the Changes pane.`,
+              );
+            }
+          } else {
+            throw new SyncFailure(
+              'conflict',
+              `Your commits and the remote's commits conflict in ${confFiles.join(', ')}. Nothing was changed. Merge outside qwrite (for example \`git pull\` in a terminal in ${where}), then Sync again.`,
+            );
+          }
+        }
+      }
+
       const r = await this.doc.locked(async () => {
         let taken = false;
         if (s.syncReviewState) {
@@ -712,6 +1068,10 @@ export class RepoService {
           return { integrated: 'none' as const, incoming: 0, taken };
         }
         const before = (await g.headSha())!;
+        if (tokenMergedText !== null) {
+          const n = await this.completeQmdMergeHeld(before, '@{u}', tokenMergedText);
+          return { integrated: 'merge' as const, incoming: n, taken };
+        }
         const ff = st.ahead === 0;
         const m = await g.gitRaw(ff ? ['merge', '--ff-only', '--quiet', '@{u}'] : ['merge', '--no-edit', '--quiet', '@{u}'], { timeoutMs: COMMIT_TIMEOUT_MS });
         if (m.code !== 0) {
@@ -733,6 +1093,7 @@ export class RepoService {
             );
           throw new SyncFailure('git', `git could not merge the remote's commits: ${firstLine(out)}. Nothing was changed.`, out);
         }
+        await this.clearConflict();
         const n = await this.recordIncoming(before);
         return { integrated: ff ? ('fast-forward' as const) : ('merge' as const), incoming: n, taken };
       });

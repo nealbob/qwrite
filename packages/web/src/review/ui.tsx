@@ -27,6 +27,7 @@ import { ProofStatus } from '../proof/ProofPane';
 import { ContextMenu } from '../ui/ContextMenu';
 import './review.css';
 import { openStats } from '../stats/store';
+import { dismissSyncConflict, resolveSyncConflict, useGitUi } from '../git/store';
 
 export function useReview<S>(select: (s: ReviewState) => S): S {
   return useStore(useController().review.store, select);
@@ -405,6 +406,73 @@ function AuthorFilterBar() {
   );
 }
 
+function SyncConflictsSection() {
+  const c = useController();
+  const conflict = useGitUi((s) => s.status?.pendingConflict ?? null);
+  const syncing = useGitUi((s) => s.syncing);
+  if (!conflict || !conflict.spans.length) return null;
+  const who = conflict.theirsAuthor || 'Collaborator';
+  return (
+    <section className="qw-conflicts" aria-label="Sync conflicts">
+      <div className="qw-conflicts-head">
+        <span className="qw-conflict-badge">Conflict</span>
+        <span className="qw-conflicts-title">
+          {conflict.spans.length} overlapping edit{conflict.spans.length === 1 ? '' : 's'} with <b>{who}</b>
+        </span>
+        <button
+          type="button"
+          className="qw-link-btn qw-small"
+          disabled={syncing}
+          onClick={() => void dismissSyncConflict(c)}
+          title="Cancel this merge without changing your document"
+        >
+          Cancel
+        </button>
+      </div>
+      <div className="qw-conflicts-list">
+        {conflict.spans.map((sp) => {
+          const isStruct = sp.blockKind !== 'paragraph' && sp.blockKind !== 'heading' && sp.blockKind !== 'list';
+          return (
+            <div key={sp.id} className={`qw-conflict-card${sp.choice ? ' is-chosen' : ''}`}>
+              {isStruct && <div className="qw-small qw-muted">Block: {sp.blockKind}</div>}
+              <div className="qw-conflict-snippet">
+                {sp.before && <span className="qw-ctx">{sp.before}</span>}
+                <div className="qw-conflict-side is-ours">
+                  <span className="qw-conflict-label">Yours:</span>{' '}
+                  <span>{sp.ours.trim() || '(deleted)'}</span>
+                </div>
+                <div className="qw-conflict-side is-theirs">
+                  <span className="qw-conflict-label">{who}:</span>{' '}
+                  <span>{sp.theirs.trim() || '(deleted)'}</span>
+                </div>
+                {sp.after && <span className="qw-ctx">{sp.after}</span>}
+              </div>
+              <div className="qw-conflict-actions">
+                <button
+                  type="button"
+                  className={`qw-btn qw-btn-sm${sp.choice === 'ours' ? ' qw-btn-primary' : ''}`}
+                  disabled={syncing}
+                  onClick={() => void resolveSyncConflict(c, { [sp.id]: 'ours' })}
+                >
+                  Keep yours
+                </button>
+                <button
+                  type="button"
+                  className={`qw-btn qw-btn-sm${sp.choice === 'theirs' ? ' qw-btn-primary' : ''}`}
+                  disabled={syncing}
+                  onClick={() => void resolveSyncConflict(c, { [sp.id]: 'theirs' })}
+                >
+                  Use {who}&apos;s
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 export function ChangesTab() {
   const c = useController();
   const changes = useReview((s) => s.changes);
@@ -417,6 +485,7 @@ export function ChangesTab() {
   const set = (p: Partial<ReviewState>) => c.review.store.set(p);
   return (
     <div className="qw-review-tab">
+      <SyncConflictsSection />
       <div className="qw-review-bar">
         <AuthorFilterBar />
         <div className="qw-nav">

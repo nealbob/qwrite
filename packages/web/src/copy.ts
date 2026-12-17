@@ -102,6 +102,7 @@ export const COPY = {
     committing: 'Committing…',
     sync: 'Sync',
     syncing: 'Syncing…',
+    autoSync: 'Auto-sync',
     lastSyncFailed: 'Last sync failed: details…',
     retry: 'Retry',
   },

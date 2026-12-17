@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useAppState, useController } from '../../ui/context';
 import { setPanes } from '../../ui/panes';
 import { editableMetaValue, lookupMeta, metaKeyOf, parseShortcode, setMetaField } from '../../pandoc/shortcode';
+import { useReview } from '../../review/ui';
+import { metaFieldSegments } from '../../review/metaChanges';
 
 /** Character offset in `el`'s text under the point (x, y), for putting the cursor where the user clicked. */
 function offsetAt(el: HTMLElement, x: number, y: number): number | null {
@@ -18,10 +20,14 @@ function offsetAt(el: HTMLElement, x: number, y: number): number | null {
     if (r) ((node = r.startContainer), (offset = r.startOffset));
   }
   if (!node || !el.contains(node)) return null;
-  // Text before the hit node inside the chip, plus the offset in it.
+  // Text before the hit node inside the chip, plus the offset in it (skipping deleted redline text).
   let before = 0;
   const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+    if (t.parentElement?.closest('.qw-del')) {
+      if (t === node) return before;
+      continue;
+    }
     if (t === node) return before + offset;
     before += t.textContent?.length ?? 0;
   }
@@ -77,8 +83,12 @@ export function ShortcodeView(props: NodeViewProps) {
   const c = useController();
   const text = String(props.node.attrs.text ?? '');
   const key = metaKeyOf(text);
-  const meta = useAppState((s) => s.payload?.meta) as Record<string, unknown> | undefined;
+  const payload = useAppState((s) => s.payload);
+  const meta = payload?.meta as Record<string, unknown> | undefined;
   const value = key !== null ? lookupMeta(meta, key) : null;
+  const reviewView = useReview((s) => s.view);
+  const reviewFilter = useReview((s) => s.filter);
+  const changes = useReview((s) => s.changes);
   const [editing, setEditing] = useState<{ text: string; caret: number } | null>(null);
   // An inline editable span, not an <input>: it wraps exactly like the text it replaces, so a long title
   // on a cover page stays where it is instead of jumping to a line of its own.
@@ -158,6 +168,11 @@ export function ShortcodeView(props: NodeViewProps) {
     void save.catch((err) => c.toast(err instanceof Error ? err.message : String(err)));
   };
 
+  const changeSegs =
+    key !== null && !editing && reviewView === 'markup'
+      ? metaFieldSegments(payload, key, changes, reviewFilter, c.review.book())
+      : null;
+
   let cls = 'qw-shortcode';
   let shown = text;
   let title = text;
@@ -213,6 +228,20 @@ export function ShortcodeView(props: NodeViewProps) {
           onMouseDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
         />
+      ) : changeSegs ? (
+        changeSegs.map((seg, i) =>
+          seg.kind === 'text' ? (
+            <span key={i}>{seg.text}</span>
+          ) : seg.kind === 'del' ? (
+            <span key={i} className={`qw-del ${seg.cls}`} data-change={seg.changeId} title={`Deleted by ${seg.author}`}>
+              {seg.text}
+            </span>
+          ) : (
+            <span key={i} className={`qw-ins ${seg.cls}`} data-change={seg.changeId} title={`Inserted by ${seg.author}`}>
+              {seg.text}
+            </span>
+          ),
+        )
       ) : (
         shown
       )}

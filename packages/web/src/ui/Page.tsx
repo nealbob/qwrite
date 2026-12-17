@@ -31,6 +31,8 @@ import { exitTrailingColumns } from '../editor/columns';
 import { exitTrailingTable } from '../table/commands';
 import { tocEnabled } from '../page/frontmatter';
 import { MenuView, type MenuItem } from './ContextMenu';
+import { useReview } from '../review/ui';
+import { metaFieldSegments } from '../review/metaChanges';
 import { Settings2 } from 'lucide-react';
 import '../page/page.css';
 
@@ -277,14 +279,40 @@ function MetaTextField(props: {
 }) {
   const { field, value, multiline, patch, onRemove, focusPending, onFocusTaken, onFocusChange, onDone } = props;
   const c = useController();
+  const payload = useAppState((s) => s.payload);
+  const reviewView = useReview((s) => s.view);
+  const reviewFilter = useReview((s) => s.filter);
+  const changes = useReview((s) => s.changes);
   const ref = useRef<HTMLDivElement>(null);
   const cancelled = useRef(false);
+  const [focused, setFocused] = useState(false);
   const clean = (t: string) => (multiline ? t.replace(/\r\n?/g, '\n') : cleanTitle(t));
-  // Keep the DOM text in step with the front matter while the field is not being edited.
+  const changeSegs = useMemo(
+    () => (reviewView === 'markup' ? metaFieldSegments(payload, field, changes, reviewFilter, c.review.book()) : null),
+    [reviewView, payload, field, changes, reviewFilter, c.review],
+  );
+  // Keep the DOM text (or tracked-change redlines) in step with the front matter while not being edited.
   useEffect(() => {
     const el = ref.current;
-    if (el && document.activeElement !== el && el.textContent !== (value ?? '')) el.textContent = value ?? '';
-  }, [value]);
+    if (!el || focused || document.activeElement === el) return;
+    if (changeSegs) {
+      el.textContent = '';
+      for (const seg of changeSegs) {
+        if (seg.kind === 'text') {
+          el.appendChild(document.createTextNode(seg.text));
+        } else {
+          const sp = document.createElement('span');
+          sp.className = `${seg.kind === 'del' ? 'qw-del' : 'qw-ins'} ${seg.cls}`;
+          sp.dataset.change = seg.changeId;
+          sp.title = `${seg.kind === 'del' ? 'Deleted' : 'Inserted'} by ${seg.author}`;
+          sp.textContent = seg.text;
+          el.appendChild(sp);
+        }
+      }
+      return;
+    }
+    if (el.textContent !== (value ?? '') || el.childElementCount > 0) el.textContent = value ?? '';
+  }, [value, focused, changeSegs]);
   useEffect(() => {
     const el = ref.current;
     if (!focusPending || !el) return;
@@ -342,9 +370,12 @@ function MetaTextField(props: {
         data-placeholder={props.placeholder}
         onFocus={() => {
           cancelled.current = false;
+          setFocused(true);
+          if (ref.current && ref.current.childElementCount > 0) ref.current.textContent = value ?? '';
           onFocusChange?.(true, null);
         }}
         onBlur={(e) => {
+          setFocused(false);
           onFocusChange?.(false, e.relatedTarget as HTMLElement | null);
           if (cancelled.current) {
             cancelled.current = false;
@@ -372,6 +403,17 @@ function MetaTextField(props: {
             cancelled.current = true;
             ref.current?.blur();
           }
+        }}
+        onMouseOver={(e) => {
+          if (focused) return;
+          const el = (e.target as HTMLElement | null)?.closest?.('[data-change]') as HTMLElement | null;
+          if (!el) return;
+          const id = el.dataset.change!;
+          const cur = c.review.store.get().hover;
+          if (cur?.pinned && cur.id !== id) return;
+          if (cur?.id === id) return;
+          const r = el.getBoundingClientRect();
+          c.review.store.set({ hover: { id, rect: { left: r.left, top: r.top, bottom: r.bottom }, pinned: false } });
         }}
         onPaste={(e) => {
           e.preventDefault();

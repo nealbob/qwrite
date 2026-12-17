@@ -298,7 +298,7 @@ select.qw-style-select, select.qw-input, .qw-te select, .qw-git-settings select 
 
 /* references */
 .qw-references { margin-top: 48px; padding-top: 12px; border-top: 1px solid var(--qw-line-soft); user-select: text; }
-.qw-references h2 { font-size: 20px; margin: 0 0 12px; }
+.qw-references h1 { font-size: 24px; margin: 0 0 12px; }
 .qw-references .csl-entry { margin: 0 0 8px; padding-left: 2em; text-indent: -2em; font-size: 15px; }
 
 /* ---------------------------------------------------------------- side panel */
@@ -981,6 +981,28 @@ a.qw-btn { text-decoration: none; color: inherit; display: inline-block; }
 @keyframes qw-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .qw-spinner { animation-duration: 2.4s; } }
 .qw-sc-add.is-zero, .qw-sc-del.is-zero { color: var(--qw-muted); font-weight: 400; }
+.qw-sc-autosync-row { justify-content: space-between; margin-top: 2px; padding-top: 6px; border-top: 1px solid var(--qw-line-soft); }
+.qw-sc-autosync { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; font-size: 12.5px; color: var(--qw-ink); user-select: none; }
+.qw-sc-autosync-state { color: var(--qw-muted); }
+.qw-sc-autosync-state.is-idle, .qw-sc-autosync-state.is-pending, .qw-sc-autosync-state.is-syncing { color: #1a7f37; }
+.qw-sc-autosync-state.is-paused-conflict { color: #8a5a00; font-weight: 500; }
+.qw-sc-autosync-state.is-error { color: #cf222e; }
+.qw-sc-conflict-btn { width: 100%; justify-content: center; background: #fff8e6; border-color: #d29922; color: #7a4f00; font-weight: 500; }
+.qw-sc-conflict-btn:hover { background: #ffefc7; }
+
+.qw-conflicts { margin: 8px 8px 4px; padding: 8px; border: 1px solid #d29922; border-radius: 6px; background: #fffbf0; display: flex; flex-direction: column; gap: 8px; }
+.qw-conflicts-head { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.qw-conflicts-title { flex: 1; min-width: 0; }
+.qw-conflict-badge { display: inline-block; padding: 1px 6px; border-radius: 999px; background: #d29922; color: #fff; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+.qw-conflicts-list { display: flex; flex-direction: column; gap: 8px; }
+.qw-conflict-card { padding: 8px; border: 1px solid var(--qw-line); border-radius: 5px; background: #fff; display: flex; flex-direction: column; gap: 6px; }
+.qw-conflict-card.is-chosen { border-color: var(--qw-accent); }
+.qw-conflict-snippet { font-size: 12.5px; line-height: 1.45; display: flex; flex-direction: column; gap: 3px; }
+.qw-conflict-side { padding: 3px 6px; border-radius: 4px; white-space: pre-wrap; word-break: break-word; }
+.qw-conflict-side.is-ours { background: rgba(26, 127, 55, .09); border-left: 2px solid #1a7f37; }
+.qw-conflict-side.is-theirs { background: rgba(191, 135, 0, .12); border-left: 2px solid #d29922; }
+.qw-conflict-label { font-weight: 600; font-size: 11.5px; }
+.qw-conflict-actions { display: flex; gap: 6px; justify-content: flex-end; }
 .qw-rail { overflow: hidden; }
 .qw-rail-tab { display: inline-flex; align-items: center; gap: 4px; }
 .qw-rail-tab .qw-count { margin: 0; padding: 4px 1px; min-width: 0; }

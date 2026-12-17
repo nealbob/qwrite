@@ -992,6 +992,12 @@ function SharedDialog({ others, onAll, onMove, onClose }: { others: string[]; on
 }
 
 export function StylesTab() {
+  const hasDoc = useAppState((x) => !!x.payload);
+  if (!hasDoc) return null;
+  return <StylesTabBody />;
+}
+
+function StylesTabBody() {
   const c = useController();
   const s = useStore(editor, (x) => x);
   const st = useTemplateStatus();
