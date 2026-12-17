@@ -3,7 +3,7 @@
    The document page itself is styled by the document's template (page/page.css). */
 
 * { box-sizing: border-box; }
-html, body, #root { height: 100%; margin: 0; }
+html, body, #root { height: 100%; margin: 0; overflow: hidden; }
 body {
   font-family: var(--qw-sans); color: var(--qw-ink); background: var(--qw-desk); font-size: var(--qw-fs-md);
   -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
@@ -40,8 +40,8 @@ select.qw-style-select, select.qw-input, .qw-te select, .qw-git-settings select 
 @keyframes qw-pop-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 @keyframes qw-fade-in { from { opacity: 0; } to { opacity: 1; } }
 
-.qw-app { display: flex; flex-direction: column; height: 100%; }
-.qw-main { flex: 1; display: flex; min-height: 0; }
+.qw-app { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+.qw-main { flex: 1; display: flex; min-height: 0; overflow: hidden; }
 
 /* ---------------------------------------------------------------- top bar
    Title bar: app mark and the File/View/Insert/References/Table menus, the document name + save
