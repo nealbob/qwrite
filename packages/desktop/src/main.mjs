@@ -383,11 +383,19 @@ function startGui() {
   // ---------------------------------------------------------------- tray
   function iconPath() {
     // Windows picks the size it needs from the .ico (16px at 100% scaling, 24px at 150%, ...).
-    return path.join(appRoot, 'packages', 'web', 'dist', process.platform === 'win32' ? 'qwrite.ico' : 'favicon.png');
+    // Win32 LoadImage cannot read inside app.asar, so on Windows use the unpacked .ico when packaged.
+    if (process.platform === 'win32') {
+      const ico = path.join(appRoot, 'packages', 'web', 'dist', 'qwrite.ico');
+      if (!app.isPackaged) return ico;
+      const unpacked = ico.replace(/app\.asar([\\/])/i, 'app.asar.unpacked$1');
+      if (fs.existsSync(unpacked)) return unpacked;
+    }
+    return path.join(appRoot, 'packages', 'web', 'dist', 'favicon.png');
   }
   function createTray() {
-    const img = nativeImage.createFromPath(iconPath());
-    const sized = process.platform === 'win32' ? iconPath() : img.resize({ width: 16, height: 16 });
+    const p = iconPath();
+    const img = nativeImage.createFromPath(p);
+    const sized = process.platform === 'win32' && p.endsWith('.ico') ? p : img.resize({ width: 16, height: 16 });
     tray = new Tray(img.isEmpty() ? nativeImage.createEmpty() : sized);
     tray.setToolTip('QWrite');
     tray.setContextMenu(

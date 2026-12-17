@@ -33,7 +33,8 @@
     "asar": true,
     "asarUnpack": [
       "templates/**",
-      "docs/guide/**"
+      "docs/guide/**",
+      "packages/web/dist/qwrite.ico"
     ],
     "fileAssociations": [
       {

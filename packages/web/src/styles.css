@@ -815,11 +815,6 @@ textarea.qw-input { min-height: 0; resize: vertical; }
   border: 1px solid var(--qw-line); border-radius: 9px; background: #fff; color: var(--qw-muted);
   font: 11px/16px var(--qw-mono); font-style: normal; font-weight: normal; letter-spacing: 0; white-space: nowrap; pointer-events: none; text-indent: 0;
 }
-/* While a field is being edited its name stays shown, at its top right in the accent colour: the text goes to the
-   front matter (YAML) and may show elsewhere in the document too. */
-.qw-shortcode.qw-field.is-editing::after {
-  content: attr(data-key); left: auto; right: 0; border-color: var(--qw-accent-line, #6ea0d6); color: var(--qw-accent, #2f6fdb); background: #fff;
-}
 .qw-fm-field { cursor: pointer; border-radius: 3px; }
 .qw-fm-field:hover, .qw-show-marks .qw-fm-field { background: rgba(31, 90, 138, 0.07); box-shadow: 0 0 0 2px rgba(31, 90, 138, 0.07); }
 .qw-field-input {
