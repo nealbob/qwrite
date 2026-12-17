@@ -1,22 +1,42 @@
 # QWrite
 
-QWrite (working name) is a local-first, Word-like editor for Quarto (`.qmd`)
-documents, designed for a human and AI agents to write together. It edits a
-single `.qmd` file in the browser, keeps the file as the only source of truth,
-and shows who changed what as tracked changes derived from git.
+QWrite is a local-first, Word-like editor for [Quarto](https://quarto.org) (`.qmd`)
+documents, designed for a human and AI agents to write together. It keeps the
+plain-text `.qmd` file as the single source of truth, shows who changed what as
+word-level tracked changes derived from git, and exports to Word, PDF (Typst),
+and HTML.
 
-## Status
+> **Status:** Early alpha (`v0.1.0`). Expect rough edges and changing interfaces.
+> Keep backups or commit to git—do not rely on it for the only copy of an important document.
 
-Early. Versions v0.1 to v0.3 are in progress. Expect missing features and
-changes to interfaces. Do not rely on it for the only copy of a document.
+## Download (Windows Desktop App)
 
-## Requirements
+Download the latest Windows installer from the [**Releases page**](https://github.com/nealbob/qwrite/releases/latest).
+
+Two builds are available:
+
+- **API build (`QWrite-Setup-*-api.exe`) — Recommended for most users.** Connect directly to Anthropic, OpenAI, Gemini, or local Ollama by pasting an API key in **File > Settings… > AI**. No separate AI CLI required.
+- **CLI build (`QWrite-Setup-*-cli.exe`)** — Runs your locally installed AI CLIs (`claude`, `gemini`, `codex`, or custom).
+
+Both builds also expose QWrite's built-in MCP server so external agents (Claude Code, Claude Desktop, Cursor, etc.) can co-edit documents with you.
+
+### Installing & prerequisites
+
+- **Windows SmartScreen warning:** Early alpha installers are not yet code-signed, so Windows may show *"Windows protected your PC"*. Click **More info** → **Run anyway** to install.
+- **Quarto (for exporting):** Install [Quarto](https://quarto.org/docs/get-started/) so QWrite can export to PDF, Word (`.docx`), and HTML. Editing, tracked changes, and AI co-writing work even before Quarto is installed.
+- **Git:** Bundled with the desktop app (if you already have `git` on your `PATH`, QWrite uses it so your existing credentials and SSH keys work automatically).
+
+Once installed, open QWrite and click **Getting Started Guide** on the start screen to tour the editor, tracked changes, comments, and templates.
+
+## Running from source
+
+### Requirements
 
 - Node.js 20 or later
 - [Quarto](https://quarto.org) (which bundles Pandoc), on `PATH`
 - git, on `PATH`
 
-## Quick start
+### Quick start
 
 ```sh
 npm install
