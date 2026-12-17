@@ -63,7 +63,10 @@
 .qw-pv.qw-tblcap-below .qw-doc .qw-tbl > .node-tableCaption { order: 1; }
 .qw-pv.qw-tblcap-below .qw-doc .qw-tcap { padding: 6pt 0 0; }
 .qw-pv .qw-references { font-size: inherit; text-align: left; border-top: 0; margin-top: 1.4em; padding-top: 0; }
-.qw-pv .qw-references h2 { font-family: var(--pv-head); font-weight: var(--pv-hweight); color: var(--pv-hcolor); font-size: var(--pv-h2); margin: var(--pv-hmt) 0 var(--pv-hmb); line-height: 1.2; }
+.qw-pv .qw-references h1 { font-family: var(--pv-head); font-weight: var(--pv-h1-weight, var(--pv-hweight)); font-style: var(--pv-h1-style, normal); color: var(--pv-hcolor); font-size: var(--pv-h1); margin: var(--pv-h1-mt, var(--pv-hmt)) 0 var(--pv-h1-mb, var(--pv-hmb)); line-height: 1.2; }
+.qw-pv .qw-references h2, .qw-pv .qw-references h3 { font-family: var(--pv-head); font-weight: var(--pv-hweight); color: var(--pv-hcolor); margin: var(--pv-hmt) 0 var(--pv-hmb); line-height: 1.2; }
+.qw-pv .qw-references h2 { font-size: var(--pv-h2); }
+.qw-pv .qw-references h3 { font-size: var(--pv-h3); }
 .qw-pv .qw-references .csl-entry { font-size: inherit; margin: 0 0 0.5em; }
 .qw-pv .qw-footnotes { text-align: left; margin-top: 1.4em; user-select: text; }
 .qw-pv .qw-footnotes.is-paged-src {
@@ -88,6 +91,9 @@
 .qw-refs-block { margin: 0.6em 0; border-radius: 2px; user-select: text; cursor: default; }
 .qw-refs-block.is-selected, .qw-refs-block.ProseMirror-selectednode { outline: 2px solid var(--qw-accent); outline-offset: 2px; }
 .qw-refs-list .csl-entry { margin: 0 0 0.5em; padding-left: 2em; text-indent: -2em; text-align: left; }
+/* the heading generated above the list (`reference-section-title`) */
+.qw-refs-head { user-select: none; }
+.qw-refs-head-input { font: inherit; }
 .qw-refs-empty { color: var(--qw-muted); font: italic 13px var(--qw-sans); border: 1px dashed var(--qw-line); padding: 6px 10px; }
 .qw-refs-notice { font: 12px var(--qw-sans); color: var(--qw-muted); background: var(--qw-line-soft, #f3f3f3); padding: 4px 8px; margin: 0 0 6px; border-radius: 3px; }
 .qw-refs-notice code { font-size: 11px; }

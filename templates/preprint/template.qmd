@@ -93,7 +93,5 @@ Show that the result survives reasonable changes to the data and the specificati
 
 Restate the finding, its limits and what should come next.
 
-# References {.unnumbered}
-
 ::: {#refs}
 :::

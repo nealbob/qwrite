@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { COPY } from '../copy';
 import { useAppState, useController } from './context';
 import { FrontMatterForm } from './FrontMatterForm';
+import { showReferences, useOutlineWithRefs } from './Page';
 import { ZoteroPanel } from './ZoteroPanel';
 import { StylesTab } from './TemplateEditor';
 import { DEFAULT_PANE_W, dragPaneWidth, endPaneResize, setPanes, usePanes } from './panes';
@@ -21,7 +22,8 @@ export interface SidePanelTab {
 
 function Outline() {
   const c = useController();
-  const outline = useAppState((s) => s.derived.outline);
+  const outline = useOutlineWithRefs();
+  const refsPos = useAppState((s) => s.derived.refsPos);
   const meta = useAppState((s) => s.payload?.meta) as Record<string, unknown> | undefined;
   // Numbers only where the page shows them: number-sections (or the template) on, down to its depth.
   const secDepth = useStore(pageConfig, (p) => p.secDepth);
@@ -30,7 +32,7 @@ function Outline() {
     <ul className="qw-outline">
       {outline.map((h, i) => (
         <li key={i} style={{ paddingLeft: (h.level - 1) * 14 }}>
-          <button onClick={() => c.goTo(h.pos)}>
+          <button onClick={() => (h.pos === refsPos || h.pos === Number.MAX_SAFE_INTEGER ? showReferences() : c.goTo(h.pos))}>
             {h.number && h.level <= secDepth && <span className="qw-outline-num">{h.number}</span>}
             {resolveMetaFields(h.text, meta) || <em>{COPY.leftPane.emptyHeading}</em>}
           </button>

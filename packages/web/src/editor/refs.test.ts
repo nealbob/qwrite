@@ -40,6 +40,18 @@ describe('reference list div (::: {#refs})', () => {
     expect(findRefs(doc)).toBe(doc.child(0).nodeSize);
   });
 
+  it('the list gets a heading at the top level of the document, unless one stands right before it', () => {
+    const level = (...mds: string[]) => computeDerived(toPM(mds.map((md, i) => block(`b${i}`, md, i)), schema)).refsLevel;
+    expect(level('# One\n', 'Text.\n', '::: {#refs}\n:::\n', '# Appendix\n')).toBe(1);
+    expect(level('## One\n', '### Two\n', 'Text.\n', '::: {#refs}\n:::\n')).toBe(2);
+    expect(level('Text.\n', '::: {#refs}\n:::\n')).toBe(1);
+    expect(level('# Sources\n', '::: {#refs}\n:::\n', 'Text.\n')).toBeNull();
+    expect(level('# Sources\n', '::: {.small}\n::: {#refs}\n:::\n:::\n')).toBeNull();
+    // Not placed: the list is at the end.
+    expect(level('# One\n', 'Text.\n')).toBe(1);
+    expect(level('Text.\n', '# References\n')).toBeNull();
+  });
+
   it('Insert > Reference list here adds one after the current block, or selects the existing one', () => {
     const blocks = [block('a', 'Alpha text.\n', 0), block('b', 'Beta text.\n', 1)];
     const doc = toPM(blocks, schema);

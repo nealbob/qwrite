@@ -66,7 +66,5 @@ Report the main estimates of @eq-main, then the robustness checks.
 
 Restate the result, its limits and its implications.
 
-# References {.unnumbered}
-
 ::: {#refs}
 :::

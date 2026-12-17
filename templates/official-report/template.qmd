@@ -178,7 +178,5 @@ For each candidate transition period and activity, the first-order condition of 
 
 {{< pagebreak >}}
 
-# References {.unnumbered}
-
 ::: {#refs}
 :::

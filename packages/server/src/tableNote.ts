@@ -56,7 +56,7 @@ export function usesTableNote(source: string): boolean {
  * Append `filter` to the front matter's `filters:` (a list, a single string, or none), keeping the
  * user's own filters first and in order. Adds front matter when the text has none.
  */
-export function appendFilter(source: string, filter: string): string {
+export function appendFilter(source: string, filter: string | { path: string; at: string }): string {
   const y = yamlParts(source);
   if (!y) return `---\nfilters:\n  - ${JSON.stringify(filter)}\n---\n\n${source}`;
   let cur: unknown;

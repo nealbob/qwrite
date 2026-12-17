@@ -14,7 +14,7 @@ import { setKv } from './attr';
 import { LabelChip } from '../../ui/LabelChip';
 import { isTableNoteAttr } from '../paraStyle';
 import { alignOfAttr } from '../align';
-import { PlacedToc } from '../../ui/Page';
+import { PlacedToc, RefsHeading } from '../../ui/Page';
 import { CoverView } from './CoverView';
 
 export const CALLOUT_TYPES = ['note', 'tip', 'warning', 'important', 'caution'];
@@ -241,11 +241,21 @@ function RefsDivNotice({ props }: { props: NodeViewProps }) {
   );
 }
 
-/** The live bibliography (from pandoc --citeproc), or a placeholder. Not editable. */
+/** The list's heading and the live bibliography (from pandoc --citeproc), or a placeholder. Not editable. */
 function ReferenceList() {
   const html = useAppState((s) => s.bibliographyHtml);
-  if (!html) return <div className="qw-refs-list qw-refs-empty" contentEditable={false}>References appear here (no citations yet)</div>;
-  return <div className="qw-refs-list" contentEditable={false} dangerouslySetInnerHTML={{ __html: html }} />;
+  return (
+    <>
+      <RefsHeading />
+      {html ? (
+        <div className="qw-refs-list" contentEditable={false} dangerouslySetInnerHTML={{ __html: html }} />
+      ) : (
+        <div className="qw-refs-list qw-refs-empty" contentEditable={false}>
+          References appear here (no citations yet)
+        </div>
+      )}
+    </>
+  );
 }
 
 /** An empty `::: {#refs}` div: the reference list, drawn in place. Selectable and deletable as one block. */
@@ -253,7 +263,7 @@ export function RefsView(props: NodeViewProps) {
   return (
     <NodeViewWrapper
       className={`qw-refs-block${props.selected ? ' is-selected' : ''}`}
-      title="Reference list (::: {#refs}): generated from the citations. Delete it to put the list back at the end."
+      title="Reference list (::: {#refs}): generated from the citations. Double-click its heading to rename it. Delete it to put the list back at the end."
     >
       <ReferenceList />
     </NodeViewWrapper>

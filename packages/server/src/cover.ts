@@ -35,6 +35,7 @@
  *   the cover colour. A plain `quarto render` to Word gives the plainer cover (picture at text width, text
  *   in the template's colours).
  */
+import { REFS_LUA } from './refsList.js';
 import zlib from 'node:zlib';
 import type { CoverImage, TemplateCover, TemplateSpec } from '@qwrite/core';
 import { COVER_IMAGES, defaultCover } from '@qwrite/core';
@@ -468,12 +469,15 @@ local function deck_cover(doc, fmt)
   return doc
 end
 
+${REFS_LUA}
 function Pandoc(doc)
   doc = resolve_meta(doc)
   if FORMAT:match('revealjs') then return deck_cover(doc, 'revealjs') end
   if FORMAT:match('pptx') then return deck_cover(doc, 'pptx') end
   local fmt = FORMAT:match('typst') and 'typst' or FORMAT:match('docx') and 'docx' or FORMAT:match('html') and 'html' or nil
   if not fmt then return doc end
+  -- Before the table of contents is made, so the list's heading is in it.
+  doc = place_references(doc)
   local blocks = pandoc.List()
   local cover = false
   local tblock = false

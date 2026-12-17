@@ -61,6 +61,8 @@ export interface Derived {
   citeRaws: string[];
   /** Position of the first `::: {#refs}` div (refsBlock, or a div with id refs), else null. */
   refsPos: number | null;
+  /** Level of the heading generated above the reference list; null when the writer put a heading right before it. */
+  refsLevel: number | null;
   /** Position of the first `::: {.toc-here}` div (the placed table of contents), else null. */
   tocPos: number | null;
 }
@@ -184,7 +186,33 @@ export function computeDerived(doc: PMNode): Derived {
     }
     return true;
   });
-  return { xrefs, outline, footnotes, citeRaws, refsPos, tocPos };
+  return { xrefs, outline, footnotes, citeRaws, refsPos, refsLevel: refsHeadingLevel(doc, refsPos, outline), tocPos };
+}
+
+/** The last child of `parent` before index `end` that is not an empty paragraph. */
+function lastContent(parent: PMNode, end: number): PMNode | null {
+  for (let i = end - 1; i >= 0; i--) {
+    const n = parent.child(i);
+    if (!(n.type.name === 'paragraph' && n.content.size === 0)) return n;
+  }
+  return null;
+}
+
+/**
+ * The reference list's own heading, as the exports print it (server: refsList.ts): at the document's top
+ * heading level, unless a heading stands right before the list (before its div, or last inside it).
+ */
+function refsHeadingLevel(doc: PMNode, refsPos: number | null, outline: OutlineItem[]): number | null {
+  let before: PMNode | null = null;
+  if (refsPos === null) before = lastContent(doc, doc.childCount);
+  else {
+    const node = doc.nodeAt(refsPos);
+    before = node && !node.isAtom ? lastContent(node, node.childCount) : null;
+    const $pos = doc.resolve(refsPos);
+    for (let d = $pos.depth; !before && d >= 0; d--) before = lastContent($pos.node(d), $pos.index(d));
+  }
+  if (before?.type.name === 'heading') return null;
+  return outline.length ? Math.min(...outline.map((h) => h.level)) : 1;
 }
 
 /** Display text of a cross-reference cite, e.g. 'Figure 2' or 'Figures 1, 2'. */

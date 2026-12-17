@@ -15,6 +15,7 @@ import {
 import { patchYamlText, yamlParts, type DocService } from './doc.js';
 import type { ReviewService } from './review.js';
 import { HttpError, Mutex, run } from './util.js';
+import { REFS_FILTER, usesReferenceList } from './refsList.js';
 import { appendFilter, readZip, shrinkDocxTableNoteStyle, TABLE_NOTE_FILTER, usesTableNote, writeZip } from './tableNote.js';
 import { isTypstFormat, TYPST_LABEL_FILTER, usesMathNegSpace, usesTables, usesUnnumberedIds } from './typstLabels.js';
 import { addDefaultTableRules, unwrapDocxFloatTables } from './docxFloats.js';
@@ -251,7 +252,9 @@ export class ExportService {
     rightFilter?: string,
     /** File name of the columns Lua filter, appended for non-HTML exports of documents with `::: {.columns}`. */
     columnsFilter?: string,
-  ): { source: string; notes: string[]; tableNote: boolean; typstLabels: boolean; tableHeader: boolean; right: boolean; columns: boolean } {
+    /** File name of the reference-list Lua filter (refsList.ts), appended when the document has a bibliography. */
+    refsFilter?: string,
+  ): { source: string; notes: string[]; tableNote: boolean; typstLabels: boolean; tableHeader: boolean; right: boolean; columns: boolean; refs: boolean } {
     const notes: string[] = [];
     const tableNote = !!tableNoteFilter && usesTableNote(source);
     if (tableNote) source = appendFilter(source, tableNoteFilter!);
@@ -263,6 +266,8 @@ export class ExportService {
     if (right) source = appendFilter(source, rightFilter!);
     const columns = !!columnsFilter && !/(^|-)(html|revealjs|pptx)$/.test(formatKey) && usesColumns(source);
     if (columns) source = appendFilter(source, columnsFilter!);
+    const refs = !!refsFilter && usesReferenceList(source, meta, formatKey);
+    if (refs) source = appendFilter(source, { path: refsFilter!, at: 'post-quarto' });
     const fmt = meta.format && typeof meta.format === 'object' ? (meta.format as Record<string, unknown>)[formatKey] : undefined;
     const own = fmt && typeof fmt === 'object' && 'number-sections' in (fmt as object);
     if (/@sec-[A-Za-z0-9_-]+/.test(source) && !('number-sections' in meta) && !own) {
@@ -275,7 +280,7 @@ number-sections: true
 ${source}`;
       notes.push('QWrite: the document has @sec- cross-references but does not set number-sections; added "number-sections: true" to the temporary export copy only (your document is unchanged).');
     }
-    return { source, notes, tableNote, typstLabels, tableHeader, right, columns };
+    return { source, notes, tableNote, typstLabels, tableHeader, right, columns, refs };
   }
 
   /** `outName`: write the output under another name in the document's folder (the proof pane's renders). */
@@ -314,6 +319,7 @@ ${source}`;
     const headerFilterName = `.${this.stem()}.qwrite-export-table-header.lua`;
     const rightFilterName = `.${this.stem()}.qwrite-export-right.lua`;
     const columnsFilterName = `.${this.stem()}.qwrite-export-columns.lua`;
+    const refsFilterName = `.${this.stem()}.qwrite-export-refs.lua`;
     // A qwrite template's extension runs the Typst-label and table-header filters itself.
     const own = templateProvidesFilters(this.doc.dir, formatKey);
     const ownRight = templateProvidesFilters(this.doc.dir, formatKey, OUTPUTS.rightFilter);
@@ -326,8 +332,9 @@ ${source}`;
       own ? undefined : headerFilterName,
       ownRight ? undefined : rightFilterName,
       columnsFilterName,
+      templateProvidesFilters(this.doc.dir, formatKey, OUTPUTS.coverFilter) ? undefined : refsFilterName,
     );
-    const { notes, tableNote, typstLabels, tableHeader, right, columns } = adjusted;
+    const { notes, tableNote, typstLabels, tableHeader, right, columns, refs } = adjusted;
     let source = adjusted.source;
     if (execute && hasRunnableCode(code)) {
       const pinned = pinKernel(source, meta, code);
@@ -344,6 +351,7 @@ ${source}`;
       if (tableHeader) await fs.writeFile(path.join(this.doc.dir, headerFilterName), TABLE_HEADER_FILTER, 'utf8');
       if (right) await fs.writeFile(path.join(this.doc.dir, rightFilterName), RIGHT_ALIGN_FILTER, 'utf8');
       if (columns) await fs.writeFile(path.join(this.doc.dir, columnsFilterName), COLUMNS_FILTER, 'utf8');
+      if (refs) await fs.writeFile(path.join(this.doc.dir, refsFilterName), REFS_FILTER, 'utf8');
       await fs.writeFile(tmp, source, 'utf8');
       res = await this.quarto(args, await quartoEnv(code.settings));
       res = { ...res, log: quietIndexedMetaWarnings(res.log) };

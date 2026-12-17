@@ -15,6 +15,7 @@ import { RunningEditor } from './RunningEditor';
 import { installLinkClicks } from './links';
 import { api } from '../api';
 import type { PandocBlock, ReferenceDocStyle } from '@qwrite/core/types';
+import type { OutlineItem } from '../editor/derived';
 import { stringify } from '../pandoc/text';
 import { resolveMetaFields } from '../pandoc/shortcode';
 import { rectOf } from '../editor/nodeviews/common';
@@ -65,14 +66,94 @@ function authorsDetailed(v: unknown): Array<{ name: string; affiliation: string;
     .filter((a) => a.name);
 }
 
+const REFS_TITLE = 'References';
+
+/**
+ * The heading generated above the reference list: its text (`reference-section-title`) and level; null when there
+ * is none (a heading of the writer's stands there, the title is set to empty, or the document is a deck).
+ * The exports print the same one (server: refsList.ts).
+ */
+export function useRefsHeading(): { title: string; level: number } | null {
+  const level = useAppState((s) => s.derived.refsLevel);
+  const meta = useAppState((s) => s.payload?.meta) as Record<string, unknown> | undefined;
+  if (level === null || isDeck(meta)) return null;
+  const v = meta?.['reference-section-title'];
+  const title = v == null ? REFS_TITLE : metaString(v);
+  return title ? { title, level } : null;
+}
+
+/** The headings, with the one generated above the reference list in its place (as in an exported table of contents). */
+export function useOutlineWithRefs(): OutlineItem[] {
+  const outline = useAppState((s) => s.derived.outline);
+  const refsPos = useAppState((s) => s.derived.refsPos);
+  const cited = useAppState((s) => !!s.bibliographyHtml);
+  const head = useRefsHeading();
+  if (!head || !cited) return outline;
+  const pos = refsPos ?? Number.MAX_SAFE_INTEGER;
+  const at = outline.findIndex((h) => h.pos > pos);
+  const item = { level: head.level, text: head.title, pos, number: '' };
+  return at < 0 ? [...outline, item] : [...outline.slice(0, at), item, ...outline.slice(at)];
+}
+
+/** Show the reference list (it has no text position of its own to put the cursor in). */
+export function showReferences(): void {
+  document.querySelector('.qw-refs-head')?.scrollIntoView({ block: 'center' });
+}
+
+/** A generated title that a double-click renames: Enter or leaving saves it, Escape cancels. */
+function RenameInput({ className, value, label, onDone }: { className: string; value: string; label: string; onDone: (v: string | null) => void }) {
+  const cancelled = useRef(false);
+  return (
+    <input
+      className={className}
+      defaultValue={value}
+      autoFocus
+      aria-label={label}
+      onFocus={(e) => e.currentTarget.select()}
+      onBlur={(e) => onDone(cancelled.current ? null : e.currentTarget.value)}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') e.currentTarget.blur();
+        else if (e.key === 'Escape') {
+          cancelled.current = true;
+          e.currentTarget.blur();
+        }
+      }}
+    />
+  );
+}
+
+/** The heading above the reference list; a double-click renames it (`reference-section-title`). */
+export function RefsHeading() {
+  const c = useController();
+  const head = useRefsHeading();
+  const meta = useAppState((s) => s.payload?.meta) as Record<string, unknown> | undefined;
+  const [renaming, setRenaming] = useState(false);
+  if (!head) return null;
+  const done = (v: string | null) => {
+    setRenaming(false);
+    const t = v?.trim();
+    if (t === undefined || t === head.title) return;
+    const save = !t || t === REFS_TITLE ? ('reference-section-title' in (meta ?? {}) ? c.saveFrontMatter({}, ['reference-section-title']) : null) : c.saveFrontMatter({ 'reference-section-title': t }, []);
+    void save?.catch((e) => c.toast(e instanceof Error ? e.message : String(e)));
+  };
+  const Tag = `h${head.level}` as 'h1';
+  return (
+    <Tag className="qw-refs-head" contentEditable={false} title="Double-click to rename" onDoubleClick={() => setRenaming(true)}>
+      {renaming ? <RenameInput className="qw-toc-title-input qw-refs-head-input" value={head.title} label="Title of the reference list" onDone={done} /> : head.title}
+    </Tag>
+  );
+}
+
 /** Live reference list at the end of the page (not editable); a `::: {#refs}` div places it instead. */
 export function ReferencesSection() {
   const html = useAppState((s) => s.bibliographyHtml);
   const placed = useAppState((s) => s.derived.refsPos !== null);
+  const deck = useAppState((s) => isDeck(s.payload?.meta as Record<string, unknown> | undefined));
   if (!html || placed) return null;
   return (
-    <section className="qw-references" contentEditable={false} aria-label="References">
-      <h2>References</h2>
+    <section className="qw-references" contentEditable={false} aria-label="Reference list">
+      {deck ? <h1>{REFS_TITLE}</h1> : <RefsHeading />}
       <div dangerouslySetInnerHTML={{ __html: html }} />
     </section>
   );
@@ -514,14 +595,16 @@ export function usesQwriteStyles(meta: Record<string, unknown> | undefined): boo
  */
 function Toc({ editor, depth, title, numbered, withPages, placedAt }: { editor: Editor | null; depth: number; title: string; numbered: boolean; withPages: boolean; placedAt?: () => number | undefined }) {
   const c = useController();
-  const outline = useAppState((s) => s.derived.outline);
+  const outline = useOutlineWithRefs();
+  const refsPos = useAppState((s) => s.derived.refsPos);
   const meta = useAppState((s) => s.payload?.meta) as Record<string, unknown> | undefined;
   const layout = useStore(pageLayout, (l) => l);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState(false);
   const items = outline.filter((h) => h.level <= depth);
   if (!items.length) return null;
-  const go = (pos: number) => editor?.chain().focus().setTextSelection(pos + 1).scrollIntoView().run();
+  const go = (pos: number) =>
+    pos === refsPos || pos === Number.MAX_SAFE_INTEGER ? showReferences() : editor?.chain().focus().setTextSelection(pos + 1).scrollIntoView().run();
   const save = (set: Record<string, unknown>, unset: string[] = []) =>
     void c.saveFrontMatter(set, unset).catch((e) => c.toast(e instanceof Error ? e.message : String(e)));
   /** Quarto's `toc:` off: at the top level here; under a format it is the writer's to change. */
@@ -561,19 +644,7 @@ function Toc({ editor, depth, title, numbered, withPages, placedAt }: { editor: 
       }}
     >
       {renaming ? (
-        <input
-          className="qw-toc-title qw-toc-title-input"
-          defaultValue={title}
-          autoFocus
-          aria-label="Title of the table of contents"
-          onFocus={(e) => e.currentTarget.select()}
-          onBlur={(e) => finishRename(e.currentTarget.value)}
-          onKeyDown={(e) => {
-            e.stopPropagation();
-            if (e.key === 'Enter') e.currentTarget.blur();
-            else if (e.key === 'Escape') setRenaming(false);
-          }}
-        />
+        <RenameInput className="qw-toc-title qw-toc-title-input" value={title} label="Title of the table of contents" onDone={(v) => finishRename(v ?? title)} />
       ) : (
         <div className="qw-toc-title" title="Double-click to rename" onDoubleClick={() => setRenaming(true)}>
           {title}

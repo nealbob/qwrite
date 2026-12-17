@@ -537,7 +537,9 @@ export function pagePlugin(c: DocController): Plugin<PState> {
           if (!el || el.nodeType !== 1) return;
           const r = el.getBoundingClientRect();
           const cs = getComputedStyle(el);
-          const mt = Math.max(0, parseFloat(cs.marginTop) || 0);
+          // The space above a reference list is its heading's (the margins collapse through the node view).
+          const head = node.type.name === 'refsBlock' ? el.querySelector('.qw-refs-head') : null;
+          const mt = Math.max(0, parseFloat((head ? getComputedStyle(head) : cs).marginTop) || 0);
           const mb = Math.max(0, parseFloat(cs.marginBottom) || 0);
           let gap = prevEl ? Math.max(prevMb, mt) : 0;
           if (prevEl) {
@@ -692,12 +694,12 @@ export function pagePlugin(c: DocController): Plugin<PState> {
         });
         // The generated reference list (and non-paged footnotes, if any) continue the flow after the editor.
         for (const refs of Array.from(article.querySelectorAll('.qw-references, .qw-footnotes:not(.is-paged-src)'))) {
-          const items = Array.from(refs.querySelectorAll<HTMLElement>(':scope > h2, .csl-entry, .qw-fn-item'));
+          const items = Array.from(refs.querySelectorAll<HTMLElement>(':scope > h2, :scope > .qw-refs-head, .csl-entry, .qw-fn-item'));
           for (const el of items) {
             const r = el.getBoundingClientRect();
             const cs = getComputedStyle(el);
             const gap = prevEl ? Math.max(0, (r.top - prevBottom) / z) : 0;
-            blocks.push({ h: r.height / z, gapBefore: gap, keepWithNext: el.tagName === 'H2' });
+            blocks.push({ h: r.height / z, gapBefore: gap, keepWithNext: /^H\d$/.test(el.tagName) });
             mbs.push(Math.max(0, parseFloat(cs.marginBottom) || 0));
             prevEl = el;
             prevBottom = r.bottom;

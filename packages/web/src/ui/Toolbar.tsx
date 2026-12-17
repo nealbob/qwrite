@@ -544,7 +544,7 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
                     <div className="qw-menu-sep" />
                     {item(hasRefs ? 'Reference list' : 'Reference list here', () => c.insertRefs(), {
                       hint: hasRefs ? '— go to existing' : undefined,
-                      title: hasRefs ? 'The document already has a reference list div (::: {#refs}): go to it' : 'Place the reference list here (::: {#refs}) instead of at the end of the document',
+                      title: hasRefs ? 'The document already has a reference list div (::: {#refs}): go to it' : 'Place the reference list here, with its heading (::: {#refs}), instead of at the end of the document',
                     })}
                     {item('Table of contents', tocAction, {
                       hint: placedToc ? (hasToc ? '— go to existing' : '— here') : hasToc ? (source ? '— on' : '— go to existing') : '— add',

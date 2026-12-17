@@ -868,6 +868,17 @@ button and View menu (open state, format, Auto and width in localStorage).
   the user's fence line). The server's markdown writer is given an end marker
   when a refs Div is the last block, because Pandoc's writer drops a trailing
   one (`PandocService.write`).
+- **Reference list heading.** The list comes with one heading, the same in the
+  page view and every export: `reference-section-title` in the front matter
+  ("References" when unset, none when empty), unnumbered, at the document's top
+  heading level, and listed in the table of contents. A heading the writer put
+  right before the list (or last inside the div) stands in for it. Double-click
+  it on the page to rename it (`RefsHeading` in `ui/Page.tsx`; level from
+  `derived.refsLevel`). Exports: `place_references` in `server/src/refsList.ts`,
+  run by the template cover filter, or added to the export copy of a document
+  without a qwrite template. In Typst it also writes `#bibliography` where the
+  div stands and drops Quarto's own, which always goes at the end under its own
+  "Bibliography" title. Decks are left alone.
 - **Editor whitespace.** `.ProseMirror.qw-doc { white-space: pre-wrap }` overrides
   the injected `break-spaces`, so a space at a wrap point hangs at the line end.
 
