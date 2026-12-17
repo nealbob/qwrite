@@ -62,7 +62,7 @@
           ]
         }
       ],
-      "icon": "../../assets/qwrite.png",
+      "icon": "../../assets/qwrite-512.png",
       "category": "public.app-category.productivity",
       "identity": null
     },
