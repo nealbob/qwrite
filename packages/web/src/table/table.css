@@ -15,9 +15,11 @@
 .qw-doc .qw-tcap.is-empty:not(:has(.qw-table-num)) .qw-tcap-text { opacity: 0; }
 .qw-doc .qw-tbl:hover .qw-tcap.is-empty .qw-tcap-text,
 .qw-doc .qw-tbl.qw-label-active .qw-tcap.is-empty .qw-tcap-text,
-.qw-doc .qw-tcap.is-empty:focus-within .qw-tcap-text { opacity: 1; }
+.qw-doc .qw-tcap.is-empty:focus-within .qw-tcap-text,
+.qw-show-marks .qw-doc .qw-tcap.is-empty .qw-tcap-text { opacity: 1; }
 .qw-doc .qw-tbl:hover .qw-tcap.is-empty .qw-tcap-text,
-.qw-doc .qw-tcap .qw-tcap-text:hover {
+.qw-doc .qw-tcap .qw-tcap-text:hover,
+.qw-show-marks .qw-doc .qw-tcap.is-empty .qw-tcap-text {
   background: rgba(0, 0, 0, 0.03); box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.2);
 }
 .qw-doc .qw-tcap:focus-within .qw-tcap-text {
@@ -36,7 +38,7 @@
   font: 11.5px var(--qw-mono); color: var(--qw-muted); background: none; border: 1px dashed transparent;
   border-radius: 3px; padding: 0 4px; cursor: pointer; opacity: 0.55;
 }
-.qw-doc .qw-tbl:hover .qw-tcap-label, .qw-doc .qw-tcap-label:focus { opacity: 1; border-color: var(--qw-line); }
+.qw-doc .qw-tbl:hover .qw-tcap-label, .qw-doc .qw-tcap-label:focus, .qw-show-marks .qw-doc .qw-tcap-label { opacity: 1; border-color: var(--qw-line); }
 .qw-doc .qw-tcap-pop {
   position: absolute; z-index: 30; top: 100%; left: 0; margin-top: 4px; display: flex; gap: 4px; align-items: center;
   background: var(--qw-page); border: 1px solid var(--qw-line); border-radius: 6px; padding: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.12);

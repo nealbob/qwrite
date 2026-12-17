@@ -194,6 +194,8 @@ export const api = {
   /** The start screen's gallery: recent documents as cards. */
   fsRecentCards: () => call<{ cards: RecentCard[] }>('GET', '/api/fs/recent-cards?draw=1'),
   fsOpen: (path: string) => call<{ path: string }>('POST', '/api/fs/open', { path }),
+  /** Open a fresh editable copy of the bundled Getting Started guide. */
+  fsGuide: (fresh = true) => call<{ path: string }>('POST', '/api/fs/guide', { fresh }),
   /** `folder`: `path` is the document's folder, and the file takes its name. */
   fsNew: (path: string, title?: string, template?: string, folder?: boolean, details?: NewDocDetails) =>
     call<{ path: string }>('POST', '/api/fs/new', { path, title, template, folder, ...details }),

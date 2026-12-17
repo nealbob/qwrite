@@ -217,7 +217,7 @@ function commit(view: EditorView, hit: Hit, table: PMNode, widths: number[], aft
   const attrPx = columnPx(node, layout);
   const px = commitWidths(attrPx, widths, hit.border, [after[hit.border], after[hit.border + 1]]);
   const tr = setCellWidths(view.state.tr, hit.tablePos, node, px);
-  if (tr.docChanged) view.dispatch(tr.scrollIntoView().setMeta('qwColumnResize', true));
+  if (tr.docChanged) view.dispatch(tr.setMeta('qwColumnResize', true));
 }
 
 function startDrag(view: EditorView, hit: Hit, el: HTMLTableElement, table: PMNode, down: MouseEvent) {
@@ -271,7 +271,7 @@ function startDrag(view: EditorView, hit: Hit, el: HTMLTableElement, table: PMNo
       if (apply && changed) requestAnimationFrame(() => el.style.removeProperty('table-layout'));
     }
     tableStore.set({ resizing: false });
-    view.focus();
+    view.dom.focus({ preventScroll: true });
   };
   const up = () => finish(true);
   const key = (ev: KeyboardEvent) => {

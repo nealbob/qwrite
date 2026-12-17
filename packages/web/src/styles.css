@@ -187,7 +187,7 @@ select.qw-style-select, select.qw-input, .qw-te select, .qw-git-settings select 
   border-radius: 3px; padding: 1px 4px; outline: none;
 }
 .qw-doc .qw-code-lang.is-empty { opacity: 0; }
-.qw-doc .qw-code:hover .qw-code-lang, .qw-doc .qw-code-lang:focus { opacity: 1; }
+.qw-doc .qw-code:hover .qw-code-lang, .qw-doc .qw-code-lang:focus, .qw-show-marks .qw-doc .qw-code-lang.is-empty { opacity: 1; }
 .qw-doc .qw-code-lang:focus { background: #fff; border-color: var(--qw-line); color: inherit; text-align: left; }
 .qw-doc .qw-code-lang[readonly] { cursor: default; }
 /* syntax highlighting (@lezer/highlight classHighlighter) */
@@ -217,24 +217,24 @@ select.qw-style-select, select.qw-input, .qw-te select, .qw-git-settings select 
 
 /* math */
 .qw-math { cursor: pointer; padding: 0 1px; border-radius: 2px; }
-.qw-math:hover { background: var(--qw-accent-soft); }
+.qw-math:hover, .qw-show-marks .qw-math { background: var(--qw-accent-soft); }
 .qw-math-empty { font-family: var(--qw-sans); font-size: 12px; color: var(--qw-muted); border: 1px dashed var(--qw-line); padding: 0 4px; }
 .qw-equation { position: relative; margin: 0.6em 0 1em; cursor: pointer; border-radius: 3px; }
-.qw-equation:hover { background: #fafbfc; }
+.qw-equation:hover, .qw-show-marks .qw-equation { background: #fafbfc; }
 .qw-equation-body { text-align: center; overflow-x: auto; }
 .qw-equation-num { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
 
 /* citations + cross-references */
 .qw-cite { border-radius: 2px; padding: 0 1px; }
 .qw-citation { color: #23415f; }
-.qw-citation:hover, .qw-xref:hover { background: var(--qw-accent-soft); }
+.qw-citation:hover, .qw-xref:hover, .qw-show-marks .qw-citation, .qw-show-marks .qw-xref { background: var(--qw-accent-soft); }
 .qw-xref { color: var(--qw-accent); cursor: pointer; }
 .qw-xref-link { color: var(--qw-accent); text-decoration: none; border-radius: 2px; }
-.qw-xref-link:hover { background: var(--qw-accent-soft); }
+.qw-xref-link:hover, .qw-show-marks .qw-xref-link { background: var(--qw-accent-soft); }
 .qw-cite.qw-missing { color: var(--qw-red); text-decoration: underline wavy rgba(180,35,24,.5); }
 .qw-doc sup, .qw-doc sub { line-height: 0; }
 .qw-footnote { color: var(--qw-accent); cursor: pointer; font-size: 0.75em; line-height: 0; padding: 0 1px; }
-.qw-footnote:hover { background: var(--qw-accent-soft); }
+.qw-footnote:hover, .qw-show-marks .qw-footnote { background: var(--qw-accent-soft); }
 
 /* figures */
 .qw-figure { margin: 1.2em 0; text-align: center; }
@@ -775,6 +775,7 @@ textarea.qw-input { min-height: 0; resize: vertical; }
 /* A long path loses its start, not its end. */
 .qw-dl-text > .qw-dl-place { direction: rtl; text-align: left; }
 .qw-start-tiles { display: flex; justify-content: center; align-items: flex-end; gap: 28px; margin: 16px 0 0; }
+.qw-start-tiles-sep { width: 1px; height: 96px; align-self: center; background: var(--qw-line); flex: none; }
 .qw-start-tile { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px 18px 12px; border: 1px solid transparent; border-radius: var(--qw-r-lg); background: none; cursor: pointer; font: var(--qw-fs-md) var(--qw-sans); color: inherit; }
 .qw-start-tile-icon { height: 99px; display: flex; align-items: center; justify-content: center; }
 .qw-start-tile svg { filter: drop-shadow(0 1px 2px rgba(16, 24, 40, .14)); transition: transform var(--qw-ease), filter var(--qw-ease); }
@@ -802,11 +803,14 @@ textarea.qw-input { min-height: 0; resize: vertical; }
 .qw-shortcode { display: inline-block; padding: 0 6px; border-radius: 9px; background: #eef1f5; border: 1px solid #dfe3e8; font: 0.85em var(--qw-sans); color: #3a4452; cursor: default; white-space: nowrap; vertical-align: baseline; }
 /* a meta field reads as plain text; only hover/selection reveal that it is a field */
 .qw-shortcode.qw-field { display: inline; padding: 0; border: 0; border-radius: 3px; background: none; color: inherit; font: inherit; white-space: inherit; cursor: text; }
-.qw-shortcode.qw-field:hover, .qw-shortcode.qw-field.is-selected { background: #eaf1f9; box-shadow: 0 0 0 2px #eaf1f9; }
+.qw-shortcode.qw-field:hover, .qw-shortcode.qw-field.is-selected, .qw-show-marks .qw-shortcode.qw-field { background: #eaf1f9; box-shadow: 0 0 0 2px #eaf1f9; }
 .qw-shortcode.qw-field.is-missing { color: var(--qw-muted); font-style: italic; }
 /* A field from the front matter: its key on hover, as a heading's or table's label shows (label chips below). */
 .qw-shortcode.qw-field, .qw-fm-field { position: relative; }
-.qw-shortcode.qw-field[data-key]:hover::after, .qw-fm-field[data-field]:hover::after {
+.qw-shortcode.qw-field[data-key]:hover::after,
+.qw-fm-field[data-field]:hover::after,
+.qw-show-marks .qw-shortcode.qw-field[data-key]::after,
+.qw-show-marks .qw-fm-field[data-field]::after {
   content: attr(data-key) attr(data-field); position: absolute; left: 0; top: -19px; z-index: 5; padding: 0 6px;
   border: 1px solid var(--qw-line); border-radius: 9px; background: #fff; color: var(--qw-muted);
   font: 11px/16px var(--qw-mono); font-style: normal; font-weight: normal; letter-spacing: 0; white-space: nowrap; pointer-events: none; text-indent: 0;
@@ -817,7 +821,7 @@ textarea.qw-input { min-height: 0; resize: vertical; }
   content: attr(data-key); left: auto; right: 0; border-color: var(--qw-accent-line, #6ea0d6); color: var(--qw-accent, #2f6fdb); background: #fff;
 }
 .qw-fm-field { cursor: pointer; border-radius: 3px; }
-.qw-fm-field:hover { background: rgba(31, 90, 138, 0.07); box-shadow: 0 0 0 2px rgba(31, 90, 138, 0.07); }
+.qw-fm-field:hover, .qw-show-marks .qw-fm-field { background: rgba(31, 90, 138, 0.07); box-shadow: 0 0 0 2px rgba(31, 90, 138, 0.07); }
 .qw-field-input {
   display: inline; font: inherit; color: inherit; letter-spacing: inherit; background: rgba(255, 255, 255, 0.14); border-radius: 3px;
   outline: 2px solid var(--qw-accent-line, #6ea0d6); outline-offset: 1px; padding: 0; margin: 0; white-space: pre-wrap; cursor: text;
@@ -825,12 +829,23 @@ textarea.qw-input { min-height: 0; resize: vertical; }
 }
 .qw-field-input:empty { display: inline-block; min-width: 2ch; min-height: 1em; vertical-align: text-bottom; }
 .qw-shortcode:not(.qw-field).is-selected { outline: 2px solid var(--qw-accent-line); }
-/* a paragraph holding only {{< pagebreak >}}: a centred, muted dashed "Page break" rule (the text is hidden, not removed) */
-.ProseMirror p:has(> .qw-shortcode.qw-pagebreak:only-child) { text-align: center; text-indent: 0; }
-.qw-shortcode.qw-pagebreak:only-child { display: block; padding: 0; border: 0; border-top: 1px dashed #b9c0c9; border-radius: 0; background: none; font-size: 0; line-height: 0; color: transparent; text-align: center; margin: 0.6em 0; overflow: visible; }
-.qw-shortcode.qw-pagebreak:only-child::after { content: 'Page break'; display: inline-block; position: relative; top: -0.65em; padding: 0 10px; font: 11px var(--qw-sans); letter-spacing: 0.04em; color: var(--qw-muted); background: var(--qw-page-bg, #fff); }
-.qw-shortcode.qw-pagebreak:only-child { position: relative; cursor: pointer; }
-.qw-pagebreak-x { display: none; position: absolute; top: -0.85em; right: 0; width: 18px; height: 18px; padding: 0; border: 1px solid #c7ced6; border-radius: 9px; background: var(--qw-page-bg, #fff); color: var(--qw-muted); font: 13px/16px var(--qw-sans); line-height: 16px; text-align: center; cursor: pointer; }
+/* a paragraph holding only {{< pagebreak >}}: zero-height anchor with an invisible hover strip;
+   the dashed "Page break" rule appears on hover, when selected, or when formatting marks are shown */
+.ProseMirror p:has(> .qw-shortcode.qw-pagebreak:only-child),
+.qw-pv .qw-doc p:has(> .qw-shortcode.qw-pagebreak:only-child) {
+  text-align: center; text-indent: 0; height: 0; margin: 0; padding: 0; line-height: 0; overflow: visible;
+}
+.qw-shortcode.qw-pagebreak:only-child {
+  display: block; position: relative; height: 0; padding: 0; border: 0; border-top: 1px dashed #b9c0c9; border-radius: 0;
+  background: none; font-size: 0; line-height: 0; color: transparent; text-align: center; margin: 0; overflow: visible;
+  cursor: pointer; opacity: 0; transition: opacity 0.12s ease;
+}
+.qw-shortcode.qw-pagebreak:only-child::before { content: ''; position: absolute; left: 0; right: 0; top: -8px; bottom: -8px; }
+.qw-shortcode.qw-pagebreak:only-child::after { content: 'Page break'; display: inline-block; position: relative; z-index: 3; top: -0.65em; padding: 0 10px; font: 11px var(--qw-sans); letter-spacing: 0.04em; color: var(--qw-muted); background: var(--qw-page-bg, #fff); }
+.qw-shortcode.qw-pagebreak:only-child:hover,
+.qw-shortcode.qw-pagebreak:only-child.is-selected,
+.qw-show-marks .qw-shortcode.qw-pagebreak:only-child { opacity: 1; }
+.qw-pagebreak-x { display: none; position: absolute; z-index: 4; top: -0.85em; right: 0; width: 18px; height: 18px; padding: 0; border: 1px solid #c7ced6; border-radius: 9px; background: var(--qw-page-bg, #fff); color: var(--qw-muted); font: 13px/16px var(--qw-sans); line-height: 16px; text-align: center; cursor: pointer; }
 .qw-shortcode.qw-pagebreak:hover .qw-pagebreak-x, .qw-shortcode.qw-pagebreak.is-selected .qw-pagebreak-x { display: block; }
 .qw-pagebreak-x:hover { color: #b3261e; border-color: #b3261e; }
 .qw-locked-btn { background: none; border: 1px solid var(--qw-border); border-radius: 3px; padding: 1px 7px; font: inherit; color: var(--qw-accent); cursor: pointer; }
@@ -839,10 +854,14 @@ textarea.qw-input { min-height: 0; resize: vertical; }
 .qw-banner-btn { flex: none; padding: 3px 10px; border: 1px solid #c58b00; border-radius: 4px; background: #fff; color: #5c4400; font: 12px var(--qw-sans); font-weight: 500; cursor: pointer; }
 .qw-banner-btn:hover { background: #fff3cc; }
 .qw-shortcode.qw-pagebreak:only-child.is-selected { outline: none; border-top-color: var(--qw-accent-line); }
-/* standalone block-level pageBreak node */
-.qw-pagebreak-block { position: relative; margin: 0.6em 0; text-align: center; user-select: none; cursor: pointer; line-height: 0; }
-.qw-pagebreak-rule { display: block; border-top: 1px dashed #b9c0c9; font-size: 0; line-height: 0; color: transparent; }
+/* standalone block-level pageBreak node: zero flow height, hoverable strip, revealed on hover/select/formatting marks */
+.qw-pagebreak-block { position: relative; height: 0; margin: 0; padding: 0; text-align: center; user-select: none; cursor: pointer; line-height: 0; overflow: visible; }
+.qw-pagebreak-block::before { content: ''; position: absolute; left: 0; right: 0; top: -8px; bottom: -8px; }
+.qw-pagebreak-rule { display: block; position: relative; z-index: 3; border-top: 1px dashed #b9c0c9; font-size: 0; line-height: 0; color: transparent; opacity: 0; pointer-events: none; transition: opacity 0.12s ease; }
 .qw-pagebreak-rule::after { content: 'Page break'; display: inline-block; position: relative; top: -0.65em; padding: 0 10px; font: 11px var(--qw-sans); letter-spacing: 0.04em; color: var(--qw-muted); background: var(--qw-page-bg, #fff); }
+.qw-pagebreak-block:hover .qw-pagebreak-rule,
+.qw-pagebreak-block.is-selected .qw-pagebreak-rule,
+.qw-show-marks .qw-pagebreak-block .qw-pagebreak-rule { opacity: 1; pointer-events: auto; }
 .qw-pagebreak-block.is-selected .qw-pagebreak-rule { border-top-color: var(--qw-accent-line); }
 .qw-pagebreak-block:hover .qw-pagebreak-x, .qw-pagebreak-block.is-selected .qw-pagebreak-x { display: block; }
 
@@ -866,12 +885,17 @@ textarea.qw-input { min-height: 0; resize: vertical; }
 .qw-labelable:hover .qw-label-chip,
 .qw-labelable.qw-label-active .qw-label-chip,
 .qw-label-chip:hover,
-.qw-label-chip:focus-visible {
+.qw-label-chip:focus-visible,
+.qw-show-marks .qw-labelable .qw-label-chip {
   opacity: 1; visibility: visible; pointer-events: auto;
   transition: opacity 0.1s ease 0s, visibility 0s linear 0s;
 }
-.qw-labelable.qw-no-label:hover .qw-label-chip, .qw-labelable.qw-no-label.qw-label-active .qw-label-chip { opacity: 0.65; }
+.qw-labelable.qw-no-label:hover .qw-label-chip,
+.qw-labelable.qw-no-label.qw-label-active .qw-label-chip,
+.qw-show-marks .qw-labelable.qw-no-label .qw-label-chip { opacity: 0.65; }
 .qw-labelable .qw-labelable:not(:hover):not(.qw-label-active) .qw-label-chip:not(:hover) { opacity: 0; visibility: hidden; pointer-events: none; }
+.qw-show-marks .qw-labelable .qw-labelable .qw-label-chip { opacity: 1; visibility: visible; pointer-events: auto; }
+.qw-show-marks .qw-labelable .qw-labelable.qw-no-label .qw-label-chip { opacity: 0.65; }
 .qw-labelable.qw-no-label .qw-label-chip:hover { opacity: 1; }
 .qw-label-chip:hover { border-color: var(--qw-accent); color: var(--qw-accent); }
 .qw-check { display: flex; gap: 6px; align-items: baseline; margin: 6px 0; }
@@ -922,6 +946,34 @@ textarea.qw-input { min-height: 0; resize: vertical; }
 .qw-doc .qw-html-comment { display: none; margin: 0; }
 .qw-show-comments .qw-doc div.qw-html-comment { display: block; margin: 0.5em 0; padding: 2px 8px; border-left: 3px solid var(--qw-line); color: var(--qw-muted); background: #f6f7f9; font: 11.5px/1.4 var(--qw-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .qw-show-comments .qw-doc code.qw-html-comment { display: inline; padding: 0 4px; border-radius: 3px; color: var(--qw-muted); background: #f1f2f4; font: 11px var(--qw-mono); }
+
+/* Formatting marks (Show formatting marks toggle: .qw-show-marks on .qw-page):
+   pilcrows on empty/blank lines and at paragraph endings, and ↵ on hard line breaks.
+   Zero-width inline-blocks so marks never cause line wrapping or affect pagination. */
+.qw-br-mark { display: none; user-select: none; pointer-events: none; }
+.qw-show-marks .qw-br-mark {
+  display: inline-block; width: 0; overflow: visible; position: relative; left: 0.1em;
+  text-indent: 0; white-space: nowrap; color: var(--qw-accent-line, #6ea0d6);
+  font: 400 0.82em/0 var(--qw-sans); opacity: 0.65;
+}
+.qw-show-marks .qw-doc p:has(> br.ProseMirror-trailingBreak:only-child)::before,
+.qw-show-marks .qw-doc p:empty::before {
+  content: '¶'; display: inline-block; width: 0; overflow: visible;
+  text-indent: 0; white-space: nowrap; color: var(--qw-accent-line, #6ea0d6);
+  font: 400 0.82em/0 var(--qw-sans); opacity: 0.7; user-select: none; pointer-events: none;
+}
+.qw-show-marks .qw-doc p:not(:empty):not(:has(> br.ProseMirror-trailingBreak:only-child)):not(:has(> .qw-shortcode.qw-pagebreak:only-child))::after {
+  content: '¶'; display: inline-block; width: 0; overflow: visible; position: relative; left: 0.15em;
+  text-indent: 0; white-space: nowrap; color: var(--qw-accent-line, #6ea0d6);
+  font: 400 0.82em/0 var(--qw-sans); opacity: 0.55; user-select: none; pointer-events: none;
+}
+.qw-show-marks .qw-doc :is(.qw-refs-block, .qw-toc-here, .qw-locked) p::before,
+.qw-show-marks .qw-doc :is(.qw-refs-block, .qw-toc-here, .qw-locked) p::after { content: none; }
+@media print {
+  .qw-pagebreak-block, .qw-shortcode.qw-pagebreak:only-child, .qw-label-chip, .qw-br-mark { display: none !important; }
+  .qw-show-marks .qw-doc p::before, .qw-show-marks .qw-doc p::after,
+  .qw-show-marks .qw-shortcode.qw-field::after, .qw-show-marks .qw-fm-field::after { content: none !important; }
+}
 
 /* math editing popover: sized by the textarea (inline width set in Popovers.tsx), user-resizable */
 .qw-popover.qw-pop-math { box-sizing: border-box; }

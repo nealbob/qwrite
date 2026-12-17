@@ -263,7 +263,8 @@ export function RefsView(props: NodeViewProps) {
   return (
     <NodeViewWrapper
       className={`qw-refs-block${props.selected ? ' is-selected' : ''}`}
-      title="Reference list (::: {#refs}): generated from the citations. Double-click its heading to rename it. Delete it to put the list back at the end."
+      contentEditable={false}
+      title="Reference list (::: {#refs}): generated from the citations. Click its heading to rename it. Delete it to put the list back at the end."
     >
       <ReferenceList />
     </NodeViewWrapper>

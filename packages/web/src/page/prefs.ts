@@ -23,6 +23,8 @@ export interface PagePrefs {
   titleBlock: boolean;
   /** Show `<!-- -->` comments (hidden by default). */
   htmlComments: boolean;
+  /** Show formatting marks and non-content overlays (paragraph marks, page breaks, labels, field boxes). */
+  formattingMarks: boolean;
   /** Automatic hyphenation (off by default: words never split across lines). */
   hyphenate: boolean;
   /** A deck: one slide at a time, filling the desk (the default), or all slides scrolling. */
@@ -31,7 +33,7 @@ export interface PagePrefs {
 
 // The title block as printed (authors, date, abstract) is shown unless turned off: an abstract only in the front
 // matter was otherwise invisible on the page.
-export const DEFAULT_PREFS: PagePrefs = { zoom: 'fit', pageBreaks: true, titleBlock: true, htmlComments: false, hyphenate: false, slideView: 'single' };
+export const DEFAULT_PREFS: PagePrefs = { zoom: 'fit', pageBreaks: true, titleBlock: true, htmlComments: false, formattingMarks: false, hyphenate: false, slideView: 'single' };
 const PREFIX = 'qwrite.page.prefs:';
 
 export function sanitizePrefs(j: any): PagePrefs {
@@ -41,6 +43,7 @@ export function sanitizePrefs(j: any): PagePrefs {
     pageBreaks: typeof j?.pageBreaks === 'boolean' ? j.pageBreaks : d.pageBreaks,
     titleBlock: typeof j?.titleBlock === 'boolean' ? j.titleBlock : d.titleBlock,
     htmlComments: typeof j?.htmlComments === 'boolean' ? j.htmlComments : d.htmlComments,
+    formattingMarks: typeof j?.formattingMarks === 'boolean' ? j.formattingMarks : d.formattingMarks,
     hyphenate: typeof j?.hyphenate === 'boolean' ? j.hyphenate : d.hyphenate,
     slideView: j?.slideView === 'scroll' || j?.slideView === 'single' ? j.slideView : d.slideView,
   };

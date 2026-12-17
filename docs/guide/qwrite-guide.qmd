@@ -32,9 +32,7 @@ toc-title: Contents
 
 # Welcome to QWrite 
 
-This document serves as both a brief manual for QWrite and a live editable demo. Feel free to edit the text, accept or reject changes, reply to comments,
-
-tweak styles, or export this file to PDF, Word, or HTML. You can always open a fresh copy from the **File** menu or the start screen later.
+This document serves as both a brief manual for QWrite and a live editable demo. Feel free to edit the text, accept or reject changes, reply to comments, tweak styles, or export this file to PDF, Word, or HTML. You can always open a fresh copy from the **File** menu or the start screen later.
 
 ::: {.callout-tip title="Two ways to work in QWrite"}
 -   **Familiar with Microsoft Word or Google Docs?** Stay in the **Visual editor** (@fig-editor_toggle). You can format text, insert figures and tables, review tracked changes, and adjust layout without ever looking at or using Markdown code.
@@ -264,7 +262,7 @@ If you are new to Git or Quarto, @tbl-saving summarises the four actions you wil
 | **Auto-sync**      | Right pane **Source control** (toggle)        | Optional hands-off mode (off by default): automatically commits and syncs in the background when you pause typing, pausing if a conflict occurs.   |
 | **Export**         | **File \> Export**                            | Renders the `.qmd` through Quarto into a finished **PDF**, **Word (`.docx`)**, **HTML**, or **PowerPoint (`.pptx`)** file.                         |
 
-: How saving, committing, syncing, and exporting relate in QWrite. {#tbl-saving}
+: How saving, committing, syncing, and exporting relate in QWrite. {#tbl-saving tbl-colwidths="[12,20,68]"}
 
 ## Exporting (PDF, HTML, Word)
 

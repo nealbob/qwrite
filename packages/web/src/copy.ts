@@ -19,6 +19,7 @@ export const COPY = {
     locateQuarto: 'Locate Quarto…',
     newDocument: 'New document',
     newPresentation: 'New presentation',
+    gettingStarted: 'Getting Started guide',
     tabRecent: 'Recent documents',
     tabTemplates: 'New from a template',
     searchPlaceholder: 'Search by title, author, template or file name',

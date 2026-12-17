@@ -3,8 +3,9 @@
  * history, keyboard shortcuts and the @ suggestion plugin.
  */
 import { Extension, type AnyExtension, type Node as TNode } from '@tiptap/core';
-import { NodeSelection, Plugin, TextSelection } from '@tiptap/pm/state';
+import { NodeSelection, Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import type { Node as PMNode } from '@tiptap/pm/model';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { ReactNodeViewRenderer } from '@tiptap/react';
 import { UndoRedo, Dropcursor, Gapcursor } from '@tiptap/extensions';
 import { ListKeymap } from '@tiptap/extension-list';
@@ -28,6 +29,7 @@ import { provisionalPlugin } from '../review/provisional';
 import { commentClipboardPlugin } from '../review/clipboard';
 import { pagePlugin, isPageBreakBlock } from '../page/plugin';
 import { rightNavPlugin } from './rightNav';
+import { jumpDocEdge } from './docNav';
 import { buildFocusPlugin } from './buildFocus';
 import { TableCaptionView } from '../table/TableUI';
 import { TableBehaviour } from '../table/plugin';
@@ -125,6 +127,44 @@ function removePageBreakNear(editor: any, dir: -1 | 1): boolean {
   return false;
 }
 
+const hardBreakMarkKey = new PluginKey<DecorationSet>('qwHardBreakMarks');
+
+/** Decorate hard line breaks with a hidden `↵` widget shown only under `.qw-show-marks`. */
+function buildHardBreakMarks(doc: PMNode): DecorationSet {
+  const decos: Decoration[] = [];
+  doc.descendants((node, pos) => {
+    if (node.type.name === 'hardBreak') {
+      decos.push(
+        Decoration.widget(
+          pos,
+          () => {
+            const s = document.createElement('span');
+            s.className = 'qw-br-mark';
+            s.setAttribute('aria-hidden', 'true');
+            s.textContent = '↵';
+            return s;
+          },
+          { side: -1, ignoreSelection: true },
+        ),
+      );
+      return false;
+    }
+    return true;
+  });
+  return DecorationSet.create(doc, decos);
+}
+
+function hardBreakMarkPlugin(): Plugin {
+  return new Plugin<DecorationSet>({
+    key: hardBreakMarkKey,
+    state: {
+      init: (_cfg, state) => buildHardBreakMarks(state.doc),
+      apply: (tr, prev, _old, state) => (tr.docChanged ? buildHardBreakMarks(state.doc) : prev),
+    },
+    props: { decorations: (state) => hardBreakMarkKey.getState(state) },
+  });
+}
+
 export function editorExtensions(c: DocController): AnyExtension[] {
   const exts: AnyExtension[] = schemaExtensions.map((ext) => {
     if (ext.name === 'codeBlock')
@@ -133,7 +173,30 @@ export function editorExtensions(c: DocController): AnyExtension[] {
         addProseMirrorPlugins: () => [codeHighlightPlugin()],
       });
     const view = REACT_VIEWS[ext.name];
-    if (view) return (ext as TNode).extend({ addNodeView: () => ReactNodeViewRenderer(view) });
+    if (view) {
+      if (ext.name === 'tocBlock' || ext.name === 'refsBlock') {
+        // Their generated headings are inline contentEditable="plaintext-only" metadata fields;
+        // ignore selection mutations inside them so ProseMirror does not yank the caret back out.
+        return (ext as TNode).extend({
+          addNodeView: () => (props) => {
+            const nv = ReactNodeViewRenderer(view)(props);
+            const orig = nv.ignoreMutation?.bind(nv);
+            nv.ignoreMutation = (mutation) => {
+              if (
+                mutation.type === 'selection' &&
+                ((mutation.target instanceof Element && !!mutation.target.closest('[contenteditable="plaintext-only"]')) ||
+                  !!document.activeElement?.closest('.qw-toc-here, .qw-refs-block'))
+              ) {
+                return true;
+              }
+              return orig ? orig(mutation) : true;
+            };
+            return nv;
+          },
+        });
+      }
+      return (ext as TNode).extend({ addNodeView: () => ReactNodeViewRenderer(view) });
+    }
     const dom = DOM_VIEWS[ext.name];
     if (dom)
       return (ext as TNode).extend({
@@ -146,6 +209,10 @@ export function editorExtensions(c: DocController): AnyExtension[] {
     name: 'qwBehaviour',
     addKeyboardShortcuts() {
       return {
+        'Mod-Home': () => jumpDocEdge(this.editor, 'start', false),
+        'Mod-End': () => jumpDocEdge(this.editor, 'end', false),
+        'Shift-Mod-Home': () => jumpDocEdge(this.editor, 'start', true),
+        'Shift-Mod-End': () => jumpDocEdge(this.editor, 'end', true),
         'Mod-Alt-m': () => {
           c.review.openComposer();
           return true;
@@ -223,6 +290,7 @@ export function editorExtensions(c: DocController): AnyExtension[] {
           },
         }),
         labelPlugin(c),
+        hardBreakMarkPlugin(),
         xrefLinksPlugin(c),
         picturePlugin(c),
         commentClipboardPlugin(c),

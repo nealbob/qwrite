@@ -51,6 +51,7 @@ import { RepoService, cloneRepo } from './repo.js';
 import { GitAuthService } from './gitAuth.js';
 import { ThumbService } from './thumbs.js';
 import { checkCreatable, checkOpenable, listDir, newDocText, RecentStore, revealInFolder, saveReport } from './fs.js';
+import { GUIDE_FILENAME, prepareGuideCopy, seedGuideDemo } from './guide.js';
 import { HttpError, lazy } from './util.js';
 import { buildStamp } from './launch.js';
 import { MemoryService } from './memory.js';
@@ -781,6 +782,26 @@ export async function createQwriteApp(
     }),
   );
   app.post(
+    '/api/fs/guide',
+    wrap(async (req) => {
+      const fresh = req.body?.fresh !== false;
+      const guideDir = path.join(path.dirname(recent.file), 'guide');
+      const guidePath = path.join(guideDir, GUIDE_FILENAME);
+      if (fresh || !fs.existsSync(guidePath)) {
+        if (cur && path.resolve(cur.doc.docPath).toLowerCase() === path.resolve(guidePath).toLowerCase()) {
+          await switchTo(null);
+        }
+        await prepareGuideCopy(guideDir);
+        await switchTo(guidePath, async (s) => {
+          await seedGuideDemo(s.doc);
+        });
+      } else {
+        await switchTo(guidePath);
+      }
+      return { path: guidePath };
+    }),
+  );
+  app.post(
     '/api/fs/new',
     wrap(async (req) => {
       const given = await checkCreatable(req.body?.path, true);
@@ -916,7 +937,7 @@ export async function createQwriteApp(
         sandboxHtml && /\.html?$/i.test(abs) ? 'sandbox allow-scripts allow-popups allow-forms' : "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox",
       );
     }
-    res.sendFile(abs, { dotfiles: 'deny' }, (err) => {
+    res.sendFile(path.relative(root, abs), { root, dotfiles: 'deny' }, (err) => {
       if (err && !res.headersSent) res.status(404).json({ error: 'not found' });
     });
   };

@@ -52,6 +52,12 @@ export async function openPath(c: DocController, path: string): Promise<void> {
   await api.fsOpen(path);
 }
 
+/** Open a fresh editable copy of the bundled Getting Started guide. */
+export async function openGuide(c: DocController, fresh = true): Promise<void> {
+  await c.flush().catch(() => {});
+  await api.fsGuide(fresh);
+}
+
 /**
  * File > Move to its own folder: the open document, its pictures, references, styles and history. The server
  * then opens it there.

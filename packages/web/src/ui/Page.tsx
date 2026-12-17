@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { EditorContent } from '@tiptap/react';
 import { Selection } from '@tiptap/pm/state';
@@ -102,47 +102,113 @@ export function showReferences(): void {
   document.querySelector('.qw-refs-head')?.scrollIntoView({ block: 'center' });
 }
 
-/** A generated title that a double-click renames: Enter or leaving saves it, Escape cancels. */
-function RenameInput({ className, value, label, onDone }: { className: string; value: string; label: string; onDone: (v: string | null) => void }) {
+/** Handle exposed by EditableHeading so menu actions (e.g. TOC "Rename…") can focus and select it. */
+interface EditableHeadingHandle {
+  focusAndSelect(): void;
+}
+
+/**
+ * A generated heading (`toc-title` or `reference-section-title`), edited in place like a metadata field:
+ * single-click to edit, Enter or leaving saves to YAML front matter, Escape cancels.
+ */
+const EditableHeading = forwardRef<
+  EditableHeadingHandle,
+  { value: string; placeholder: string; label: string; onCommit: (v: string) => void }
+>(function EditableHeading({ value, placeholder, label, onCommit }, fwdRef) {
+  const ref = useRef<HTMLSpanElement>(null);
   const cancelled = useRef(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (el && document.activeElement !== el && el.textContent !== value) el.textContent = value;
+  }, [value]);
+  useImperativeHandle(fwdRef, () => ({
+    focusAndSelect() {
+      const el = ref.current;
+      if (!el) return;
+      el.focus();
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(r);
+    },
+  }));
   return (
-    <input
-      className={className}
-      defaultValue={value}
-      autoFocus
+    <span
+      ref={ref}
+      className="qw-title-field qw-meta-head-field"
+      contentEditable={'plaintext-only' as unknown as boolean}
+      suppressContentEditableWarning
+      spellCheck
+      role="textbox"
       aria-label={label}
-      onFocus={(e) => e.currentTarget.select()}
-      onBlur={(e) => onDone(cancelled.current ? null : e.currentTarget.value)}
+      title={label}
+      data-placeholder={placeholder}
+      onMouseDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onFocus={() => {
+        cancelled.current = false;
+      }}
+      onBlur={() => {
+        const el = ref.current;
+        if (!el) return;
+        if (cancelled.current) {
+          cancelled.current = false;
+          el.textContent = value;
+          return;
+        }
+        const t = cleanTitle(el.textContent ?? '');
+        if (!t) el.textContent = placeholder;
+        else if (el.textContent !== t) el.textContent = t;
+        onCommit(t);
+      }}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === 'Enter') e.currentTarget.blur();
-        else if (e.key === 'Escape') {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          ref.current?.blur();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
           cancelled.current = true;
-          e.currentTarget.blur();
+          ref.current?.blur();
         }
+      }}
+      onPaste={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        document.execCommand('insertText', false, cleanTitle(e.clipboardData.getData('text/plain')));
       }}
     />
   );
-}
+});
 
-/** The heading above the reference list; a double-click renames it (`reference-section-title`). */
+/** The heading above the reference list; edited in place like a metadata field (`reference-section-title`). */
 export function RefsHeading() {
   const c = useController();
   const head = useRefsHeading();
   const meta = useAppState((s) => s.payload?.meta) as Record<string, unknown> | undefined;
-  const [renaming, setRenaming] = useState(false);
   if (!head) return null;
-  const done = (v: string | null) => {
-    setRenaming(false);
-    const t = v?.trim();
-    if (t === undefined || t === head.title) return;
-    const save = !t || t === REFS_TITLE ? ('reference-section-title' in (meta ?? {}) ? c.saveFrontMatter({}, ['reference-section-title']) : null) : c.saveFrontMatter({ 'reference-section-title': t }, []);
+  const done = (v: string) => {
+    const t = v.trim();
+    if (t === head.title) return;
+    const save =
+      !t || t === REFS_TITLE
+        ? 'reference-section-title' in (meta ?? {})
+          ? c.saveFrontMatter({}, ['reference-section-title'])
+          : null
+        : c.saveFrontMatter({ 'reference-section-title': t }, []);
     void save?.catch((e) => c.toast(e instanceof Error ? e.message : String(e)));
   };
   const Tag = `h${head.level}` as 'h1';
   return (
-    <Tag className="qw-refs-head" contentEditable={false} title="Double-click to rename" onDoubleClick={() => setRenaming(true)}>
-      {renaming ? <RenameInput className="qw-toc-title-input qw-refs-head-input" value={head.title} label="Title of the reference list" onDone={done} /> : head.title}
+    <Tag className="qw-refs-head" contentEditable={false} data-key="reference-section-title">
+      <EditableHeading
+        value={head.title}
+        placeholder={REFS_TITLE}
+        label="Reference list heading (front matter reference-section-title:)"
+        onCommit={done}
+      />
     </Tag>
   );
 }
@@ -642,7 +708,7 @@ function Toc({ editor, depth, title, numbered, withPages, placedAt }: { editor: 
   const meta = useAppState((s) => s.payload?.meta) as Record<string, unknown> | undefined;
   const layout = useStore(pageLayout, (l) => l);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const [renaming, setRenaming] = useState(false);
+  const titleRef = useRef<EditableHeadingHandle>(null);
   const items = outline.filter((h) => h.level <= depth);
   if (!items.length) return null;
   const go = (pos: number) =>
@@ -662,13 +728,12 @@ function Toc({ editor, depth, title, numbered, withPages, placedAt }: { editor: 
   }));
   const menuItems: MenuItem[] = [
     { label: 'Levels shown', sub: levels },
-    { label: 'Rename…', hint: 'double-click', run: () => setRenaming(true) },
+    { label: 'Rename…', run: () => setTimeout(() => titleRef.current?.focusAndSelect(), 0) },
     'sep',
     ...(placed ? [{ label: 'Move to the cursor', hint: 'click there first', run: () => c.insertToc(true) }] : []),
     { label: 'Remove table of contents', run: () => (placed ? c.removeToc() : tocOff()) },
   ];
   const finishRename = (v: string) => {
-    setRenaming(false);
     const t = v.trim();
     if (t === title) return;
     if (!t || t === TOC_TITLE) {
@@ -685,13 +750,15 @@ function Toc({ editor, depth, title, numbered, withPages, placedAt }: { editor: 
         setMenu({ x: e.clientX, y: e.clientY });
       }}
     >
-      {renaming ? (
-        <RenameInput className="qw-toc-title qw-toc-title-input" value={title} label="Title of the table of contents" onDone={(v) => finishRename(v ?? title)} />
-      ) : (
-        <div className="qw-toc-title" title="Double-click to rename" onDoubleClick={() => setRenaming(true)}>
-          {title}
-        </div>
-      )}
+      <div className="qw-toc-title" data-key="toc-title">
+        <EditableHeading
+          ref={titleRef}
+          value={title}
+          placeholder={TOC_TITLE}
+          label="Table of contents heading (front matter toc-title:)"
+          onCommit={finishRename}
+        />
+      </div>
       <button
         type="button"
         className="qw-toc-opts"
@@ -924,6 +991,7 @@ export function PageSheet({ editor, visible }: { editor: Editor | null; visible:
     style.captions.figure === 'above' ? 'qw-figcap-above' : '',
     style.captions.table === 'below' ? 'qw-tblcap-below' : '',
     prefs.htmlComments ? 'qw-show-comments' : '',
+    prefs.formattingMarks ? 'qw-show-marks' : '',
     prefs.hyphenate ? 'qw-hyphenate' : '',
     // A template's `::: {.cover}` is drawn as its cover page (page.css); without a template it stays a plain div.
     style.cover && !style.slides ? 'qw-cover-on' : '',
@@ -1040,6 +1108,9 @@ export function PageMenuItems() {
       </button>
       <button role="menuitemcheckbox" aria-checked={prefs.hyphenate} title="Split long words across lines with a hyphen" onMouseDown={keep} onClick={() => set({ hyphenate: !prefs.hyphenate })}>
         <span className="qw-menu-check">{prefs.hyphenate ? '✓' : ''}</span>Hyphenate words
+      </button>
+      <button role="menuitemcheckbox" aria-checked={prefs.formattingMarks} title="Show paragraph marks, page breaks, cross-reference labels, metadata fields, and header/footer boxes" onMouseDown={keep} onClick={() => set({ formattingMarks: !prefs.formattingMarks })}>
+        <span className="qw-menu-check">{prefs.formattingMarks ? '✓' : ''}</span>Show formatting marks
       </button>
       <button role="menuitemcheckbox" aria-checked={prefs.htmlComments} onMouseDown={keep} onClick={() => set({ htmlComments: !prefs.htmlComments })}>
         <span className="qw-menu-check">{prefs.htmlComments ? '✓' : ''}</span>Show HTML comments

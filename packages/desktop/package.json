@@ -30,7 +30,8 @@
     },
     "asar": true,
     "asarUnpack": [
-      "templates/**"
+      "templates/**",
+      "docs/guide/**"
     ],
     "fileAssociations": [
       {

@@ -6,7 +6,7 @@ import { api } from '../api';
 import { useAppState, useController } from '../ui/context';
 import { openSettings, useSettingsUi } from '../ui/settingsUi';
 import { refreshAiConfig, useAiUi } from '../ai/store';
-import { openFileDialog, openPath } from './store';
+import { openFileDialog, openGuide, openPath } from './store';
 import { KindToggle, matchesKind, TemplateCards, useKindFilter, whilePending } from './TemplateGallery';
 
 /** "3 days ago", "today", or a date. */
@@ -232,6 +232,25 @@ export function StartScreen() {
             </svg>
           </span>
           <span>{COPY.start.newPresentation}</span>
+        </button>
+        <div className="qw-start-tiles-sep" aria-hidden="true" />
+        <button
+          className="qw-start-tile"
+          title="Open a fresh editable copy of the Getting Started guide"
+          onClick={() => void openGuide(c).catch((e) => setError(e instanceof Error ? e.message : String(e)))}
+        >
+          <span className="qw-start-tile-icon">
+            <svg viewBox="0 0 70 99" width="70" height="99" aria-hidden="true">
+              <rect x="0.5" y="0.5" width="69" height="98" rx="2" fill="#fff" stroke="#c9ced6" />
+              <rect x="10" y="12" width="32" height="4.5" rx="1" fill="#5b9bd5" opacity="0.45" />
+              <rect x="10" y="21" width="50" height="3" rx="1.5" fill="#9cc3e6" opacity="0.55" />
+              <rect x="10" y="79" width="50" height="3" rx="1.5" fill="#9cc3e6" opacity="0.55" />
+              <rect x="10" y="86" width="34" height="3" rx="1.5" fill="#9cc3e6" opacity="0.55" />
+              <circle cx="35" cy="51" r="19" fill="#e8f4fc" stroke="#5b9bd5" strokeWidth="2.2" />
+              <text x="35" y="59.5" textAnchor="middle" fontSize="25" fontWeight="700" fill="#2e7bc4">?</text>
+            </svg>
+          </span>
+          <span>{COPY.start.gettingStarted}</span>
         </button>
       </div>
       {error && <p className="qw-missing-note">{error}</p>}

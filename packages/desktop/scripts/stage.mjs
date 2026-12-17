@@ -26,6 +26,7 @@ copy('packages/web/dist');
 copy('packages/core/dist', undefined, notTest);
 copy('packages/core/package.json');
 copy('templates');
+copy('docs/guide', 'docs/guide', (src) => !/[\\/](?:\.qwrite|\.git|pivotal_lab_animation2\.gif)(?:[\\/]|$)/.test(src));
 for (const f of fs.readdirSync(path.join(desktop, 'src'))) fs.cpSync(path.join(desktop, 'src', f), path.join(stage, f));
 
 const server = JSON.parse(fs.readFileSync(path.join(repo, 'packages/server/package.json'), 'utf8'));

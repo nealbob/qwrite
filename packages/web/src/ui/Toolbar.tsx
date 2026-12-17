@@ -20,7 +20,7 @@ import { useSourceFmt } from '../source/state';
 import { lookupMeta, metaKeys } from '../pandoc/shortcode';
 import { isMac, modeKeyHint } from './modeKey';
 import { MenuPanel } from './MenuPanel';
-import { moveToOwnFolder, closeDocument, openFileDialog, openPath, quitApp, revealDocument } from '../files/store';
+import { moveToOwnFolder, closeDocument, openFileDialog, openGuide, openPath, quitApp, revealDocument } from '../files/store';
 import { openTemplateGallery } from '../files/TemplateGallery';
 import { openSaveAsTemplate } from '../files/SaveAsTemplate';
 import { proofUi, toggleProof } from '../proof/ProofPane';
@@ -57,7 +57,8 @@ import { desktop } from '../desktop';
 import { deckSlideLevel, isDeck } from '../page/style';
 import { PageBreakIcon } from './icons';
 import { ToolbarStrip } from './ToolbarStrip';
-import { AlignCenter, AlignLeft, AlignRight, Bold, BookOpenCheck, ChevronDown, ChevronRight, Code, Columns2, Equal, GalleryVerticalEnd, ImagePlus, Italic, Link, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Redo2, Settings, SquareCode, Subscript, Superscript, Table, TextQuote, Underline, Undo2 } from 'lucide-react';
+import { setPagePrefs, usePagePrefs } from '../page/prefs';
+import { AlignCenter, AlignLeft, AlignRight, Bold, BookOpenCheck, ChevronDown, ChevronRight, Code, Columns2, Equal, GalleryVerticalEnd, ImagePlus, Italic, Link, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Pilcrow, Redo2, Settings, SquareCode, Subscript, Superscript, Table, TextQuote, Underline, Undo2 } from 'lucide-react';
 
 function Menu({ label, title, children, disabled }: { label: React.ReactNode; title?: string; disabled?: boolean; children: (close: () => void) => React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -313,6 +314,9 @@ function FileMenu() {
             {item('Show in folder', () => void revealDocument(c), { disabled: !hasDoc })}
             {item('Close document', () => void closeDocument(c).catch((e) => c.toast(e instanceof Error ? e.message : String(e))), { disabled: !hasDoc })}
             <div className="qw-menu-sep" />
+            {item('Getting Started guide', () => void openGuide(c).catch((e) => c.toast(e instanceof Error ? e.message : String(e))), {
+              title: 'Open a fresh editable copy of the Getting Started guide',
+            })}
             {item('Writing memory…', () => openSettings('memory'))}
             {item('Settings…', () => openSettings('editor'))}
             {item('Quit QWrite', () => void quitApp(c))}
@@ -373,6 +377,8 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
   const c = useController();
   const mode = useAppState((s) => s.mode);
   const name = useAppState((s) => s.payload?.name ?? '');
+  const docPath = useAppState((s) => s.payload?.path ?? '');
+  const pagePrefs = usePagePrefs(docPath);
   const meta = useAppState((s) => s.payload?.meta);
   const ready = useAppState((s) => !!s.payload);
   // In source mode the derived data is from the last visual session; the source command checks the text itself.
@@ -693,6 +699,14 @@ export function Toolbar({ editor }: { editor: Editor | null }) {
           </Btn>
           <Btn title="Block quote" disabled={!on} active={v('quote')} onClick={() => act(() => chain().toggleBlockquote().run(), toggleQuote())}>
             <TextQuote aria-hidden />
+          </Btn>
+          <Btn
+            title="Show formatting marks (paragraph marks, page breaks, labels, fields, headers/footers)"
+            disabled={!ready || source}
+            active={!source && pagePrefs.formattingMarks}
+            onClick={() => setPagePrefs(docPath, { formattingMarks: !pagePrefs.formattingMarks })}
+          >
+            <Pilcrow aria-hidden />
           </Btn>
         </div>
         <div className="qw-tb-group">
