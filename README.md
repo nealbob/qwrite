@@ -8,6 +8,8 @@ and HTML.
 
 In the spirit of the Julia Programming Language, QWrite is all about being 'Greedy': why not have the best of Microsoft Word and the best of Quarto Markdown in one-place?
 
+https://github.com/user-attachments/assets/bb749eb3-820c-4b5c-abcb-3c272b5d4844
+
 > **Status:** Early alpha (`v0.1.0`). Expect rough edges and changing interfaces.
 > Keep backups or commit to git—do not rely on it for the only copy of an important document.
 
