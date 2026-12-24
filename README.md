@@ -1,6 +1,6 @@
 # QWrite
 
-QWrite is a local-first, Word-like editor for [Quarto](https://quarto.org) (`.qmd`)
+QWrite is a desktop, Word-like editor for [Quarto](https://quarto.org) (`.qmd`)
 documents, designed for a human and AI agents to write together. It keeps the
 plain-text `.qmd` file as the single source of truth, shows who changed what as
 word-level tracked changes derived from git, and exports to Word, PDF (Typst),
